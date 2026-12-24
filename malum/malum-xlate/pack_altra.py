@@ -223,8 +223,8 @@ def build_stub(work: Path, watch: bool = False, cpus: int = 1, split: int | None
     elf, binf = work / "malum_el2_altra.elf", work / "malum_el2_altra.bin"
     defs = ["-DMALUM_EL2_WATCH"] if watch else []
     if watch and cpus > 1:  # sample from a spare CPU, because interrupts or timers on XNU's CPUs can hide a hang
-        if BOARD_CPUS - 1 in cpu_ids(cpus):
-            raise ValueError("--watch needs the board's last CPU, which XNU uses with this many")
+        if len(set(cpu_ids(cpus))) >= BOARD_CPUS:
+            raise ValueError("--watch needs a spare CPU, which XNU uses when all board CPUs are enabled")
         defs += ["-DMALUM_EL2_WATCHDOG"]
     if pset_split(cpus, split) is not None:
         defs += [f"-DXNU_CPU_SLOTS={xnu_psets.CAPACITY}u"]

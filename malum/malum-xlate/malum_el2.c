@@ -494,6 +494,7 @@ static void el2_vgic_sgi(uint64_t val);
 static void el2_vgic_start(void);
 static uint64_t el2_mpidr(uint64_t cpu);
 #ifdef MALUM_EL2_WATCHDOG
+static uint64_t g_watchdog_cpu = ~0ULL;
 static void el2_watchdog_main(uint64_t self);
 #elif defined(MALUM_EL2_WATCH)
 static void el2_watch_arm(void);
@@ -595,7 +596,11 @@ void el2_handle_sync(TrapFrame *tf) {
             uart_puts(" entry="); uart_hex(entry);
             uart_puts(" ctx="); uart_hex(ctx); uart_puts("\n");
 #ifdef TARGET_ALTRA
-            if (target < g_cpu_count && target != el2_current_cpu()) {
+            if (target < g_cpu_count && target != el2_current_cpu()
+#ifdef MALUM_EL2_WATCHDOG
+                && target != g_watchdog_cpu
+#endif
+            ) {
 #else
             if (target > 0 && target < MAX_CPUS) {
 #endif
@@ -751,8 +756,8 @@ static void el2_check_ramdisk(void) {
 
 void el2_secondary_main(uint64_t cpu_id) {
     if (cpu_id >= MAX_CPUS) { for (;;) __asm__ volatile("wfe"); }
-#ifdef MALUM_EL2_WATCHDOG
-    if (cpu_id == g_cpu_count - 1u) el2_watchdog_main(cpu_id);
+#if defined(TARGET_ALTRA) && defined(MALUM_EL2_WATCHDOG)
+    if (cpu_id == g_watchdog_cpu) el2_watchdog_main(cpu_id);
 #endif
     while (g_cpu_entry[cpu_id] == 0) {
         __asm__ volatile("wfe" ::: "memory");
@@ -1150,8 +1155,8 @@ static void el2_watchdog_main(uint64_t self) {
         el2_delay(freq * (round ? 45u : WATCHDOG_SECONDS));
         g_watchdog_fired = 1u;
         el2_print_reg("watchdog: round", round);
-        for (uint64_t cpu = 0; cpu < self; ++cpu) {
-            if (!g_cpu_entry[cpu]) continue;
+        for (uint64_t cpu = 0; cpu < g_cpu_count; ++cpu) {
+            if (cpu == self || !g_cpu_entry[cpu]) continue;
             const uint32_t before = g_watch_count[cpu];
             *mmio32(gicr_frame(cpu) + 0x10100) = 1u << WATCH_INTID; /* GICR_ISENABLER0 */
             __asm__ volatile("dsb sy");
@@ -1256,8 +1261,10 @@ void el2_main(void) {
     el2_vgic_start();
 #ifdef MALUM_EL2_WATCHDOG
     g_cpu_entry[self] = KERNEL_ENTRY_PA; /* marks it as running */
-    el2_print_reg("watchdog: PSCI_CPU_ON", psci_smc4(0xc4000003ULL, el2_mpidr(g_cpu_count - 1u),
-                                                    (uint64_t)(uintptr_t)el2_secondary_trampoline, g_cpu_count - 1u));
+    g_watchdog_cpu = (self + g_cpu_count - 1u) % g_cpu_count;
+    __asm__ volatile("dc civac, %0\ndsb sy" ::"r"(&g_watchdog_cpu) : "memory");
+    el2_print_reg("watchdog: PSCI_CPU_ON", psci_smc4(0xc4000003ULL, el2_mpidr(g_watchdog_cpu),
+                                                    (uint64_t)(uintptr_t)el2_secondary_trampoline, g_watchdog_cpu));
 #elif defined(MALUM_EL2_WATCH)
     uart_puts("[ALTRA-EL2] debug build: sampling EL1\n");
     el2_watch_start();

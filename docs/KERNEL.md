@@ -40,9 +40,9 @@ XNU takes its timer as a GIC Group 0 FIQ and writes `ICC_BPR0_EL1` and `ICC_IGRP
 
 `AppleVirtualPlatform` maps `0x30010000`, `0x4ffff8` and registers from `0x400000`, where Apple's hypervisor puts devices. On Altra the first read raised an SError. `pack_altra.py` makes all three functions return their "mapping failed" value.
 
-## CPU limit: 32 in Apple's kernel, 126 in ours
+## CPU limit: 32 in Apple's kernel, 128 in ours
 
-Apple's kernel stops at 32 CPUs. `xnu_cpus.py` raises that to 64, the default, and `xnu_psets.py` to 126, an experiment.
+Apple's kernel stops at 32 CPUs. `xnu_cpus.py` raises that to 64, the default, and `xnu_psets.py` (with `xnu_ticket_locks.py` at 128) to 128, an experiment. 126 CPUs have booted on the Astra; 128 awaits an Astra boot log.
 
 `cpu_to_processor()` indexes a table at `0xfffffe000abe5a58` with 16-byte entries. The next variable the code references is `0x200` bytes later, so the table holds at most 32 entries. All 32 work (`m6-smp32-plain-20261216-235630`). `--cpus` above 32 enlarges it and every other per-CPU array; see below.
 
@@ -81,7 +81,7 @@ CPU-count constants (every 32 and 31 in the functions above, the topology and CP
 
 ### Past 64: a second processor set
 
-An experiment; 126 CPUs boot. The scheduler keeps sets of CPUs as one 64-bit word (`cpumap_t`): `cpu_bitmask`, `recommended_bitmask`, `cpu_state_map[]` and others in `processor_set`, set with `1ULL << cpu_id` on the global CPU number. On arm64 a shift by 64 wraps to 0, so CPU 64 gets CPU 0's bit. Widening the words needs a kernel built from source. But the words belong to a processor set, so `malum-xlate/xnu_psets.py` gives the kernel, built with `MAX_PSETS = 1`, a second one: CPUs 0 to 63 stay in set 0, CPUs 64 and up go to set 1, and the two CPUs that share a bit are never in the same word. `--cpus` above 64 uses it, up to 126. `--cpus 64 --pset-split 32` puts 32 CPUs in each set, to try the second set before any two CPUs share a bit. Without either, the output is the same as before, byte for byte.
+An experiment; 126 CPUs have booted on the Astra, and `--cpus` accepts up to 128. The scheduler keeps sets of CPUs as one 64-bit word (`cpumap_t`): `cpu_bitmask`, `recommended_bitmask`, `cpu_state_map[]` and others in `processor_set`, set with `1ULL << cpu_id` on the global CPU number. On arm64 a shift by 64 wraps to 0, so CPU 64 gets CPU 0's bit. Widening the words needs a kernel built from source. But the words belong to a processor set, so `malum-xlate/xnu_psets.py` gives the kernel, built with `MAX_PSETS = 1`, a second one: CPUs 0 to 63 stay in set 0, CPUs 64 and up go to set 1, and the two CPUs that share a bit are never in the same word. `--cpus` above 64 uses it, up to 128. `--cpus 64 --pset-split 32` puts 32 CPUs in each set, to try the second set before any two CPUs share a bit. Without either, the output is the same as before, byte for byte.
 
 What it changes:
 
@@ -94,7 +94,7 @@ What it changes:
 - **Copy windows:** 3 for each of 128 CPUs, at `0xfffffecfff600000 + (index << 21 | cpu << 14)`, below the 3 MiB they had. `kmem_init`'s reservation and `pmap_enter_options`' range check follow.
 - **Other bounds:** the reset handler and the EL2 stub search 128 CPUs, the PRNG gets 128 generators, and ticket locks never use the hypervisor's wait call, whose mask is one word (our stub doesn't offer it).
 
-Limits: ticket locks count waiters in 7 bits, so 127 CPUs at most. The masks of online and recommended CPUs are global and still one word, so CPUs must stay powered on. Before the first boot, the patched scheduler, ledger and pmap functions were run in user space with 126 made-up CPUs.
+Limits and 8-bit ticket locks (`--cpus 128`): stock XNU `hw_lck_ticket_t` stores `cticket` and `nticket` as bytes that step by 2 (`+0x02000000` on the 32-bit lock word), reserving `cticket` bit 0 for `HW_LCK_TICKET_LOCK_PVWAITFLAG`. That leaves 7 ticket bits (`128` tickets, `{0, 2, ..., 254}`), which caps XNU at 127 CPUs: with 1 holder and 127 waiters (`128` CPUs contending on one lock), `nticket` wraps `256` back onto `cticket`, making a held lock look unlocked to `lck_ticket_lock_try` and colliding the 128th waiter's ticket with the holder's. Because `xnu_psets.py` clears `has_lock_pv` to `0`, paravirtual ticket waiting never runs and bit 0 is dead. When `--cpus 128` is packed (`--cpus` up to 127 stays byte-identical), `malum-xlate/xnu_ticket_locks.py` widens `cticket` and `nticket` in place to 8-bit stride-1 counters (`0..255`): changing acquire/reserve increments from `+0x02000000` to `+0x01000000`, trylock increments from `+0x0200` to `+0x0100`, unlock increments from `+2` to `+1`, locked initializers from `0x02000144` to `0x01000144`, `~1` (`0xfe`) masks and 7-bit extracts to full 8-bit comparisons, and neutralizing `hw_lck_ticket_contended`'s post-spin `CASAH` that cleared `cticket & 1`. `126` CPUs are hardware-verified on the Astra (`cores126-*`); the 8-bit ticket-lock patch is verified across `0..255` wraparound in `malum/tests/test_ticket_locks.py`, and `128` CPUs await an Astra boot log. The masks of online and recommended CPUs are global and still one word, so CPUs must stay powered on. Before the first boot past 64, the patched scheduler, ledger and pmap functions were run in user space with 126 made-up CPUs.
 
 It boots with 64 CPUs as 32 + 32 (`cores64-split32-20261224-012252`), 96 (`cores96b-20261224-014511`) and 126 (`cores126-20261224-015403`), and runs the desktop on 126 (`cores126-desk-20261224-020401`). Every checksum of the M6 jobs was right, and 126 loops keep all 126 CPUs busy. HPL with OpenBLAS gains 37% from 64 to 126 CPUs (1,018 to 1,394 Gflops at N = 80000). With Apple's Accelerate it loses: 390 to 450 Gflops with 126 threads, but 827 with 64 threads on the same 126-CPU boot. So the library held HPL back, not this patch ([HPL.md](HPL.md)).
 

@@ -292,13 +292,23 @@ class TestPsets(unittest.TestCase):
         self.assertEqual(word(xnu_psets.MSGBUF + 4), 0x10000)
 
     def test_split(self) -> None:
-        for cpus, split in ((127, 64), (96, 32), (96, 65), (64, 64), (64, 0), (32, 40)):
+        for cpus, split in ((129, 64), (96, 32), (96, 65), (64, 64), (64, 0), (32, 40)):
             with self.assertRaises(ValueError):
                 xnu_psets.patch_psets(self.kc, cpus, split)
         wide, narrow = xnu_psets.patch_psets(self.kc, 126), xnu_psets.patch_psets(self.kc, 64, 32)
         self.assertNotEqual(wide, narrow)
         self.assertEqual(wide, xnu_psets.patch_psets(self.kc, 65))
-        self.assertEqual([pa.pset_split(*a) for a in ((64,), (65,), (126,), (64, 32))], [None, 64, 64, 32])
+        self.assertEqual(wide, xnu_psets.patch_psets(self.kc, 127))
+        with self.assertRaises(ValueError):
+            xnu_psets.patch_psets(self.kc, 128)
+        with mock.patch.object(xnu_psets, "patch_ticket_locks", return_value={}) as patch_tl:
+            for cpus in (65, 126, 127):
+                xnu_psets.patch_psets(self.kc, cpus)
+            patch_tl.assert_not_called()
+            self.assertEqual(wide, xnu_psets.patch_psets(self.kc, 128))
+            patch_tl.assert_called_once()
+        self.assertEqual([pa.pset_split(*a) for a in ((64,), (65,), (126,), (128,), (64, 32))],
+                         [None, 64, 64, 64, 32])
 
     def test_rejects_a_changed_site(self) -> None:
         sites = [va for va, *_ in xnu_psets.PATCHES + xnu_psets.BASE_SITES + xnu_psets.LOAD_SITES]
@@ -317,13 +327,22 @@ class TestPsets(unittest.TestCase):
         self.assertLessEqual(max(at) + 0x4000, 0xFFFFFECFFFD00000)
 
     def test_stub_slots_and_watch(self) -> None:
-        with tempfile.TemporaryDirectory() as td, mock.patch.object(pa.subprocess, "run", wraps=subprocess.run) as run:
-            for args, slots in (((64,), False), ((64, 32), True), ((96,), True)):
+        def fake_run(cmd: list[str], **_: object) -> None:
+            if cmd[0] == "aarch64-linux-gnu-objcopy":
+                Path(cmd[-1]).write_bytes(b"stub")
+
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(pa.subprocess, "run", side_effect=fake_run) as run:
+            for args, slots in (((64,), False), ((64, 32), True), ((96,), True), ((128,), True)):
                 run.reset_mock()
-                pa.build_stub(Path(td), False, *args)
+                self.assertEqual(pa.build_stub(Path(td), False, *args), b"stub")
                 self.assertEqual("-DXNU_CPU_SLOTS=128u" in run.call_args_list[0].args[0], slots)
+            for cpus in (92, 126, 127):
+                run.reset_mock()
+                self.assertEqual(pa.build_stub(Path(td), True, cpus), b"stub")
+                self.assertIn("-DMALUM_EL2_WATCH", run.call_args_list[0].args[0])
+                self.assertIn("-DMALUM_EL2_WATCHDOG", run.call_args_list[0].args[0])
             with self.assertRaises(ValueError):
-                pa.build_stub(Path(td), True, 126)
+                pa.build_stub(Path(td), True, 128)
 
 
 class TestLayout(unittest.TestCase):
@@ -367,8 +386,10 @@ class TestLayout(unittest.TestCase):
         ids = pa.cpu_ids(pa.XNU_MAX_CPUS)
         self.assertEqual(len(set(ids)), pa.XNU_MAX_CPUS)
         self.assertLess(max(ids), pa.BOARD_CPUS)
-        self.assertEqual(len(set(pa.cpu_ids(126))), 126)
-        for bad in (0, 127):
+        ids128 = pa.cpu_ids(128)
+        self.assertEqual(len(set(ids128)), 128)
+        self.assertEqual(set(ids128), set(range(128)))
+        for bad in (0, 129):
             with self.assertRaises(ValueError):
                 pa.cpu_ids(bad)
         self.assertTrue(b" cpus=4\0" in pa.build_boot_args(1, "", cpus=4))
