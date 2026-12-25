@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
-/* OpenGL windows: IOGPUFamily's own user clients for window surfaces (0x20, WindowServer) and OpenGL drawables (7, the
- * app's Metal plug-in), on our accelerator. We never run IOGPU::start, so the few fields of IOGPU the two classes read
+/* OpenGL windows: IOGPUFamily's own user clients for window surfaces (0x20, SkyLight in the app) and OpenGL drawables (7,
+ * the app's Metal plug-in), on our accelerator. We never run IOGPU::start, so the few fields of IOGPU the two classes read
  * are filled in here. Their offsets were read from the disassembly of one kernel, and no other gets the feature. */
 
 #include "malum_platform.hpp"
@@ -55,7 +55,7 @@ inline bool same_kernel() noexcept {
 }
 
 /* Signaling a shared event reaches the accelerator's event and fence machines, which only IOGPU::start makes: any
- * process could panic the kernel. Metal and WindowServer don't need it for this. */
+ * process could panic the kernel. Drawing doesn't need it. */
 using ExternalMethod = IOReturn (*)(void *, uint32_t, IOExternalMethodArguments *, IOExternalMethodDispatch *,
                                     OSObject *, void *);
 template <uint32_t I, uint32_t Refused>
