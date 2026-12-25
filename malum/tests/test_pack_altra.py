@@ -434,6 +434,13 @@ class TestLayout(unittest.TestCase):
         self.assertIn(b"malum_nvme_pollers=1", once)
         self.assertIn(b"<string>X</string></dict></dict>\0", pa.root_match("X"))
 
+    def test_opengl_needs_the_plugin(self) -> None:
+        old, new = b"..RavynV3DMTLDevice..", b"..RavynV3DMTLDevice..newGLDrawable.."
+        self.assertEqual(pa.opengl_args([b"other", new], ""), " malum_opengl=1")
+        for binaries, extra in (([], ""), ([b"newGLDrawable"], ""), ([old], ""), ([new, old], ""),
+                                ([new], "malum_opengl=0 altra_desktop=1")):
+            self.assertEqual(pa.opengl_args(binaries, extra), "")
+
     def test_cpu_ids(self) -> None:
         self.assertEqual(pa.cpu_ids(1), [pa.BOOT_FRAME])
         ids = pa.cpu_ids(pa.XNU_MAX_CPUS)

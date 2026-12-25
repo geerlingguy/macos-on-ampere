@@ -32,7 +32,9 @@ options="-Dbuildtype=release -Dgallium-drivers=llvmpipe,softpipe -Dvulkan-driver
 
 cd "$W"
 # Each patched tree keeps a sum of what it was made from, written last: without it, the tree isn't done
-air_sum() { { echo "$air_commit"; cat "$wf"/radeonsi/air{,-textures}.patch; } | sha256sum; }
+# Windfall's patches for the AIR front end, in the order and choice of its renderer/test/test_app_copies.sh (llvmpipe too)
+air_patches=("$wf"/radeonsi/{air,air-textures,air-compare,air-levels,air-depth,air-swizzle,air-copies,air-results,air-aspects,air-provoking,air-clip}.patch)
+air_sum() { { echo "$air_commit"; cat "${air_patches[@]}"; } | sha256sum; }
 mesa_sum() { { echo "$mesa_commit"; cat "$wf/radeonsi/mesa.patch"; } | sha256sum; }
 # patch_mesa DIR: Mesa's own files as at mesa_commit, with mesa.patch applied. Rewrites only the files that change,
 # so ninja rebuilds only those
@@ -43,14 +45,14 @@ patch_mesa() {
   git -C "$1" apply "$wf/radeonsi/mesa.patch"
   mesa_sum > "$1/.mesa.patch.sha"
 }
-# fetch_air DIR: DarwinTV's AIR front end into DIR, with air.patch and air-textures.patch applied
+# fetch_air DIR: DarwinTV's AIR front end into DIR, with air_patches applied
 fetch_air() {
   mkdir -p "$1"
   for f in air2nir.c air_bitcode.c air_bitcode.h air_intrinsics.c air_layout.c air_metal.c air_metal.h air_metallib.c \
            air_module.c air_module.h air_print.c air_private.h air_to_nir.c meson.build nir_air.h; do
     curl -fsS -o "$1/$f" "https://raw.githubusercontent.com/elkir0/darwintv/$air_commit/tools/gpu/air/$f"
   done
-  (cd "$1" && patch -s -p1 < "$wf/radeonsi/air.patch" && patch -s -p1 < "$wf/radeonsi/air-textures.patch")
+  for p in "${air_patches[@]}"; do patch -s -d "$1" -p1 < "$p"; done
   air_sum > "$1/.air.patch.sha"
 }
 if [ ! -d mesa ]; then
