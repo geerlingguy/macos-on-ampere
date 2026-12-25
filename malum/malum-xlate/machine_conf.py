@@ -3,7 +3,7 @@
 """Write a machine's config for pack_altra.py from its own Linux: ACPI tables, sysfs and the kernel log.
 
 Run as root on the machine:  machine_conf.py NAME --macos-nvme SERIAL --usb SEG:BUS:DEV.FN [--gpu SEG:BUS:DEV.FN]
-                  [--ethernet SEG:BUS:DEV.FN] > NAME.conf
+                  [--ethernet SEG:BUS:DEV.FN] [--sfp SEG:BUS:DEV.FN[,SEG:BUS:DEV.FN]] > NAME.conf
 The macOS drive and the USB controller are named, never guessed. Everything else is read: MADT (GIC, CPUs),
 SPCR (UART), MCFG (ECAM per PCI segment), IORT (SMMUv3 per segment), /proc/iomem (RAM), sysfs (PCI),
 the DSDT's _PRT (a spare interrupt for the network port), and the kernel log for the timer frequency and the boot
@@ -192,11 +192,15 @@ def bridges_above(dev: str) -> list[str]:
     return [p for p in path[:-1] if re.fullmatch(r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]", p)]
 
 
-def firmware_bar0(bdf: str, log: str) -> int:
-    """BAR 0 as UEFI set it, which is what macOS finds: Linux may move it, and sysfs shows only the new place."""
-    m = re.search(re.escape(bdf) + r": (?:BAR 0|reg 0x10:) \[mem (0x[0-9a-f]+)-0x[0-9a-f]+(?: 64bit)?\](?!: assigned)", log)
+BNXT_ID = 0x16D714E4  # the only chip malum-kext/eth_bnxt_altra.cpp drives
+
+
+def firmware_bar(bdf: str, bar: int, log: str) -> int:
+    """A BAR as UEFI set it, which is what macOS finds: Linux may move it, and sysfs shows only the new place."""
+    m = re.search(re.escape(bdf) + rf": (?:BAR {bar}|reg {0x10 + 4 * bar:#x}:) \[mem (0x[0-9a-f]+)-0x[0-9a-f]+"
+                  r"(?: 64bit)?(?: pref)?\](?!: assigned)", log)
     if not m:
-        sys.exit(f"the kernel log has no line with the BAR 0 UEFI gave {bdf} (log rotated?): reboot Linux and run this again")
+        sys.exit(f"the kernel log has no line with the BAR {bar} UEFI gave {bdf} (log rotated?): reboot Linux and run this again")
     return int(m[1], 16)
 
 
@@ -285,6 +289,23 @@ def ethernet_intid(bdf: str) -> int:
     return spare_intid(interrupt_routes(table("DSDT"), seg), pins - {None}, taken)
 
 
+def sfp_ports(ports: list[str], ecam: dict[int, int], smmu: dict[int, int], log: str) -> dict:
+    """The ports of one BCM57414. They share the bridges above the card, and so a segment."""
+    for bdf in ports:
+        if pci_id(pci(bdf)) != BNXT_ID:
+            sys.exit(f"{bdf} is not a Broadcom BCM57414 ({BNXT_ID & 0xffff:04x}:{BNXT_ID >> 16:04x})")
+    if len(ports) > 2 or len({bdf[:-2] for bdf in ports}) != 1 or len(set(ports)) != len(ports):
+        sys.exit("name one or two different ports of the same card")
+    seg, bridges = parse_bdf(ports[0])[0], bridges_above(pci(ports[0]))
+    if seg not in ecam or seg not in smmu:
+        sys.exit(f"segment {seg} has no ECAM or SMMUv3 in ACPI")
+    if not 1 <= len(bridges) <= 4:
+        sys.exit(f"{ports[0]} has {len(bridges)} PCI bridges above it; the kext handles 1 to 4")
+    bars = lambda n: ",".join(f"{firmware_bar(bdf, n, log):#x}" for bdf in ports)
+    return {"SFP": ",".join(ports), "SFP_ID": BNXT_ID, "SFP_ECAM": ecam[seg], "SFP_SMMU": smmu[seg],
+            "SFP_REGS_PA": bars(0), "SFP_BELLS_PA": bars(2), "SFP_BRIDGES": ",".join(bridges)}
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("name")
@@ -292,6 +313,7 @@ def main() -> None:
     ap.add_argument("--usb", required=True, metavar="BDF", help="the xHCI controller to give macOS")
     ap.add_argument("--gpu", metavar="BDF", help="a PCIe GPU for macOS to list (optional)")
     ap.add_argument("--ethernet", metavar="BDF", help="an Intel I210 network port for macOS to drive (optional)")
+    ap.add_argument("--sfp", metavar="BDF[,BDF]", help="ports of a Broadcom BCM57414 for macOS to drive (optional)")
     args = ap.parse_args()
 
     gic = madt()
@@ -356,8 +378,10 @@ def main() -> None:
         if not 1 <= len(bridges) <= 4:
             sys.exit(f"{args.ethernet} has {len(bridges)} PCI bridges above it; the kext handles 1 to 4")
         v.update({"ETH": args.ethernet, "ETH_ID": I210_ID, "ETH_ECAM": ecam[seg], "ETH_SMMU": smmu[seg],
-                  "ETH_BAR_PA": firmware_bar0(args.ethernet, kernel_log()), "ETH_BRIDGES": ",".join(bridges),
+                  "ETH_BAR_PA": firmware_bar(args.ethernet, 0, log), "ETH_BRIDGES": ",".join(bridges),
                   "ETH_INTID": ethernet_intid(args.ethernet)})
+    if args.sfp:
+        v.update(sfp_ports(args.sfp.split(","), ecam, smmu, log))
 
     print(f"# {args.name}: written by machine_conf.py on {datetime.date.today()} from ACPI, sysfs and the kernel log")
     for key, val in v.items():

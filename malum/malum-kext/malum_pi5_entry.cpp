@@ -18,6 +18,7 @@
 #include "vma2_kpi.hpp"
 void altra_start_graphics() noexcept; /* graphics_altra.cpp */
 void altra_publish_sysinfo() noexcept; /* sysinfo_altra.cpp */
+void altra_start_sfp() noexcept; /* eth_bnxt_altra.cpp */
 /* boot_device.cpp asks; Malum's disk over the network is Pi 5 only. */
 bool malum::netdisk::is_root() noexcept { return false; }
 #else
@@ -172,6 +173,7 @@ extern "C" int malum_pi5_before_find_bsd_root(char *rootName, unsigned int rootN
 #ifdef TARGET_ALTRA
         if (!malum::nvme::register_nvme()) malum::klog("[ALTRA-NVME] no NVMe disk\n");
         altra_publish_sysinfo();
+        altra_start_sfp();
         int desktop = 0;
         if (kpi_PE_parse_boot_argn("altra_desktop", &desktop, sizeof(desktop)) && desktop == 1) altra_start_graphics();
         /* Before the root mounts: the EL1 shim's corecrypto flag, and the opt-in census (malum_trapstat=1). */

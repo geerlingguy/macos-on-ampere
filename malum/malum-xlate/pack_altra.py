@@ -147,7 +147,13 @@ def machine_properties() -> list[tuple[str, bytes]]:
           ("malum-eth-id", u64("ETH_ID")), ("malum-eth-bar", u64("ETH_BAR_PA")),
           ("malum-eth-intid", struct.pack("<Q", int(MACHINE["ETH_INTID"]))),
           ("malum-eth-bridges", b"".join(struct.pack("<Q", config_offset(b)) for b in MACHINE["ETH_BRIDGES"].split(",")))]
-         if "ETH" in MACHINE else [])
+         if "ETH" in MACHINE else []) \
+      + ([("malum-sfp-ecam", u64("SFP_ECAM")), ("malum-sfp-smmu", u64("SFP_SMMU")), ("malum-sfp-id", u64("SFP_ID")),
+          ("malum-sfp-cfg", b"".join(struct.pack("<Q", config_offset(b)) for b in MACHINE["SFP"].split(","))),
+          ("malum-sfp-regs", b"".join(struct.pack("<Q", int(a, 0)) for a in MACHINE["SFP_REGS_PA"].split(","))),
+          ("malum-sfp-bells", b"".join(struct.pack("<Q", int(a, 0)) for a in MACHINE["SFP_BELLS_PA"].split(","))),
+          ("malum-sfp-bridges", b"".join(struct.pack("<Q", config_offset(b)) for b in MACHINE["SFP_BRIDGES"].split(",")))]
+         if "SFP" in MACHINE else [])
 
 PAYLOAD_MAGIC = 0x444C59504D4C414D
 HANDOFF_MAGIC = 0x46444E484D4C414D

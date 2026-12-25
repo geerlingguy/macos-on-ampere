@@ -575,7 +575,7 @@ def main() -> None:
                          "to prove the RO slot is dead on hardware")
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 1, help="compilers to run at once")
     args = ap.parse_args()
-    sources = ["nvme_bcm2712.cpp", "usb_altra.cpp", "gpu_pci_altra.cpp", "i210_pci_altra.cpp", "../windfall/kernel/windfall_accel.cpp", "iomfb_pi5.cpp", "graphics_altra.cpp",
+    sources = ["nvme_bcm2712.cpp", "usb_altra.cpp", "gpu_pci_altra.cpp", "i210_pci_altra.cpp", "eth_bnxt_altra.cpp", "../windfall/kernel/windfall_accel.cpp", "iomfb_pi5.cpp", "graphics_altra.cpp",
                "sysinfo_altra.cpp", "malum_pi5_entry.cpp", "nvme_smart_uc.cpp", "boot_device.cpp", "osmetaclass_lock.cpp",
                "trap_census.cpp", "status_bcm2712.cpp"] if args.altra else SOURCES
 

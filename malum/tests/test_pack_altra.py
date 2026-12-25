@@ -76,9 +76,32 @@ class TestMachine(unittest.TestCase):
         other = "kernel: pci 0003:04:00.0: BAR 0 [mem 0x11300000-0x11307fff 64bit]\n"
         moved = "kernel: pci 0003:05:00.0: BAR 0 [mem 0x11500000-0x1157ffff]: assigned\n"
         first = "kernel: pci 0003:05:00.0: BAR 0 [mem 0x11200000-0x1127ffff]\n"
-        self.assertEqual(machine_conf.firmware_bar0("0003:05:00.0", other + first + moved), 0x11200000)
+        self.assertEqual(machine_conf.firmware_bar("0003:05:00.0", 0, other + first + moved), 0x11200000)
         with self.assertRaisesRegex(SystemExit, "no line with the BAR 0 UEFI gave 0003:05:00.0"):
-            machine_conf.firmware_bar0("0003:05:00.0", other + moved)
+            machine_conf.firmware_bar("0003:05:00.0", 0, other + moved)
+
+    def test_sfp_ports(self) -> None:
+        """Lines and addresses as in logs/m0-run1-20261216-170843.log, where Linux then moves the BARs."""
+        import machine_conf as mc
+        a, b = "0002:03:00.0", "0002:03:00.1"
+        line = lambda bdf, n, lo, end="": f"kernel: pci {bdf}: BAR {n} [mem {lo:#x}-{lo + 0xffff:#x} 64bit pref]{end}\n"
+        log = (line(a, 0, 0x200000210000) + line(a, 2, 0x200000100000) + line(a, 4, 0x200000222000) +
+               line(b, 0, 0x200000200000) + line(b, 2, 0x200000000000) + line(a, 0, 0x200000600000, ": assigned"))
+        with mock.patch.object(mc, "pci", lambda bdf: bdf), mock.patch.object(mc, "pci_id", lambda _: mc.BNXT_ID), \
+                mock.patch.object(mc, "bridges_above", return_value=["0002:00:03.0"]):
+            conf = mc.sfp_ports([a, b], {2: 0x1000}, {2: 0x2000}, log)
+            for bad in ([a, a], [a, "0002:04:00.0"]):
+                self.assertRaises(SystemExit, mc.sfp_ports, bad, {2: 0x1000}, {2: 0x2000}, log)
+        with mock.patch.dict(pa.MACHINE, {k: v if isinstance(v, str) else hex(v) for k, v in conf.items()}):
+            props = dict(pa.machine_properties())
+        two = lambda name: struct.unpack("<2Q", props["malum-sfp-" + name])
+        self.assertEqual(two("cfg"), (3 << 20, 3 << 20 | 1 << 12))
+        self.assertEqual(two("regs"), (0x200000210000, 0x200000200000))
+        self.assertEqual(two("bells"), (0x200000100000, 0x200000000000))
+        self.assertEqual(struct.unpack("<Q", props["malum-sfp-bridges"]), (3 << 15,))
+        bare = {k: v for k, v in pa.MACHINE.items() if not k.startswith("SFP")}
+        with mock.patch.dict(pa.MACHINE, bare, clear=True):
+            self.assertFalse([n for n, _ in pa.machine_properties() if n.startswith("malum-sfp")])
 
     @staticmethod
     def aml(op: bytes, body: bytes) -> bytes:
