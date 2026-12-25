@@ -81,6 +81,22 @@ class TestMachine(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "no line with the BAR 0 UEFI gave 0003:05:00.0"):
             machine_conf.firmware_bar0("0003:05:00.0", other + moved)
 
+    def test_redistributors_from_kernel_log(self) -> None:
+        import machine_conf as mc
+        line = "GICv3: CPU{}: found redistributor {:x} region 0:0x{:016x}\n".format
+        cores = [36, 37, 0, 1, 5]
+        mpidr = lambda f: f // 2 << 16 | f % 2 << 8
+        gic = {"gicr": 0x100100140000, "gicr_size": 128 * 0x20000, "mpidrs": [mpidr(f) for f in cores]}
+        log = "".join(line(i, mpidr(f), gic["gicr"] + f * 0x20000) for i, f in enumerate(cores))
+        frames = mc.redistributors(log, gic)
+        self.assertEqual(frames, {mpidr(f): f for f in cores})
+        self.assertEqual(mc.spans(list(frames.values())), "0-1,5,36-37")
+        self.assertEqual(mc.spans(list(range(128))), "0-127")
+        with self.assertRaisesRegex(SystemExit, "4 CPUs' redistributors, the MADT 5 CPUs"):
+            mc.redistributors(log[:log.rindex("GICv3")], gic)
+        with self.assertRaisesRegex(SystemExit, "not in the MADT's range"):
+            mc.redistributors(log, gic | {"gicr_size": 0x20000})
+
     @staticmethod
     def aml(op: bytes, body: bytes) -> bytes:
         """An AML object with a PkgLength."""
@@ -429,6 +445,37 @@ class TestLayout(unittest.TestCase):
             with self.assertRaises(ValueError):
                 pa.cpu_ids(bad)
         self.assertTrue(b" cpus=4\0" in pa.build_boot_args(1, "", cpus=4))
+
+    # Made up: which cores a 96-core Altra Max lacks is not known.
+    GAPS = {"CPUS": "96", "CPU_FRAMES": "2-15,20-101", "GICR_SIZE": hex(128 * 0x20000), "BOOT_FRAME": "36"}
+
+    def test_cpu_frames(self) -> None:
+        frames = pa.cpu_frames(self.GAPS)
+        self.assertEqual(frames, [*range(2, 16), *range(20, 102)])
+        self.assertEqual(pa.cpu_frames(pa.MACHINE), list(range(128)))
+        # An 80-core Altra: firmware gives the same 128-frame range (edk2-platforms' AcpiMadt.c).
+        self.assertEqual(len(pa.cpu_frames(self.GAPS | {"CPUS": "80", "CPU_FRAMES": "0-79"})), 80)
+        self.assertEqual(pa.cpu_frames(self.GAPS | {"CPUS": "3", "CPU_FRAMES": "1,36-37"}), [1, 36, 37])
+        for bad, why in (({"CPUS": "95"}, "do not agree"), ({"BOOT_FRAME": "16"}, "do not agree"),
+                         ({"CPUS": "97", "CPU_FRAMES": "2-15,20-101,20"}, "do not agree"),
+                         ({"CPUS": "2", "CPU_FRAMES": "36,128", "GICR_SIZE": "0x2000000"}, "past the first 128"),
+                         ({"CPUS": "2", "CPU_FRAMES": "36,80", "GICR_SIZE": hex(80 * 0x20000)}, "outside the GICR")):
+            with self.subTest(bad), self.assertRaisesRegex(SystemExit, why):
+                pa.cpu_frames(self.GAPS | bad)
+        with self.assertRaisesRegex(SystemExit, "run astra-machine again"):
+            pa.cpu_frames({k: v for k, v in self.GAPS.items() if k != "CPU_FRAMES"})
+
+    def test_cpu_ids_skip_missing_cores(self) -> None:
+        with mock.patch.object(pa, "CPU_FRAMES", pa.cpu_frames(self.GAPS)), mock.patch.object(pa, "BOARD_CPUS", 96):
+            self.assertEqual(pa.cpu_ids(96), [*range(36, 102), *range(2, 16), *range(20, 36)])
+            self.assertEqual(pa.cpu_ids(64), list(range(36, 100)))
+            with self.assertRaises(ValueError):
+                pa.cpu_ids(97)
+            with tempfile.TemporaryDirectory() as td, mock.patch.object(pa.subprocess, "run", wraps=subprocess.run) as run:
+                pa.build_stub(Path(td), True, 95)
+                self.assertIn("-DWATCHDOG_CPU=35u", run.call_args_list[0].args[0])
+                with self.assertRaises(ValueError):
+                    pa.build_stub(Path(td), True, 96)
 
     def test_trustcache_wrapping(self) -> None:
         tc = struct.pack("<I16sI", 2, bytes(16), 0)
