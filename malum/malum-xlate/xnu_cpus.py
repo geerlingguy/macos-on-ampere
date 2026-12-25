@@ -8,7 +8,7 @@ repoints every instruction and pointer that names them. Each site is checked aga
 import struct
 
 BASE = 0xFFFFFE0007004000  # VA of the image's first byte
-CAPACITY = 64  # the scheduler keeps CPUs in one 64-bit mask; xnu_psets.py goes past it
+CAPACITY = 64  # one processor set / freed-pool capacity; xnu_psets.py handles 128 via the pool + message buffer
 
 # Old VA, entry size, alignment. Found in the KDK's DWARF; every old entry is zero in the image.
 ARRAYS = {
