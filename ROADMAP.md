@@ -361,7 +361,7 @@ macOS on the owner's 96-core machine, an ADLINK Ampere Altra Developer Platform.
 
 - [ ] Settle the unknowns in [HARDWARE.md](docs/HARDWARE.md#other-altra-chips): above all, whether its Renesas USB controller works with Apple's driver; also the network port, the console and power control.
 - [ ] A second NVMe that macOS may erase, 500 GB or more. Whether the machine has one, and which graphics card, is not known.
-- [ ] Run `astra-machine` for it, then boot with the default 64 CPUs, then all 96.
+- [ ] Run `astra-machine` for it, then boot with `--cpus 64`, then with all 96.
 - **Done when:** the desktop comes up there with 96 CPUs.
 
 ### Two GPUs at once
