@@ -2,7 +2,7 @@
 
 The board has a Broadcom BCM57414 (`14e4:16d7`) with two 25 Gb/s SFP28 ports. macOS 27.2.1 has no driver for it, so the kext has one: `malum-kext/eth_bnxt_altra.cpp` and `malum-kext/bnxt.hpp`. It gives macOS the interfaces `bnxt0` and `bnxt1`.
 
-**State: it has never run on the Astra.** It passes its tests against a software model of the chip, which we wrote ourselves.
+**State: it starts on the Astra (`sfp28-1-20261224-201111`), but no frame has gone through it yet.** The firmware takes every command, and macOS has both interfaces with the right MAC addresses. No cable has been connected. It also passes its tests against a software model of the chip, which we wrote ourselves.
 
 It runs only if `machines/NAME.conf` names the ports (`harness/astra-machine`, sixth argument). `altra_sfp=0` in the boot arguments turns it off.
 
@@ -13,7 +13,8 @@ It runs only if `machines/NAME.conf` names the ports (`harness/astra-machine`, s
 
 ## Limits
 
-- **Both ports together: about 31.5 Gb/s.** The chip has a PCIe 3.0 x4 link (`m0-run1-20261216-170843`; it could do x8). That is enough for one port at full speed, not for both at once.
+- **The PCIe link is too slow at the moment.** It runs at 5 GT/s x4, 16 Gb/s before overhead, so not even one port can reach 25 Gb/s. Through the boot at 17:01 UTC on 2026-12-24 it ran at 8 GT/s x4; every boot since 17:35 UTC, the first with the RX 9070 XT, shows 5. The chip itself now offers no more (`LnkCap` 5GT/s x8; the root port's says 16GT/s x4), so asking the root port for more can't help. Two cold starts through the BMC didn't either. **Don't reset the bus** (`reset_subordinate` on `0002:00:03.0`): the chip was gone until a power cycle. Cause unknown. To try, by hand: all power unplugged for a few minutes, then a start without the RX 9070 XT.
+- **Both ports together: about 31.5 Gb/s at best,** with the link at 8 GT/s x4, as in `m0-run1-20261216-170843`. The chip could do x8. That is enough for one port at full speed, not for both at once.
 - macOS doesn't list the interfaces in System Settings > Network. `altra-setup/bnxt-dhcp.sh` gets them addresses.
 - One receive queue per port, handled by one CPU, which copies every frame. It isn't known yet whether that reaches 25 Gb/s; MTU 9000 should help most.
 - The driver doesn't change link settings. The firmware brings the link up by what the card's flash says, so a cable or module it doesn't like stays down, and the log shows `module status`.
@@ -43,7 +44,7 @@ The model comes from the same FreeBSD source as the driver, so it can't show a m
 
 ## To check on the Astra
 
-Record each boot in [BRINGUP-LOG.md](BRINGUP-LOG.md).
+Steps 1 to 3 passed in `sfp28-1`. Record each boot in [BRINGUP-LOG.md](BRINGUP-LOG.md).
 
 1. In Linux, describe the machine again with the ports, as in the [README](../README.md#sfp28-25-gbs-ports-untested), and look at `git diff machines/astra.conf`. Expected, from `m0-run1`: `SFP_REGS_PA` `0x200000210000,0x200000200000` and `SFP_BELLS_PA` `0x200000100000,0x200000000000`.
 2. **Without a cable:** boot as usual and look for these lines. They show that the firmware answers, and takes the rings:

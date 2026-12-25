@@ -96,7 +96,7 @@ The scripts and boots below have all run on the Astra, but nobody has followed t
 - **The machine:** An Ampere Altra or Altra Max with UEFI, Secure Boot off. Only the Thelio Astra has been tested; [docs/HARDWARE.md](docs/HARDWARE.md#another-ampere-system-m10) lists what another one must have. macOS gets 256 GiB of RAM unless you pass `--ram=GIB` to `astra-pack` (8 or more).
 - **A drive for Linux:** With Ubuntu 26.04 for arm64. It builds everything, holds the loader and is the way back after a failed boot. The macOS image alone is 25.6 GB and gets unpacked beside it; allow 100 GB.
 - **A second NVMe for macOS:** 500 GB or more (the partitions take 415 GiB). **The scripts erase all of it.** One drive for both won't do: `astra-install` writes a new partition table, the setup expects fixed partition numbers, and the scripts refuse a drive that Linux uses.
-- **A USB network adapter:** With the ASIX AX88179 chip (`0b95:1790`), the only one this repo has a macOS driver for. SSH, and so the desktop setup, needs it. The board's I210 port works too, with Apple's driver, but the first setup was only done over this adapter: see [Built-in Intel I210 Ethernet port](#built-in-intel-i210-ethernet-port). The driver for its Broadcom ports [hasn't run yet](#sfp28-25-gbs-ports-untested).
+- **A USB network adapter:** With the ASIX AX88179 chip (`0b95:1790`), the only one this repo has a macOS driver for. SSH, and so the desktop setup, needs it. The board's I210 port works too, with Apple's driver, but the first setup was only done over this adapter: see [Built-in Intel I210 Ethernet port](#built-in-intel-i210-ethernet-port). The driver for its Broadcom ports [hasn't carried traffic yet](#sfp28-25-gbs-ports-untested).
 - **A serial console and power control:** The Astra's BMC does both. For other ways, see [Without this BMC](#without-this-bmc).
 - **Your computer:** Linux, on the same network as the Astra and its BMC. It must be a second computer, because the Astra reboots during the steps. Ours is a Raspberry Pi 5. A Mac hasn't been tried; see [Your computer](#your-computer).
 - **The macOS restore image:** `UniversalMac_27.2.1_26B131_Restore.ipsw`, 25.6 GB, from Apple (step 5). No other version works: the patches are addresses in this kernel.
@@ -468,7 +468,7 @@ It received 30 GB at 117 MB/s without an error, where the USB adapter has to sta
 
 ## SFP28 25 Gb/s ports (untested)
 
-The Astra's two SFP28 ports (Broadcom BCM57414) have a driver of ours, because macOS has none. **It has only run against a software model so far, never on the Astra.** It is off until the machine config names the ports.
+The Astra's two SFP28 ports (Broadcom BCM57414) have a driver of ours, because macOS has none. **It starts on the Astra, but no cable has been connected yet.** It is off until the machine config names the ports; `machines/astra.conf` in this repo does.
 
 1. In the Astra's Linux, find the ports. Ours are `0002:03:00.0` and `0002:03:00.1`:
 
@@ -478,7 +478,7 @@ The Astra's two SFP28 ports (Broadcom BCM57414) have a driver of ours, because m
 2. On your computer, add both to step 3's command, after the I210 (`''` without one), then build and boot the payload as before:
 
    ```bash
-   harness/astra-machine astra 51IF300SFQH1 0003:04:00.0 0004:01:00.0 0003:05:00.0 0002:03:00.0,0002:03:00.1
+   harness/astra-machine astra 51IF300SFQH1 0003:04:00.0 0004:03:00.0 0003:05:00.0 0002:03:00.0,0002:03:00.1
    ```
 3. macOS doesn't list the ports as network services, so have it ask for their addresses, once:
 
