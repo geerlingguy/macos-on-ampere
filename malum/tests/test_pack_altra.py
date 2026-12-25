@@ -52,6 +52,10 @@ class TestMachine(unittest.TestCase):
                          (0x27FFF0000000, 0x27FFE0000000, 4 << 20, 0x30421B21, 0x11300000, 148))
 
 
+    def test_default_cpus(self) -> None:
+        for board, watch, cpus in ((128, False, 128), (128, True, 127), (96, False, 96), (32, True, 31), (1, True, 1)):
+            self.assertEqual(pa.default_cpus(board, watch), cpus)
+
     def test_ethernet_is_optional(self) -> None:
         """Addresses here are made up: the Astra's come from astra-machine."""
         bare = {k: v for k, v in pa.MACHINE.items() if not k.startswith("ETH")}

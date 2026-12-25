@@ -214,7 +214,6 @@ KERNEL_PATCHES = PA48_PATCHES + UART_PATCHES + PLATFORM_PATCHES + GICR_PATCHES +
 STOCK_CPUS = 32  # the kernel's MAX_CPUS; more need xnu_cpus.patch_cpus
 MASK_BITS = xnu_psets.MASK_BITS  # 64: one processor set's cpumap_t; more need a second set
 XNU_MAX_CPUS = xnu_psets.MAX_CPUS  # 128; above 127 needs the non-PV ticket-lock kernelcache patch
-DEFAULT_CPUS = MASK_BITS  # 64 stays the default; work inside the kernel is slower above it
 
 
 def pset_split(cpus: int, split: int | None = None) -> int | None:
@@ -334,6 +333,11 @@ def ram_size(gib: int) -> int:
     if not 8 <= gib <= MAX_RAM_GIB:
         raise ValueError(f"ram must be 8 to {MAX_RAM_GIB} GiB")
     return REGION_PA + (gib << 30) - PHYS_BASE
+
+
+def default_cpus(board: int, watch: bool = False) -> int:
+    """CPUs macOS starts without --cpus: all of them. --watch keeps one back."""
+    return min(XNU_MAX_CPUS, max(board - watch, 1))
 
 
 def cpu_ids(cpus: int) -> list[int]:
@@ -542,9 +546,9 @@ def main() -> None:
     root.add_argument("--macos", action="store_true",
                       help="boot the full system on the NVMe (harness/astra-install-macos)")
     ap.add_argument("--single-user", action="store_true", help="with --macos: stop at a root shell")
-    ap.add_argument("--cpus", type=int, default=min(DEFAULT_CPUS, BOARD_CPUS),
-                    help=f"1 to {min(XNU_MAX_CPUS, BOARD_CPUS)}; default %(default)s. Above {MASK_BITS} uses a second "
-                         "processor set, slower for some work")
+    ap.add_argument("--cpus", type=int,
+                    help=f"1 to {min(XNU_MAX_CPUS, BOARD_CPUS)}; default all. "
+                         f"Above {MASK_BITS} uses a second processor set, slower for some work")
     ap.add_argument("--pset-split", type=int, metavar="N",
                     help=f"debug: put CPUs from N on in a second processor set, as above {MASK_BITS} CPUs")
     ap.add_argument("--ticket-patch", action="store_true",
@@ -563,6 +567,8 @@ def main() -> None:
     ap.add_argument("--out", type=Path, default=WORK / "payload.bin")
     args = ap.parse_args()
     mem_size = ram_size(args.ram)
+    if args.cpus is None:
+        args.cpus = default_cpus(BOARD_CPUS, args.watch)
 
     trusted = [p.read_bytes() for p in args.trust_binary]
     tc = external_trustcache([p.read_bytes() for p in args.trustcache], [cdhash(s) for b in trusted for s in slices(b)])
