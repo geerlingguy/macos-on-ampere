@@ -248,7 +248,7 @@ def second_pset(code: Code, new: dict[str, int]) -> int:
     return start
 
 
-def patch_psets(kc: bytes, cpus: int, split: int = MASK_BITS) -> bytes:
+def patch_psets(kc: bytes, cpus: int, split: int = MASK_BITS, tickets: bool = False) -> bytes:
     """Return kc with room for cpus and those from split on in set 1. Raises without a partial result on a mismatch."""
     if not 1 <= split < cpus <= MAX_CPUS or split > MASK_BITS or (cpus > MASK_BITS and split != MASK_BITS):
         raise ValueError(f"at most {MAX_CPUS} CPUs, split below them; above {MASK_BITS} the split must be {MASK_BITS}")
@@ -335,7 +335,7 @@ def patch_psets(kc: bytes, cpus: int, split: int = MASK_BITS) -> bytes:
     if 4 * len(code.words) > CODE_SIZE:
         raise ValueError("our code does not fit")
     struct.pack_into(f"<{len(code.words)}I", out, CODE - BASE, *code.words)
-    if cpus > 127:
+    if tickets or cpus > 127:  # tickets: with fewer CPUs too, to test the patch
         assert_pv_disabled(out)
         patch_ticket(out)
     return bytes(out)

@@ -331,6 +331,17 @@ class TestPsets(unittest.TestCase):
         for va, old, _ in xnu_ticket.TICKET_PATCHES:
             self.assertEqual(word(va), old, hex(va))
 
+    def test_ticket_patch_option(self) -> None:
+        self.assertEqual(xnu_psets.patch_psets(self.kc, 126, tickets=True), xnu_psets.patch_psets(self.kc, 128))
+        with self.assertRaisesRegex(ValueError, "second processor set"):
+            pa.patch_kernel(self.kc, 64, tickets=True)
+
+    def test_ticket_patch_changes_nothing_else(self) -> None:
+        out = bytearray(xnu_psets.patch_psets(self.kc, 128))
+        for va, old, _ in xnu_ticket.TICKET_PATCHES:
+            struct.pack_into("<I", out, va - xnu_psets.BASE, old)
+        self.assertEqual(out, xnu_psets.patch_psets(self.kc, 127))
+
     def test_rejects_changed_ticket_word_at_128(self) -> None:
         for va, old, _ in xnu_ticket.TICKET_PATCHES:
             kc = bytearray(self.kc)

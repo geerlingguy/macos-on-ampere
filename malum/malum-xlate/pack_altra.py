@@ -203,11 +203,13 @@ def pset_split(cpus: int, split: int | None = None) -> int | None:
     return MASK_BITS if split is None and cpus > MASK_BITS else split
 
 
-def patch_kernel(kc: bytes, cpus: int = STOCK_CPUS, split: int | None = None) -> bytes:
+def patch_kernel(kc: bytes, cpus: int = STOCK_CPUS, split: int | None = None, tickets: bool = False) -> bytes:
     """Return kc with KERNEL_PATCHES applied, and room for cpus. Raises without a partial result on a mismatch."""
     split = pset_split(cpus, split)
     if split is not None:
-        out = bytearray(xnu_psets.patch_psets(kc, cpus, split))
+        out = bytearray(xnu_psets.patch_psets(kc, cpus, split, tickets))
+    elif tickets:
+        raise ValueError(f"the ticket patch needs the second processor set: more than {MASK_BITS} CPUs or a split")
     else:
         out = bytearray(kc if cpus <= STOCK_CPUS else xnu_cpus.patch_cpus(kc, cpus))
     for va, fmt, old, new in KERNEL_PATCHES:
@@ -516,6 +518,8 @@ def main() -> None:
                          "processor set, slower for some work")
     ap.add_argument("--pset-split", type=int, metavar="N",
                     help=f"debug: put CPUs from N on in a second processor set, as above {MASK_BITS} CPUs")
+    ap.add_argument("--ticket-patch", action="store_true",
+                    help="debug: change the kernel's ticket locks as for 128 CPUs, with fewer")
     ap.add_argument("--ram", type=int, metavar="GIB", default=256, help=f"8 to {MAX_RAM_GIB}; default %(default)s")
     ap.add_argument("--screen", action="store_true",
                     help="console on the UEFI screen; typing still comes from serial")
@@ -548,7 +552,7 @@ def main() -> None:
         (HANDOFF_PA, build_handoff()),
         (EL2_PA, build_stub(args.out.parent, args.watch, args.cpus, args.pset_split)),
         (PHYS_BASE, tc),
-        (KC_PA, patch_kernel(args.kernelcache.read_bytes(), args.cpus, args.pset_split)),
+        (KC_PA, patch_kernel(args.kernelcache.read_bytes(), args.cpus, args.pset_split, args.ticket_patch)),
         (DT_PA, dt),
         (BA_PA, build_boot_args(len(dt), extra_args, len(rd), root_uuid, args.cpus,
                                 mem_size, args.screen, args.single_user or not args.macos)),
