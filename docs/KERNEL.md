@@ -42,7 +42,7 @@ XNU takes its timer as a GIC Group 0 FIQ and writes `ICC_BPR0_EL1` and `ICC_IGRP
 
 ## CPU limit: 32 in Apple's kernel, 128 in ours
 
-Apple's kernel stops at 32 CPUs. `xnu_cpus.py` raises that to 64, the default, and `xnu_psets.py` to 127, an experiment. 128 also needs `xnu_ticket.py`; the desktop runs on it (`c128-128-20261225-031635`).
+Apple's kernel stops at 32 CPUs. `xnu_cpus.py` raises that to 64, the default unless the machine config has `MACOS_CPUS`, and `xnu_psets.py` to 127. 128 also needs `xnu_ticket.py`; the desktop runs on it (`c128-128-20261225-031635`).
 
 `cpu_to_processor()` indexes a table at `0xfffffe000abe5a58` with 16-byte entries. The next variable the code references is `0x200` bytes later, so the table holds at most 32 entries. All 32 work (`m6-smp32-plain-20261216-235630`). `--cpus` above 32 enlarges it and every other per-CPU array; see below.
 
@@ -98,7 +98,7 @@ Limits: the kernel's ticket locks stop at 127 CPUs ([below](#128-ticket-locks-in
 
 It boots with 64 CPUs as 32 + 32 (`cores64-split32-20261224-012252`), 96 (`cores96b-20261224-014511`) and 126 (`cores126-20261224-015403`), and runs the desktop on 126 (`cores126-desk-20261224-020401`). Every checksum of the M6 jobs was right, and 126 loops keep all 126 CPUs busy. HPL with OpenBLAS gains 37% from 64 to 126 CPUs (1,018 to 1,394 Gflops at N = 80000). With Apple's Accelerate it loses: 390 to 450 Gflops with 126 threads, but 827 with 64 threads on the same 126-CPU boot. So the library held HPL back, not this patch ([HPL.md](HPL.md)).
 
-Work inside the kernel does get slower with more CPUs. 96 checksum jobs through pipes took 159 s on 96 CPUs against 128 s on 64, most of it system time. Touching new memory for the first time (one process, one page fault per 16 KiB) runs at 7 to 10 GB/s with 64 threads and 3.1 to 3.3 with 126 (`cores126-ram500-20261224-035117`, `cores126-ram500-desk-20261224-040223`), nearly all of it system time; with 32 threads it was 19.5. The normal 64-CPU kernel shows 6.2 with 64 threads, so it is slow without the second set too; whether the set adds to it was not measured. So 64 stays the default. Not tested: longer than about 2 hours, sleep, and most apps.
+Work inside the kernel does get slower with more CPUs. 96 checksum jobs through pipes took 159 s on 96 CPUs against 128 s on 64, most of it system time. Touching new memory for the first time (one process, one page fault per 16 KiB) runs at 7 to 10 GB/s with 64 threads and 3.1 to 3.3 with 126 (`cores126-ram500-20261224-035117`, `cores126-ram500-desk-20261224-040223`), nearly all of it system time; with 32 threads it was 19.5. The normal 64-CPU kernel shows 6.2 with 64 threads, so it is slow without the second set too; whether the set adds to it was not measured. So 64 stays the default for other machines; the Astra's config asks for 128 (since 2026-12-25). Not tested: longer than about 2 hours, sleep, and most apps.
 
 ### 128: ticket locks in steps of 1
 

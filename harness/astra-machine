@@ -4,6 +4,7 @@
 # Writes machines/NAME.conf from the Linux running on the machine: ACPI, sysfs and the kernel log.
 # SERIAL is the NVMe macOS may erase; USB the xHCI controller to give it (lspci address, such as 0003:04:00.0);
 # GPU, optional, a PCIe GPU for macOS to list ('' for none); ETHERNET, optional, an Intel I210 port for macOS to drive.
+# An existing MACOS_CPUS line, which sets how many CPUs macOS starts by default, is kept.
 source "$(dirname "$0")/lib.sh"
 name="${1:?usage: $0 NAME SERIAL USB}"
 serial="${2:?usage: $0 NAME SERIAL USB}"
@@ -14,5 +15,6 @@ ethernet="${5:-}"
 out="$REPO_DIR/machines/$name.conf"
 # shellcheck disable=SC2029  # the arguments expand locally on purpose.
 ssh "$ASTRA" "sudo python3 -I - $name --macos-nvme $serial --usb $usb${gpu:+ --gpu $gpu}${ethernet:+ --ethernet $ethernet}" < "$REPO_DIR/malum/malum-xlate/machine_conf.py" > "$out.new"
+! grep -s "^MACOS_CPUS=" "$out" >> "$out.new" || echo "kept MACOS_CPUS"
 mv "$out.new" "$out"
 echo "wrote $out"

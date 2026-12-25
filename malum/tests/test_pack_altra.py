@@ -52,6 +52,15 @@ class TestMachine(unittest.TestCase):
                          (0x27FFF0000000, 0x27FFE0000000, 4 << 20, 0x30421B21, 0x11300000, 148))
 
 
+    def test_default_cpus(self) -> None:
+        self.assertEqual(pa.default_cpus(pa.MACHINE, 128), 128)
+        self.assertEqual(pa.default_cpus(pa.MACHINE, 128, watch=True), 127)
+        self.assertEqual((pa.default_cpus({}, 128), pa.default_cpus({}, 128, watch=True)), (64, 64))
+        self.assertEqual((pa.default_cpus({}, 32), pa.default_cpus({}, 32, watch=True)), (32, 31))
+        for bad in ("0", "129"):
+            with self.assertRaisesRegex(SystemExit, "1 to 128"):
+                pa.default_cpus({"MACOS_CPUS": bad}, 128)
+
     def test_ethernet_is_optional(self) -> None:
         """Addresses here are made up: the Astra's come from astra-machine."""
         bare = {k: v for k, v in pa.MACHINE.items() if not k.startswith("ETH")}
