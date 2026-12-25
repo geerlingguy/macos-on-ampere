@@ -386,7 +386,7 @@ With a serial cable and no BMC, the scripts in the first two rows above still wo
 
 ## Desktop and GPU notes
 
-Run `astra-desktop` again whenever the Metal plug-in or the renderer changes: macOS only loads the exact builds that `astra-pack --desktop` trusted, and the screen stays black with an older plug-in. The renderer logs to `/var/log/malum_gpud.log`. `astra-desktop` also turns off three of the user's agents that spin forever without an Apple Account here, about 6 CPUs between them: `imagent`, `axassetsd` and `intelligenceflowd`. To turn one back on, run `sudo launchctl enable user/501/com.apple.imagent` on macOS and log in again.
+Run `astra-desktop` again whenever the Metal plug-in or the renderer changes: macOS only loads the exact builds that `astra-pack --desktop` trusted, and the screen stays black with an older plug-in. When that plug-in can draw OpenGL windows, `astra-pack` also adds the boot argument `malum_opengl=1`, which puts OpenGL on the card (a draft, not booted yet); `--extra-args=malum_opengl=0` leaves OpenGL on the CPU. The renderer logs to `/var/log/malum_gpud.log`. `astra-desktop` also turns off three of the user's agents that spin forever without an Apple Account here, about 6 CPUs between them: `imagent`, `axassetsd` and `intelligenceflowd`. To turn one back on, run `sudo launchctl enable user/501/com.apple.imagent` on macOS and log in again.
 
 Safari runs JavaScript with JavaScriptCore's JIT: Malum's EL1 shim emulates the instructions it uses that the Neoverse N1 lacks. Older images had a `local.malum-nojit` login agent and a locked reopen list instead; `astra-desktop` removes both. OpenGL uses Apple's software renderer, because Apple's OpenGL-on-Metal layer rejects our Metal device.
 
