@@ -453,6 +453,8 @@ class TestLayout(unittest.TestCase):
         frames = pa.cpu_frames(self.GAPS)
         self.assertEqual(frames, [*range(2, 16), *range(20, 102)])
         self.assertEqual(pa.cpu_frames(pa.MACHINE), list(range(128)))
+        old = {k: v for k, v in pa.MACHINE.items() if k != "CPU_FRAMES"}  # written before CPU_FRAMES existed
+        self.assertEqual(pa.cpu_frames(old), list(range(128)))
         # An 80-core Altra: firmware gives the same 128-frame range (edk2-platforms' AcpiMadt.c).
         self.assertEqual(len(pa.cpu_frames(self.GAPS | {"CPUS": "80", "CPU_FRAMES": "0-79"})), 80)
         self.assertEqual(pa.cpu_frames(self.GAPS | {"CPUS": "3", "CPU_FRAMES": "1,36-37"}), [1, 36, 37])
