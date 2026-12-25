@@ -86,9 +86,3 @@ def assert_pv_disabled(out: bytearray) -> None:
 def patch_ticket(out: bytearray) -> None:
     """Apply the non-PV ticket-lock patches to out in place, checking every old word."""
     replace(out, TICKET_PATCHES)
-
-def patch_ticket_bytes(kc: bytes) -> bytes:
-    """Return kc with the non-PV ticket-lock patches applied. Raises on a mismatch without a partial result."""
-    out = bytearray(kc)
-    patch_ticket(out)
-    return bytes(out)
