@@ -388,4 +388,5 @@ Each step below is ready to pick up; the files, reasons and checks are in docs/U
 
 ### Video engines
 
-- [ ] Furthest out: the cards' hardware video decoders and encoders ([Windfall issue 53](https://github.com/geerlingguy/windfall/issues/53)). Polaris has H.264 and HEVC both ways (UVD 6.3, VCE 3.4); the RX 6700 XT (VCN 3.0) also decodes VP9 and AV1. Linux drives them with downloaded firmware and Mesa's VA-API. On macOS they would have to sit behind VideoToolbox, which apps use for hardware video; first find out whether a third-party decoder can plug in there at all.
+- [x] H.264 and HEVC on the RX 9070 XT, behind VideoToolbox, in ffmpeg, OBS and HandBrakeCLI: `harness/astra-polaris video`.
+- [ ] The older cards' hardware video decoders and encoders ([Windfall issue 53](https://github.com/geerlingguy/windfall/issues/53)). Polaris has H.264 and HEVC both ways (UVD 6.3, VCE 3.4); the RX 6700 XT (VCN 3.0) also decodes VP9 and AV1. Linux drives them with downloaded firmware and Mesa's VA-API. A third-party decoder can plug into VideoToolbox, as Windfall's does for the newer cards.

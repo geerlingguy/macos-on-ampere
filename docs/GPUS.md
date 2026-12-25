@@ -132,4 +132,6 @@ In the Astra since 2026-12-24. It passes all 135 checks of `windfall-metal-test`
 
 **Power management** runs from the start. The desktop idles at 14 to 15 W, or at 42 W with the memory clock held high (`sudo ./windfall-amdgpu clocks --mclk-level max`). Llama takes up to 304 W, the card's own limit, at up to 88 °C on the hotspot.
 
+**Video:** H.264 and HEVC encoding and decoding through VideoToolbox, in ffmpeg, OBS and HandBrakeCLI, after `harness/astra-polaris video` ([Windfall PR 170](https://github.com/geerlingguy/windfall/pull/170) has the measurements). 1080p encodes at about 115 fps, 4K at 61 (H.264) and 47 (HEVC). The PRO W7700's side of that code has only run in Windfall's simulator on the Altra.
+
 **Resets:** don't reset the bus after the card's own reset (`gfx-reset`): its link stays down until a power cycle (`navi48-2`). Never let a `windfall-amdgpu` from before Windfall PR 110 run `post` on it, because that starts the card's ASIC_Init before looking at the card's ID. When the Astra gets this card, run `boot-off` first, then build and install again.
