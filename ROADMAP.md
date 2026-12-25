@@ -117,10 +117,10 @@ The goal is at least 33 active cores, one more than the largest Apple Silicon ch
 - [x] ~~Try our own XNU build with Apple's closed kexts and our patches redone.~~ No matching source; not needed.
 - [x] Patch Apple's kernel: move the 32-entry CPU table and every other per-CPU array, and review the bounds checks. Done with the 26B131 Kernel Debug Kit's symbols: 64 CPUs pass the M6 memory test (`m11-m6-64`).
 - [ ] ~~Path 2: find a creative way for the other 96 cores to serve macOS, such as running the app renderers there, and measure the gain.~~ Dropped: path 1 met the goal.
-- [x] Experiment: more than 64, with a second processor set ([#132](https://github.com/geerlingguy/macos-on-ampere/pull/132), [KERNEL.md](docs/KERNEL.md)). 96 and 126 CPUs boot, and the desktop runs on 126 (`cores126-desk-20261224-020401`). The limit is 127, and we stop at 126. HPL with OpenBLAS gets 1,394 Gflops against 1,018 on 64 at N = 80000, and 1,518 at N = 160000 ([HPL.md](docs/HPL.md)). Work inside the kernel gets slower, so 64 stays the default.
+- [x] Experiment: more than 64, with a second processor set ([#132](https://github.com/geerlingguy/macos-on-ampere/pull/132), [KERNEL.md](docs/KERNEL.md)). 96 and 126 CPUs boot, and the desktop runs on 126 (`cores126-desk-20261224-020401`). The limit is 127, and we stop at 126. HPL with OpenBLAS gets 1,394 Gflops against 1,018 on 64 at N = 80000, and 1,518 at N = 160000 ([HPL.md](docs/HPL.md)). Work inside the kernel gets slower, so 64 stayed the default until all 128 worked.
 - [x] A verified HPL run that fills the RAM, N = 232000 on 126 CPUs: 1,658.2 Gflops, PASSED (`cores126-ram500c-desk-20261224-084355`).
 - [x] All 128: the kernel's ticket locks changed to count past 127 ([#150](https://github.com/geerlingguy/macos-on-ampere/pull/150)). The desktop runs on 128, and 128 checksum jobs, a 200 GiB memory test and 20 minutes of mixed load pass (`c128-128-20261225-031635`).
-- [ ] Before more than 64 could be the default: sleep, most apps and more than about 2 hours of uptime are untested, and first touches of new memory are slow (3.1 to 3.3 GB/s with 126 threads, 7 to 10 with 64).
+- [ ] All cores are the default. Still open above 64: sleep, most apps and more than about 2 hours of uptime are untested, and first touches of new memory are slow (3.1 to 3.3 GB/s with 126 threads, 7 to 10 with 64).
 
 **Done when:** `sysctl hw.activecpu` prints 33 or more and the M6 tests pass, or macOS measurably uses the other 96 cores. Met with 64 (`m11-m6-64-20261218-095935`; 48 in `m11-m6-48-20261218-090339`).
 
