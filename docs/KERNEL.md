@@ -42,7 +42,7 @@ XNU takes its timer as a GIC Group 0 FIQ and writes `ICC_BPR0_EL1` and `ICC_IGRP
 
 ## CPU limit: 32 in Apple's kernel, 126 in ours
 
-Apple's kernel stops at 32 CPUs. `xnu_cpus.py` raises that to 64, the default, and `xnu_psets.py` to 126, an experiment. 128 also needs `xnu_ticket.py` and has not booted yet.
+Apple's kernel stops at 32 CPUs. `xnu_cpus.py` raises that to 64, the default, and `xnu_psets.py` to 127, an experiment. 128 also needs `xnu_ticket.py`; the desktop runs on it (`c128-128-20261225-031635`).
 
 `cpu_to_processor()` indexes a table at `0xfffffe000abe5a58` with 16-byte entries. The next variable the code references is `0x200` bytes later, so the table holds at most 32 entries. All 32 work (`m6-smp32-plain-20261216-235630`). `--cpus` above 32 enlarges it and every other per-CPU array; see below.
 
@@ -102,7 +102,7 @@ Work inside the kernel does get slower with more CPUs. 96 checksum jobs through 
 
 ### 128: ticket locks in steps of 1
 
-Not booted yet. A ticket lock holds the ticket being served and the next one, a byte each. This kernel can run under a hypervisor that puts waiters to sleep (`CONFIG_PV_TICKET`), so bit 0 of the first byte is a flag, tickets go up in steps of 2, and there are 128 of them. With 128 CPUs, one holding a lock and 127 waiting, the two numbers are equal again and the lock looks free to the functions that only check it.
+128 CPUs with this patch ran the desktop, checksums and benchmarks for 76 minutes without a panic or lock timeout (`c128-128-20261225-031635`), and 126 with it passed a short test (`c128-126patch-20261225-025601`). A ticket lock holds the ticket being served and the next one, a byte each. This kernel can run under a hypervisor that puts waiters to sleep (`CONFIG_PV_TICKET`), so bit 0 of the first byte is a flag, tickets go up in steps of 2, and there are 128 of them. With 128 CPUs, one holding a lock and 127 waiting, the two numbers are equal again and the lock looks free to the functions that only check it.
 
 `xnu_psets.py` already keeps the flag from being used, so `malum-xlate/xnu_ticket.py` changes the steps to 1, which gives 256 tickets. It changes 54 instructions, each checked first:
 

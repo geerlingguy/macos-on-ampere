@@ -23,7 +23,7 @@ Bare-metal macOS 27 on an Ampere Altra Max (System76 Thelio Astra, 128 cores), b
 
 ## How many cores?
 
-Up to 126 of the Astra's 128. The default is 64, because some work is slower with more.
+All 128 of the Astra's. The default is 64, because some work is slower with more.
 
 ![Activity Monitor's CPU History on the Astra, Core 1 to Core 126 busy](docs/images/activity-monitor-126-cores.jpg)
 
@@ -33,8 +33,8 @@ Up to 126 of the Astra's 128. The default is 64, because some work is slower wit
 |---|---|
 | 32 | Apple's kernel for this platform is built for at most 32 CPUs. |
 | 64 | We patched the compiled kernel to move and enlarge its per-CPU tables. One processor set then holds 64. |
-| 126 | A second patch adds another processor set for the other cores. 126 is the most we have booted. |
-| 128 | The kernel's ticket locks can't count past 127. A third patch lets them, and `--cpus 128` applies it. Not booted yet ([docs/KERNEL.md](docs/KERNEL.md#128-ticket-locks-in-steps-of-1)). |
+| 126 | A second patch adds another processor set for the other cores. 127 boots too, the most the kernel's own locks allow. |
+| 128 | The kernel's ticket locks can't count past 127. A third patch lets them, and `--cpus 128` applies it. The desktop ran on 128 for 76 minutes ([docs/KERNEL.md](docs/KERNEL.md#128-ticket-locks-in-steps-of-1)). |
 
 **Why 64 was a wall.** The kernel tracks groups of CPUs (which are running, which may take work, which have something waiting) as a single 64-bit number, one bit per CPU. CPU 0 is bit 0, CPU 63 is bit 63, and there is no bit 64. On arm64, shifting a 1 left by 64 places wraps around to shift 0, so CPU 64 would land on CPU 0's bit and the two would be mistaken for each other. Making those numbers wider means changing every instruction that reads or writes them. That needs the kernel's source code, and Apple hasn't published the source for this release. Intel Macs stop at 64 cores for the same reason.
 
