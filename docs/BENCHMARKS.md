@@ -13,6 +13,22 @@ macOS 27.2.1 (26B131) on the Astra (Ampere Altra Max, 128 Neoverse N1 cores, of 
 
 With 126 CPUs and 500 GiB (an experiment, see [KERNEL.md](KERNEL.md)), Geekbench 7.1.2 CPU scores 1005 single-core and **20173** multi-core, 15% less than with 64 CPUs and 256 GiB ([1167880](https://browser.geekbench.com/v7/cpu/1167880), one run, `bench-gb7-cpu126-20261224` on boot `cores126-ram500c-desk-20261224-084355`). Why was not measured. HPL gains from the same CPUs ([HPL.md](HPL.md)).
 
+### 64 against 128 cores
+
+The same tests on 128 CPUs (`c128-128-20261225-031635`) and on 64 (`c128-back64-20261225-044413`), both with 256 GiB and the desktop, one run each unless two numbers are given (2026-12-25).
+
+| Test | 64 | 128 | Change |
+|---|---|---|---|
+| Geekbench 7.1.2 CPU, single-core | 1012 | 1009 | same |
+| Geekbench 7.1.2 CPU, multi-core | 23652 ([1172670](https://browser.geekbench.com/v7/cpu/1172670)) | 20673 ([1172365](https://browser.geekbench.com/v7/cpu/1172365)) | 13% lower |
+| Cinebench 2026, multi-thread | 11318 | 17938 | 58% higher |
+| HPL, OpenBLAS, N = 80000, one thread per CPU | 1,028.3 Gflops | 1,459.1 Gflops | 42% higher |
+| 96 checksum jobs of 1 GiB through pipes | 122.0 s | 183.6 s | takes 51% longer |
+| `/usr/bin/true` started by 64 shell loops | 1506 and 1435 a second | 1190 a second | 19% lower |
+| `/usr/bin/true` started by 128 shell loops | not run | 311 a second | |
+
+Work that computes gains; work that spends its time in the kernel loses. Where in the kernel was not measured.
+
 ### Same machine under Linux
 
 Geekbench 7.1.2 Linux ARM Preview on the Astra's Ubuntu 26.04.1 (kernel 7.0.0), and on the harness's Raspberry Pi 5 (Pi OS, 2.4 GHz):

@@ -9,7 +9,7 @@ Bare-metal macOS 27 on an Ampere Altra Max (System76 Thelio Astra, 128 cores), b
 - **Video**: [The Hackintosh is BACK (and it's on Arm)](https://www.youtube.com/watch?v=0pWoH1fNruA)
 - **Blog post**: [An Arm Hackintosh with a Metal driver for AMD RDNA3 GPUs](https://www.jeffgeerling.com/blog/2026/thelio-astra-hackintosh-with-amd-gpu/)
 
-**Status:** macOS boots unattended from its NVMe to the desktop, on up to 126 CPU cores with 500 GiB of RAM. Apple's kernel stops at 32; ours is patched, and starts 64 by default ([why](#how-many-cores)). Login, ssh, USB keyboard, mouse and Ethernet, the built-in Intel I210 Ethernet port, Finder, the Dock and Safari work, with JavaScript's JIT on. Without a GPU, the CPU draws the desktop (Mesa's llvmpipe) to the BMC's VGA output.
+**Status:** macOS boots unattended from its NVMe to the desktop, on up to 128 CPU cores and with up to 500 GiB of RAM. Apple's kernel stops at 32; ours is patched, and starts 64 by default ([why](#how-many-cores)). Login, ssh, USB keyboard, mouse and Ethernet, the built-in Intel I210 Ethernet port, Finder, the Dock and Safari work, with JavaScript's JIT on. Without a GPU, the CPU draws the desktop (Mesa's llvmpipe) to the BMC's VGA output.
 
 **GPU acceleration** comes from [Windfall](https://github.com/geerlingguy/windfall). It works on AMD Polaris cards and on three newer ones, the RX 6700 XT (RDNA2), the Radeon PRO W7700 (RDNA3) and the RX 9070 XT (RDNA4). On the RX 460, WindowServer draws the desktop on the card through Mesa's radeonsi and shows it on the card's HDMI port at 57 fps. Apps get a Metal compute device, and llama.cpp runs on it. The RX 470/480/570/580/590 and RX 560 should work too; [docs/GPUS.md](docs/GPUS.md) lists what is tested. The RX 6700 XT (M17) draws the desktop on its own HDMI port at 60 fps, switches between the monitor's resolutions, and runs Metal compute. So does the RX 9070 XT, and the PRO W7700 through a passive DisplayPort to HDMI adapter. Other RX 6000 and RX 7000 cards are untested; [Windfall's README](https://github.com/geerlingguy/windfall#compatibility) lists them. See [ROADMAP.md](ROADMAP.md).
 
@@ -18,7 +18,7 @@ Bare-metal macOS 27 on an Ampere Altra Max (System76 Thelio Astra, 128 cores), b
 1. **Serial single-user mode**: `root#` on the BMC serial console. Done (M4).
 2. **Multi-user boot**: full launchd, sshd, networking, APFS root on NVMe. Done (M7).
 3. **macOS desktop**: WindowServer on the BMC's VGA, drawn by the CPU. Done (M8).
-4. **More than 32 cores**: up to 126, with 64 as the default. Done (M11).
+4. **More than 32 cores**: up to 128, with 64 as the default. Done (M11).
 5. **GPU acceleration**: a PCIe AMD card draws the desktop, drives its own display and runs Metal compute. Works on the RX 460 and RX 580 (M13 to M16), the RX 6700 XT (M17), the Radeon PRO W7700 (M19) and the RX 9070 XT (M20).
 
 ## How many cores?
@@ -42,12 +42,12 @@ All 128 of the Astra's. The default is 64, because some work is slower with more
 
 **Why 64 is still the default.** Going past 64 is an experiment:
 
-- HPL with OpenBLAS gains 37%: 1,394 Gflops on 126 cores against 1,018 on 64 at the same size. A run that fills 401 GiB of RAM reaches 1,658.
-- Geekbench 7's multi-core score drops 15%, from 23633 on 64 cores to 20173 on 126 ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
+- Heavy computing gains: Cinebench 2026 scores 58% more on 128 cores than on 64, and HPL with OpenBLAS runs 42% faster (1,459 against 1,028 Gflops).
+- Geekbench 7's multi-core score drops 13%, and starting many small programs is 19% slower or worse ([docs/BENCHMARKS.md](docs/BENCHMARKS.md#64-against-128-cores)).
 - Apple's own math library, Accelerate, is slower with 126 threads than with 64 ([docs/HPL.md](docs/HPL.md)), and so is some work inside the kernel.
 - Sleep, most apps and long uptimes are untested.
 
-To start more, pass the count to `astra-pack`, for example `--cpus 126`.
+To start more, pass the count to `astra-pack`, for example `--cpus 128`.
 
 ![Activity Monitor's CPU History on the Astra, Core 1 to Core 64 busy under HPL](docs/images/activity-monitor-64-cores.jpg)
 

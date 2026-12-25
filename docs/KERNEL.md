@@ -40,7 +40,7 @@ XNU takes its timer as a GIC Group 0 FIQ and writes `ICC_BPR0_EL1` and `ICC_IGRP
 
 `AppleVirtualPlatform` maps `0x30010000`, `0x4ffff8` and registers from `0x400000`, where Apple's hypervisor puts devices. On Altra the first read raised an SError. `pack_altra.py` makes all three functions return their "mapping failed" value.
 
-## CPU limit: 32 in Apple's kernel, 126 in ours
+## CPU limit: 32 in Apple's kernel, 128 in ours
 
 Apple's kernel stops at 32 CPUs. `xnu_cpus.py` raises that to 64, the default, and `xnu_psets.py` to 127, an experiment. 128 also needs `xnu_ticket.py`; the desktop runs on it (`c128-128-20261225-031635`).
 
@@ -119,7 +119,7 @@ Code that only runs with the flag on keeps its steps of 2. `--cpus` above 127 ap
 
 `tests/ticket_locks.c` runs the lock functions of the real kernel image in user space. With 128 tickets out, the unpatched ones say a held lock is free; the patched ones are right up to 255. Threads lock correctly too, 128 and 200 at once, and undoing any one change makes a test fail. The unpatched locks also pass with 128 threads, which never check a lock from outside, and fail with 200. So a 128-CPU boot without the patch might seem fine.
 
-The patch is [#150](https://github.com/geerlingguy/macos-on-ampere/pull/150) by YeetTeamYT, after their [xnu-128core](https://github.com/YeetTeamYT/xnu-128core). S0CT's [#145](https://github.com/geerlingguy/macos-on-ampere/pull/145) proposed the same steps of 1 and found the `--watch` fix for 92 to 127 CPUs.
+The patch is [#150](https://github.com/geerlingguy/macos-on-ampere/pull/150) by YeetTeamYT, after their [xnu-128core](https://github.com/YeetTeamYT/xnu-128core). S0CT's [#145](https://github.com/geerlingguy/macos-on-ampere/pull/145) proposed the same steps of 1 first, and found the `--watch` fix for 92 to 127 CPUs.
 
 Without the second set, the other 64 cores could still run a second operating system beside macOS, each on its own CPUs and memory; that is ROADMAP M11 path 2.
 
