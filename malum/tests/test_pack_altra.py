@@ -188,7 +188,7 @@ def fake_cpu_kernel() -> bytearray:
         struct.pack_into("<I", kc, off, adrp(base + off, old))
         if dist:
             struct.pack_into("<I", kc, off + dist, 0x91000129 | ((old & 0xFFF) << 10))
-    for va, old, _ in xnu_cpus.CODE_PATCHES + xnu_cpus.WINDOW_PATCHES:
+    for va, old, _ in xnu_cpus.CODE_PATCHES + xnu_cpus.WINDOW_PATCHES + xnu_cpus.HINT_PATCHES:
         struct.pack_into("<I", kc, va - base, old)
     struct.pack_into("<Q", kc, xnu_cpus.TOPOLOGY_CPUS - base,
                      0x10000000000000 | (xnu_cpus.ARRAYS["topology_cpu_array"][0] - base))
@@ -228,6 +228,16 @@ class TestCpus(unittest.TestCase):
             self.assertEqual((word(at48, va), word(at64, va)), (old, new))
         with self.assertRaises(ValueError):
             xnu_cpus.patch_cpus(kc, 65)
+
+    def test_programs_see_small_cpu_numbers_above_63(self) -> None:
+        kc = bytes(fake_cpu_kernel())
+        word = lambda out, va: struct.unpack_from("<I", out, va - xnu_cpus.BASE)[0]
+        at63, at64 = xnu_cpus.patch_cpus(kc, 63), xnu_cpus.patch_cpus(kc, 64)
+        for va, old, new in xnu_cpus.HINT_PATCHES:
+            self.assertEqual((word(at63, va), word(at64, va)), (old, new))
+            # and wD, wN, #(1 << n) - 1: n - 1 is in bits 10 to 15, and nothing else changes
+            self.assertEqual([(i & ~0xFC00, (i >> 10 & 63) + 1) for i in (old, new)],
+                             [(old & ~0xFC00, 12), (old & ~0xFC00, 5)])
 
     def test_rejects_a_changed_site(self) -> None:
         site = xnu_cpus.SITES[0][0]  # the adrp's page, then the add's immediate, then a whole instruction
@@ -297,7 +307,7 @@ class TestPsets(unittest.TestCase):
         for sites, name in ((xnu_psets.PSETS_SITES, "psets"), (xnu_psets.PSET_ARRAY_SITES, "pset_array")):
             for va in sites:
                 self.assertEqual(page_of(word(va), va) + ((word(va + 4) >> 10) & 0xFFF), new[name])
-        for va, _, insn in xnu_psets.PATCHES:
+        for va, _, insn in xnu_psets.PATCHES + xnu_cpus.HINT_PATCHES:
             self.assertEqual(word(va), insn)
         for va, insn in (xnu_psets.WIDER | xnu_psets.WIDER_WINDOWS).items():
             self.assertEqual(word(va), insn)
