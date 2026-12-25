@@ -195,7 +195,6 @@ KERNEL_PATCHES = PA48_PATCHES + UART_PATCHES + PLATFORM_PATCHES + GICR_PATCHES +
 STOCK_CPUS = 32  # the kernel's MAX_CPUS; more need xnu_cpus.patch_cpus
 MASK_BITS = xnu_psets.MASK_BITS  # 64: one processor set's cpumap_t; more need a second set
 XNU_MAX_CPUS = xnu_psets.MAX_CPUS  # 128; above 127 needs the non-PV ticket-lock kernelcache patch
-DEFAULT_CPUS = MASK_BITS  # work inside the kernel is slower above it; a machine config's MACOS_CPUS overrides it
 
 
 def pset_split(cpus: int, split: int | None = None) -> int | None:
@@ -317,12 +316,9 @@ def ram_size(gib: int) -> int:
     return REGION_PA + (gib << 30) - PHYS_BASE
 
 
-def default_cpus(machine: dict[str, str], board: int, watch: bool = False) -> int:
-    """CPUs macOS starts without --cpus. --watch keeps one back."""
-    cpus = int(machine.get("MACOS_CPUS", min(DEFAULT_CPUS, board)))
-    if not 1 <= cpus <= min(XNU_MAX_CPUS, board):
-        raise SystemExit(f"the machine config's MACOS_CPUS must be 1 to {min(XNU_MAX_CPUS, board)}")
-    return min(cpus, board - 1) if watch and board > 1 else cpus
+def default_cpus(board: int, watch: bool = False) -> int:
+    """CPUs macOS starts without --cpus: all of them. --watch keeps one back."""
+    return min(XNU_MAX_CPUS, max(board - watch, 1))
 
 
 def cpu_ids(cpus: int) -> list[int]:
@@ -522,7 +518,7 @@ def main() -> None:
                       help="boot the full system on the NVMe (harness/astra-install-macos)")
     ap.add_argument("--single-user", action="store_true", help="with --macos: stop at a root shell")
     ap.add_argument("--cpus", type=int,
-                    help=f"1 to {min(XNU_MAX_CPUS, BOARD_CPUS)}; default {default_cpus(MACHINE, BOARD_CPUS)}. "
+                    help=f"1 to {min(XNU_MAX_CPUS, BOARD_CPUS)}; default all. "
                          f"Above {MASK_BITS} uses a second processor set, slower for some work")
     ap.add_argument("--pset-split", type=int, metavar="N",
                     help=f"debug: put CPUs from N on in a second processor set, as above {MASK_BITS} CPUs")
@@ -543,7 +539,7 @@ def main() -> None:
     args = ap.parse_args()
     mem_size = ram_size(args.ram)
     if args.cpus is None:
-        args.cpus = default_cpus(MACHINE, BOARD_CPUS, args.watch)
+        args.cpus = default_cpus(BOARD_CPUS, args.watch)
 
     tc = external_trustcache([p.read_bytes() for p in args.trustcache],
                              [cdhash(s) for p in args.trust_binary for s in slices(p.read_bytes())])

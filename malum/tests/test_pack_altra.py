@@ -53,13 +53,8 @@ class TestMachine(unittest.TestCase):
 
 
     def test_default_cpus(self) -> None:
-        self.assertEqual(pa.default_cpus(pa.MACHINE, 128), 128)
-        self.assertEqual(pa.default_cpus(pa.MACHINE, 128, watch=True), 127)
-        self.assertEqual((pa.default_cpus({}, 128), pa.default_cpus({}, 128, watch=True)), (64, 64))
-        self.assertEqual((pa.default_cpus({}, 32), pa.default_cpus({}, 32, watch=True)), (32, 31))
-        for bad in ("0", "129"):
-            with self.assertRaisesRegex(SystemExit, "1 to 128"):
-                pa.default_cpus({"MACOS_CPUS": bad}, 128)
+        for board, watch, cpus in ((128, False, 128), (128, True, 127), (96, False, 96), (32, True, 31), (1, True, 1)):
+            self.assertEqual(pa.default_cpus(board, watch), cpus)
 
     def test_ethernet_is_optional(self) -> None:
         """Addresses here are made up: the Astra's come from astra-machine."""
