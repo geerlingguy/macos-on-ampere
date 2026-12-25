@@ -4,7 +4,7 @@ Each milestone lands as one or more PRs. A milestone is done when its acceptance
 
 ## Where we are (2026-12-24)
 
-M0 to M20 are done, except M15's last speedup for prompts (M12 became [Upstream](#upstream-to-project-malum-and-pectin-was-m12)). macOS runs on 64 cores, and on 126 as an [experiment](#m11--more-than-32-cores-after-the-desktop). An RX 9070 XT (RDNA4), a Radeon PRO W7700 (RDNA3) or an RX 6700 XT (RDNA2) draws the desktop and apps' windows on its own output, copies the desktop to VGA at up to 60 Hz, and runs llama.cpp and Geekbench 7 Metal.
+M0 to M20 are done, except M15's last speedup for prompts (M12 became [Upstream](#upstream-to-project-malum-and-pectin-was-m12)). macOS runs on 64 cores, and on 128 as an [experiment](#m11--more-than-32-cores-after-the-desktop). An RX 9070 XT (RDNA4), a Radeon PRO W7700 (RDNA3) or an RX 6700 XT (RDNA2) draws the desktop and apps' windows on its own output, copies the desktop to VGA at up to 60 Hz, and runs llama.cpp and Geekbench 7 Metal.
 
 - **In progress:** [DisplayPort monitors](#gpu-after-m13), in a draft that has not set a new signal on a real card yet, and a verified [HPL run that fills the RAM](#m11--more-than-32-cores-after-the-desktop) on 126 cores.
 - **Next:** the board's two [25 Gb/s SFP28 ports](#the-boards-own-network-ports).
@@ -119,7 +119,8 @@ The goal is at least 33 active cores, one more than the largest Apple Silicon ch
 - [ ] ~~Path 2: find a creative way for the other 96 cores to serve macOS, such as running the app renderers there, and measure the gain.~~ Dropped: path 1 met the goal.
 - [x] Experiment: more than 64, with a second processor set ([#132](https://github.com/geerlingguy/macos-on-ampere/pull/132), [KERNEL.md](docs/KERNEL.md)). 96 and 126 CPUs boot, and the desktop runs on 126 (`cores126-desk-20261224-020401`). The limit is 127, and we stop at 126. HPL with OpenBLAS gets 1,394 Gflops against 1,018 on 64 at N = 80000, and 1,518 at N = 160000 ([HPL.md](docs/HPL.md)). Work inside the kernel gets slower, so 64 stays the default.
 - [x] A verified HPL run that fills the RAM, N = 232000 on 126 CPUs: 1,658.2 Gflops, PASSED (`cores126-ram500c-desk-20261224-084355`).
-- [ ] Before 126 could be the default: sleep, most apps and more than about 2 hours of uptime are untested, and first touches of new memory are slow (3.1 to 3.3 GB/s with 126 threads, 7 to 10 with 64).
+- [x] All 128: the kernel's ticket locks changed to count past 127 ([#150](https://github.com/geerlingguy/macos-on-ampere/pull/150)). The desktop runs on 128, and 128 checksum jobs, a 200 GiB memory test and 20 minutes of mixed load pass (`c128-128-20261225-031635`).
+- [ ] Before more than 64 could be the default: sleep, most apps and more than about 2 hours of uptime are untested, and first touches of new memory are slow (3.1 to 3.3 GB/s with 126 threads, 7 to 10 with 64).
 
 **Done when:** `sysctl hw.activecpu` prints 33 or more and the M6 tests pass, or macOS measurably uses the other 96 cores. Met with 64 (`m11-m6-64-20261218-095935`; 48 in `m11-m6-48-20261218-090339`).
 
@@ -346,6 +347,22 @@ Not scheduled.
 - [ ] Buffers backed by an IOSurface, if an app needs them. Geekbench finishes without them.
 - [x] Geekbench 7's Metal test passes on the RX 580: 4682 (`shared-1`).
 - [ ] Cinebench's window draws on HDMI, for video: it takes the RX 460's Metal device for its UI, and the window stays blank because `newTextureWithDescriptor:iosurface:plane:` is missing (`bench-cb-cpux64-*`). Not retried since the card draws apps' windows ([#116](https://github.com/geerlingguy/macos-on-ampere/pull/116)), so try that first. Otherwise, either implement IOSurface-backed textures and enough of the render path for its UI, or give Cinebench Malum's device as WindowServer's apps get it. The render itself is CPU-only and unaffected.
+
+### The 96-core Altra Max
+
+macOS on the owner's 96-core machine, an ADLINK Ampere Altra Developer Platform. The packer can build for it, but only the 128-core Astra has booted. When the machine is next on:
+
+- [ ] Under Linux there, run these and send the output. They only read:
+
+  ```bash
+  sudo journalctl -k -b --no-pager | grep -E "found redistributor|SPCR|DMI:"
+  lspci -nn; lsblk -d -o NAME,MODEL,SIZE,TRAN; free -g
+  ```
+
+- [ ] Settle the unknowns in [HARDWARE.md](docs/HARDWARE.md#other-altra-chips): above all, whether its Renesas USB controller works with Apple's driver; also the network port, the console and power control.
+- [ ] A second NVMe that macOS may erase, 500 GB or more. Whether the machine has one, and which graphics card, is not known.
+- [ ] Run `astra-machine` for it, then boot with `--cpus 64`, then with all 96.
+- **Done when:** the desktop comes up there with 96 CPUs.
 
 ### Two GPUs at once
 

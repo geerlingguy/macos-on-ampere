@@ -6,8 +6,8 @@ Run as root on the machine:  machine_conf.py NAME --macos-nvme SERIAL --usb SEG:
                   [--ethernet SEG:BUS:DEV.FN] > NAME.conf
 The macOS drive and the USB controller are named, never guessed. Everything else is read: MADT (GIC, CPUs),
 SPCR (UART), MCFG (ECAM per PCI segment), IORT (SMMUv3 per segment), /proc/iomem (RAM), sysfs (PCI),
-the DSDT's _PRT (a spare interrupt for the network port), and the kernel log for the timer frequency and the boot
-CPU's redistributor frame, which no table records.
+the DSDT's _PRT (a spare interrupt for the network port), and the kernel log for the timer frequency and each CPU's
+redistributor frame, which no table records.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ def table(name: str) -> bytes:
 
 def madt() -> dict:
     m = table("APIC")
-    out = {"mpidrs": []}
+    out = {"mpidrs": [], "gicrs": 0}
     o = 44
     while o + 2 <= len(m) and m[o + 1] >= 2:
         kind, length = m[o], m[o + 1]
@@ -42,6 +42,7 @@ def madt() -> dict:
             out["gicd"] = struct.unpack_from("<Q", m, o + 8)[0]
         elif kind == 0xE:  # GICR discovery range
             out["gicr"], out["gicr_size"] = struct.unpack_from("<QI", m, o + 4)
+            out["gicrs"] += 1
         o += length
     return out
 
@@ -124,6 +125,32 @@ def kernel_log() -> str:
         return subprocess.run(["journalctl", "-k", "-b", "0", "--no-pager"], capture_output=True, text=True).stdout
     except OSError:
         return subprocess.run(["dmesg"], capture_output=True, text=True).stdout
+
+
+def redistributors(log: str, gic: dict) -> dict[int, int]:
+    """The redistributor frame of each CPU by MPIDR, as Linux found them. An Altra with fewer cores than its family's
+    largest may have frames without a CPU, and the MADT's range covers 128 of them on every model."""
+    frames = {}
+    for m in re.finditer(r"CPU\d+: found redistributor ([0-9a-f]+) region \d+:0x([0-9a-f]+)", log):
+        frame, rest = divmod(int(m[2], 16) - gic["gicr"], GICR_FRAME_SIZE)
+        if rest or not 0 <= frame < gic["gicr_size"] // GICR_FRAME_SIZE:
+            sys.exit(f"CPU {m[1]}'s redistributor is not in the MADT's range")
+        frames[int(m[1], 16)] = frame
+    if set(frames) != set(gic["mpidrs"]):
+        sys.exit(f"the kernel log has {len(frames)} CPUs' redistributors, the MADT {len(gic['mpidrs'])} CPUs: reboot Linux "
+                 "with all of them on (no maxcpus= or nr_cpus=) and run again")
+    return frames
+
+
+def spans(numbers: list[int]) -> str:
+    """0-3,8 for [0, 1, 2, 3, 8]."""
+    out = []
+    for n in sorted(numbers):
+        if out and out[-1][1] == n - 1:
+            out[-1][1] = n
+        else:
+            out.append([n, n])
+    return ",".join(str(a) if a == b else f"{a}-{b}" for a, b in out)
 
 
 def pci(bdf: str) -> str:
@@ -297,14 +324,14 @@ def main() -> None:
     gic = madt()
     if not gic.get("gicd") or not gic.get("gicr") or not gic["mpidrs"]:
         sys.exit("MADT has no GICD, GICR range or enabled CPUs")
+    if gic["gicrs"] != 1:
+        sys.exit(f"the MADT has {gic['gicrs']} redistributor ranges, one per socket; only one-socket machines are handled")
     log = kernel_log()
     m = re.search(r"CPU0: found redistributor ([0-9a-f]+) region \d+:0x([0-9a-f]+)", log)
     t = re.search(r"arch_timer: cp15 timers? running at ([0-9.]+)MHz", log)
     if not m or not t:
         sys.exit("the kernel log has lost its boot messages; reboot Linux and run again")
-    boot_mpidr, boot_gicr = int(m[1], 16), int(m[2], 16)
-    if boot_mpidr != gic["mpidrs"][0] or (boot_gicr - gic["gicr"]) % GICR_FRAME_SIZE:
-        sys.exit("the boot CPU in the kernel log does not match the MADT")
+    boot_mpidr, frames = int(m[1], 16), redistributors(log, gic)
     ram_pa, ram_size = largest_ram()
     if ram_size >> 30 < MIN_RAM_GIB:
         sys.exit("the largest RAM range is too small")
@@ -321,7 +348,8 @@ def main() -> None:
 
     v = {
         "UART_PA": spcr_uart(), "GICD_PA": gic["gicd"], "GICR_PA": gic["gicr"], "GICR_SIZE": gic["gicr_size"],
-        "CPUS": len(gic["mpidrs"]), "BOOT_MPIDR": boot_mpidr, "BOOT_FRAME": (boot_gicr - gic["gicr"]) // GICR_FRAME_SIZE,
+        "CPUS": len(gic["mpidrs"]), "BOOT_MPIDR": boot_mpidr, "BOOT_FRAME": frames[boot_mpidr],
+        "CPU_FRAMES": spans(list(frames.values())),
         "CNTFRQ_HZ": round(float(t[1]) * 1e6), "RAM_PA": ram_pa, "RAM_GIB": ram_size >> 30,
         "MACOS_NVME_SERIAL": args.macos_nvme, "NVME_ROOT_PORT": nvme_rp, "NVME_ENDPOINT": nvme_ep,
         "NVME_ROOT_PORT_ID": pci_id(pci(nvme_rp)), "USB": args.usb, "USB_ID": pci_id(usb), "USB_BAR_PA": bar,
