@@ -40,9 +40,9 @@ XNU takes its timer as a GIC Group 0 FIQ and writes `ICC_BPR0_EL1` and `ICC_IGRP
 
 `AppleVirtualPlatform` maps `0x30010000`, `0x4ffff8` and registers from `0x400000`, where Apple's hypervisor puts devices. On Altra the first read raised an SError. `pack_altra.py` makes all three functions return their "mapping failed" value.
 
-## CPU limit: 32 in Apple's kernel, 126 in ours (128 experimental)
+## CPU limit: 32 in Apple's kernel, 126 in ours
 
-Apple's kernel stops at 32 CPUs. `xnu_cpus.py` raises that to 64, the default, and `xnu_psets.py` to 126, an experiment. A further experimental patch raises the ceiling to 128 by converting the kernel's PV ticket locks to non-PV encoding; it has not been booted on hardware yet ([128-CORES.md](128-CORES.md)).
+Apple's kernel stops at 32 CPUs. `xnu_cpus.py` raises that to 64, the default, and `xnu_psets.py` to 126, an experiment. 128 also needs `xnu_ticket.py` and has not booted yet.
 
 `cpu_to_processor()` indexes a table at `0xfffffe000abe5a58` with 16-byte entries. The next variable the code references is `0x200` bytes later, so the table holds at most 32 entries. All 32 work (`m6-smp32-plain-20261216-235630`). `--cpus` above 32 enlarges it and every other per-CPU array; see below.
 
@@ -81,7 +81,7 @@ CPU-count constants (every 32 and 31 in the functions above, the topology and CP
 
 ### Past 64: a second processor set
 
-An experiment; 126 CPUs boot. A further experimental step for 128 CPUs also converts the kernel's PV ticket locks to non-PV encoding; it is described below and in [128-CORES.md](128-CORES.md), and has not been booted on hardware. The scheduler keeps sets of CPUs as one 64-bit word (`cpumap_t`): `cpu_bitmask`, `recommended_bitmask`, `cpu_state_map[]` and others in `processor_set`, set with `1ULL << cpu_id` on the global CPU number. On arm64 a shift by 64 wraps to 0, so CPU 64 gets CPU 0's bit. Widening the words needs a kernel built from source. But the words belong to a processor set, so `malum-xlate/xnu_psets.py` gives the kernel, built with `MAX_PSETS = 1`, a second one: CPUs 0 to 63 stay in set 0, CPUs 64 and up go to set 1, and the two CPUs that share a bit are never in the same word. `--cpus` above 64 uses it, up to 126 tested (128 experimental, with the non-PV ticket-lock patch described below). `--cpus 64 --pset-split 32` puts 32 CPUs in each set, to try the second set before any two CPUs share a bit. Without either, the output is the same as before, byte for byte.
+An experiment; 126 CPUs boot. The scheduler keeps sets of CPUs as one 64-bit word (`cpumap_t`): `cpu_bitmask`, `recommended_bitmask`, `cpu_state_map[]` and others in `processor_set`, set with `1ULL << cpu_id` on the global CPU number. On arm64 a shift by 64 wraps to 0, so CPU 64 gets CPU 0's bit. Widening the words needs a kernel built from source. But the words belong to a processor set, so `malum-xlate/xnu_psets.py` gives the kernel, built with `MAX_PSETS = 1`, a second one: CPUs 0 to 63 stay in set 0, CPUs 64 and up go to set 1, and the two CPUs that share a bit are never in the same word. `--cpus` above 64 uses it. `--cpus 64 --pset-split 32` puts 32 CPUs in each set, to try the second set before any two CPUs share a bit. Without either, the output is the same as before, byte for byte.
 
 What it changes:
 
@@ -92,19 +92,36 @@ What it changes:
 - **Stealing:** with two sets `thread_select` tries to steal a thread from the other, but Clutch's function for that is a stub that returns with the set locked, and the caller locks it again. The patch takes the path for one set, so a thread changes sets only when it wakes up.
 - **CPU list:** `ml_parse_cpu_topology` shifts a one-word mask right once per CPU of the DeviceTree and stopped at 64 (`cores96-20261224-013610`: `hw.activecpu: 64` with `cpus=96`). The shift now keeps the top bit.
 - **Copy windows:** 3 for each of 128 CPUs, at `0xfffffecfff600000 + (index << 21 | cpu << 14)`, below the 3 MiB they had. `kmem_init`'s reservation and `pmap_enter_options`' range check follow.
-- **Other bounds:** the reset handler and the EL2 stub search 128 CPUs, the PRNG gets 128 generators, and ticket locks never use the hypervisor's wait call, whose mask is one word (our stub doesn't offer it). The compiled ticket constants still use PV encoding; the 128-core patch below converts them.
+- **Other bounds:** the reset handler and the EL2 stub search 128 CPUs, the PRNG gets 128 generators, and ticket locks never use the hypervisor's wait call, whose mask is one word (our stub doesn't offer it).
 
-Limits: the kernel is compiled with `CONFIG_PV_TICKET`, whose ticket encoding increments by 2 and reserves bit 0 of each 8-bit ticket counter as a wait flag, leaving 7 bits for ticket numbers. That allows 127 CPUs at most, and the tested patch stops at 126. For 128 CPUs, an **experimental and untested-on-hardware** extension rewrites the compiled lock code to non-PV semantics: increment 1, full-byte (`0xff`) ticket comparison, unlock `+1`, `tcurnext +0x100`, `init_locked` with `nticket = 1`, and a NOP in place of the PV wait-flag clear branch (`0xfffffe0009f45ff8`). `has_lock_pv = 0` alone is not enough, because it only skips the hypervisor wait call and leaves the PV constants in place. The patch covers 54 sites: 13 inline increment words, 5 inlined `init_locked` stores, 2 `tcurnext` CAS adds, 7 unlock adds, 1 16-bit ticket-helper increment, 23 ticket masks (8 in lock code and 15 inlined `equal_tickets` checks outside lock code), 2 contended compares, and 1 NOP. The masks of online and recommended CPUs are global and still one word, so CPUs must stay powered on; this applies at 128 too. Before the first boot, the patched scheduler, ledger and pmap functions were run in user space with 126 made-up CPUs; the 128-core ticket patch has only been checked offline (site validation and the offline validator) so far, and no hardware boot has been captured. The packer applies the 54-site patch automatically when `cpus > 127` (only 128; 126 and lower outputs are unchanged).
+Limits: the kernel's ticket locks stop at 127 CPUs ([below](#128-ticket-locks-in-steps-of-1)). The masks of online and recommended CPUs are global and still one word, so CPUs must stay powered on and recommended. Three places still turn a bit of such a mask, or of a narrower one, into `processor_array[bit]`: `thread_setrun` (`0xfffffe0009f5a9c4`) picks a CPU of set 0, which is valid; `pulled_thread_queue_flush` (`0xfffffe0009f5f0c0`) would mark CPU n as down instead of n + 64 when a CPU stops being recommended; and `sfi_timer_global_off` (`0xfffffe0009f66e18`), whose mask has 32 bits, interrupts CPU n mod 32 when Selective Forced Idle is on, also with 64 CPUs or fewer. Before the first boot, the patched scheduler, ledger and pmap functions were run in user space with 126 made-up CPUs.
 
 It boots with 64 CPUs as 32 + 32 (`cores64-split32-20261224-012252`), 96 (`cores96b-20261224-014511`) and 126 (`cores126-20261224-015403`), and runs the desktop on 126 (`cores126-desk-20261224-020401`). Every checksum of the M6 jobs was right, and 126 loops keep all 126 CPUs busy. HPL with OpenBLAS gains 37% from 64 to 126 CPUs (1,018 to 1,394 Gflops at N = 80000). With Apple's Accelerate it loses: 390 to 450 Gflops with 126 threads, but 827 with 64 threads on the same 126-CPU boot. So the library held HPL back, not this patch ([HPL.md](HPL.md)).
 
 Work inside the kernel does get slower with more CPUs. 96 checksum jobs through pipes took 159 s on 96 CPUs against 128 s on 64, most of it system time. Touching new memory for the first time (one process, one page fault per 16 KiB) runs at 7 to 10 GB/s with 64 threads and 3.1 to 3.3 with 126 (`cores126-ram500-20261224-035117`, `cores126-ram500-desk-20261224-040223`), nearly all of it system time; with 32 threads it was 19.5. The normal 64-CPU kernel shows 6.2 with 64 threads, so it is slow without the second set too; whether the set adds to it was not measured. So 64 stays the default. Not tested: longer than about 2 hours, sleep, and most apps.
 
-Without it, the other 64 cores could still run a second operating system beside macOS, each on its own CPUs and memory; that is ROADMAP M11 path 2.
+### 128: ticket locks in steps of 1
 
-### 128: non-PV ticket locks (experimental)
+Not booted yet. A ticket lock holds the ticket being served and the next one, a byte each. This kernel can run under a hypervisor that puts waiters to sleep (`CONFIG_PV_TICKET`), so bit 0 of the first byte is a flag, tickets go up in steps of 2, and there are 128 of them. With 128 CPUs, one holding a lock and 127 waiting, the two numbers are equal again and the lock looks free to the functions that only check it.
 
-The 128-core patch is the same two-processor-set layout with `MAX_CPUS = 128`, plus the ticket-lock conversion above. All 128 CPUs are placed in the two sets (0 to 63 in set 0, 64 to 127 in set 1). `xnu_psets.py` raises `MAX_CPUS` to 128, and `pack_altra.py` keeps `MASK_BITS = 64`, `XNU_MAX_CPUS = 128` and `DEFAULT_CPUS = 64`; `xnu_cpus.CAPACITY` stays 64 because the freed pool is too small for 128-sized arrays. Per-CPU arrays, copy windows (3 per CPU in 6 MiB), the reset handler, the EL2 stub and the DeviceTree already fit 128 CPUs. The 54-site ticket-lock map lives in `xnu_ticket.py`, `xnu_psets.patch_psets()` applies it automatically at 128 CPUs (126 and lower outputs are unchanged), and the offline validator and packer unit tests (42 of 42) pass. No 128-CPU boot has been captured, and the global online/recommended/cluster/offline masks remain one 64-bit word, so all CPUs must stay powered on (no hotplug, offline or perfcontrol). Three unpatched `processor_array` lookups (`0xfffffe0009f5a9c4`, `0xfffffe0009f5f0c0`, `0xfffffe0009f66e18`) are worth review, and `--watch` works up to 127 CPUs (the EL2 stub picks a spare redistributor) but is not usable at 128 because there is no spare CPU. The address list, site table, validation results and caveats are in [128-CORES.md](128-CORES.md). Do not present 128 as tested.
+`xnu_psets.py` already keeps the flag from being used, so `malum-xlate/xnu_ticket.py` changes the steps to 1, which gives 256 tickets. It changes 54 instructions, each checked first:
+
+| Change | Places |
+|---|---:|
+| Take a ticket: add 1, not 2 | 16 |
+| Unlock: add 1, not 2 | 7 |
+| A lock that starts out held: next ticket 1, not 2 | 5 |
+| Compare all 8 bits, not the upper 7 | 23 |
+| Waiting: next in line at a distance of 1, not 2 | 2 |
+| Never clear bit 0 after waiting | 1 |
+
+Code that only runs with the flag on keeps its steps of 2. `--cpus` above 127 applies the patch; `--ticket-patch` applies it with fewer. Up to 127 without that option, the kernel is as before, byte for byte.
+
+`tests/ticket_locks.c` runs the lock functions of the real kernel image in user space. With 128 tickets out, the unpatched ones say a held lock is free; the patched ones are right up to 255. Threads lock correctly too, 128 and 200 at once, and undoing any one change makes a test fail. The unpatched locks also pass with 128 threads, which never check a lock from outside, and fail with 200. So a 128-CPU boot without the patch might seem fine.
+
+The patch is [#150](https://github.com/geerlingguy/macos-on-ampere/pull/150) by YeetTeamYT, after their [xnu-128core](https://github.com/YeetTeamYT/xnu-128core). S0CT's [#145](https://github.com/geerlingguy/macos-on-ampere/pull/145) proposed the same steps of 1 and found the `--watch` fix for 92 to 127 CPUs.
+
+Without the second set, the other 64 cores could still run a second operating system beside macOS, each on its own CPUs and memory; that is ROADMAP M11 path 2.
 
 ## CPU identity: redistributor index
 
