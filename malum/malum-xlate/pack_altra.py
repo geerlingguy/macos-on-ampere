@@ -48,16 +48,35 @@ MACHINE = read_machine(Path(os.environ.get("MALUM_MACHINE", "build/machine.conf"
 UART_PA = int(MACHINE["UART_PA"], 0)
 GICD_PA = int(MACHINE["GICD_PA"], 0)
 GICR_FRAME_SIZE = 0x20000
-BOARD_CPUS = int(MACHINE["CPUS"])
 GICR_PA, GICR_SIZE = int(MACHINE["GICR_PA"], 0), int(MACHINE["GICR_SIZE"], 0)
 BOOT_MPIDR = int(MACHINE["BOOT_MPIDR"], 0)
 BOOT_FRAME = int(MACHINE["BOOT_FRAME"])  # index of the boot CPU's redistributor
+MAX_FRAMES = 128  # MAX_CPUS in malum_el2.c
+
+
+def cpu_frames(machine: dict[str, str]) -> list[int]:
+    """Redistributor indices of the machine's CPUs. Altras with fewer cores have gaps in them."""
+    count, size = int(machine["CPUS"]), int(machine["GICR_SIZE"], 0)
+    if "CPU_FRAMES" in machine:
+        spans = [[int(n) for n in span.split("-")] for span in machine["CPU_FRAMES"].split(",")]
+        frames = [f for span in spans for f in range(span[0], span[-1] + 1)]
+    elif size == count * GICR_FRAME_SIZE:
+        frames = list(range(count))
+    else:
+        raise SystemExit("the machine config does not say which redistributors have a CPU: run astra-machine again")
+    if len(frames) != count or frames != sorted(set(frames)) or int(machine["BOOT_FRAME"]) not in frames:
+        raise SystemExit("the machine config's CPU_FRAMES, CPUS and BOOT_FRAME do not agree")
+    if frames[-1] >= min(size // GICR_FRAME_SIZE, MAX_FRAMES):
+        raise SystemExit(f"a CPU's redistributor is outside the GICR range or past the first {MAX_FRAMES}")
+    return frames
+
+
+CPU_FRAMES = cpu_frames(MACHINE)
+BOARD_CPUS = len(CPU_FRAMES)
 CNTFRQ_HZ = int(MACHINE["CNTFRQ_HZ"])
 # One 64 GiB device window for the UART and the GIC, from the aligned block that holds the lowest of them.
 ARM_IO_SIZE = 0x1000000000
 ARM_IO_BASE = min(UART_PA, GICD_PA, GICR_PA) // ARM_IO_SIZE * ARM_IO_SIZE
-if GICR_SIZE != BOARD_CPUS * GICR_FRAME_SIZE or not BOOT_FRAME < BOARD_CPUS:
-    raise SystemExit("the machine's GICR range does not have one frame per CPU")
 if max(UART_PA + 0x1000, GICD_PA + 0x10000, GICR_PA + GICR_SIZE) > ARM_IO_BASE + ARM_IO_SIZE:
     raise SystemExit("the machine's UART and GIC are not in one 64 GiB window")
 
@@ -229,7 +248,7 @@ def build_stub(work: Path, watch: bool = False, cpus: int = 1, split: int | None
     if watch and cpus > 1:  # sample from a spare CPU, because interrupts or timers on XNU's CPUs can hide a hang
         if len(set(cpu_ids(cpus))) >= BOARD_CPUS:
             raise ValueError("--watch needs a spare CPU, which XNU uses when all board CPUs are enabled")
-        defs += ["-DMALUM_EL2_WATCHDOG"]
+        defs += ["-DMALUM_EL2_WATCHDOG", f"-DWATCHDOG_CPU={cpu_ids(BOARD_CPUS)[-1]}u"]
     if pset_split(cpus, split) is not None:
         defs += [f"-DXNU_CPU_SLOTS={xnu_psets.CAPACITY}u"]
     # Rosetta 2's exec gate (Malum's malum_pack.py has it on). Off here: x86_64 execs hang on the Altra (sync2-1..3).
@@ -322,7 +341,8 @@ def cpu_ids(cpus: int) -> list[int]:
     most = min(xnu_psets.MAX_CPUS, BOARD_CPUS)
     if not 1 <= cpus <= most:
         raise ValueError(f"cpus must be 1 to {most}")
-    return [(BOOT_FRAME + i) % BOARD_CPUS for i in range(cpus)]
+    boot = CPU_FRAMES.index(BOOT_FRAME)
+    return (CPU_FRAMES[boot:] + CPU_FRAMES[:boot])[:cpus]
 
 
 def add_cpu_nodes(dt: DeviceTree, cpus: int) -> None:
@@ -520,7 +540,7 @@ def main() -> None:
                     help=f"debug: put CPUs from N on in a second processor set, as above {MASK_BITS} CPUs")
     ap.add_argument("--ticket-patch", action="store_true",
                     help="debug: change the kernel's ticket locks as for 128 CPUs, with fewer")
-    ap.add_argument("--ram", type=int, metavar="GIB", default=256, help=f"8 to {MAX_RAM_GIB}; default %(default)s")
+    ap.add_argument("--ram", type=int, metavar="GIB", default=min(256, MAX_RAM_GIB), help=f"8 to {MAX_RAM_GIB}; default %(default)s")
     ap.add_argument("--screen", action="store_true",
                     help="console on the UEFI screen; typing still comes from serial")
     ap.add_argument("--no-usb", action="store_true", help="leave the USB controller alone")
