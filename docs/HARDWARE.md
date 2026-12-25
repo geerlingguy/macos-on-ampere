@@ -100,7 +100,7 @@ Only the 128-core Altra Max has booted macOS. The packer takes any one-socket Al
 
 | Chip | Cores | State |
 |---|---|---|
-| Altra Max M128 | 128 | Works on the Astra: 64 CPUs by default, 126 tested |
+| Altra Max M128 | 128 | Works on the Astra, with up to all 128 CPUs |
 | Altra Max M96 | 96 | Packs in host tests with made-up gaps; not booted |
 | Altra Q80, Q64, Q32 | 80, 64, 32 | Same, and Linux logs of three 80-core machines parse; not booted |
 | Two sockets | up to 256 | Refused by `astra-machine`: a second redistributor range, and more CPUs than the kernel can have |
