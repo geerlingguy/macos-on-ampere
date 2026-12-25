@@ -22,6 +22,7 @@ os.environ.setdefault("MALUM_MACHINE", str(REPO_ROOT.parent / "machines" / "astr
 import pack_altra as pa  # noqa: E402
 import xnu_cpus  # noqa: E402
 import xnu_psets  # noqa: E402
+import xnu_ticket  # noqa: E402
 from appledt import DeviceTree  # noqa: E402
 
 
@@ -79,6 +80,22 @@ class TestMachine(unittest.TestCase):
         self.assertEqual(machine_conf.firmware_bar0("0003:05:00.0", other + first + moved), 0x11200000)
         with self.assertRaisesRegex(SystemExit, "no line with the BAR 0 UEFI gave 0003:05:00.0"):
             machine_conf.firmware_bar0("0003:05:00.0", other + moved)
+
+    def test_redistributors_from_kernel_log(self) -> None:
+        import machine_conf as mc
+        line = "GICv3: CPU{}: found redistributor {:x} region 0:0x{:016x}\n".format
+        cores = [36, 37, 0, 1, 5]
+        mpidr = lambda f: f // 2 << 16 | f % 2 << 8
+        gic = {"gicr": 0x100100140000, "gicr_size": 128 * 0x20000, "mpidrs": [mpidr(f) for f in cores]}
+        log = "".join(line(i, mpidr(f), gic["gicr"] + f * 0x20000) for i, f in enumerate(cores))
+        frames = mc.redistributors(log, gic)
+        self.assertEqual(frames, {mpidr(f): f for f in cores})
+        self.assertEqual(mc.spans(list(frames.values())), "0-1,5,36-37")
+        self.assertEqual(mc.spans(list(range(128))), "0-127")
+        with self.assertRaisesRegex(SystemExit, "4 CPUs' redistributors, the MADT 5 CPUs"):
+            mc.redistributors(log[:log.rindex("GICv3")], gic)
+        with self.assertRaisesRegex(SystemExit, "not in the MADT's range"):
+            mc.redistributors(log, gic | {"gicr_size": 0x20000})
 
     @staticmethod
     def aml(op: bytes, body: bytes) -> bytes:
@@ -182,7 +199,8 @@ class TestCpus(unittest.TestCase):
         self.assertLessEqual(spans[-1][1], xnu_cpus.POOL + xnu_cpus.POOL_SIZE)
         self.assertTrue(all(a[1] <= b[0] for a, b in zip(spans, spans[1:])))
         self.assertEqual(new["lck_mcs_array"] & 0xFFF, 0)
-        self.assertLessEqual(pa.XNU_MAX_CPUS, xnu_cpus.CAPACITY)
+        self.assertLessEqual(pa.XNU_MAX_CPUS, xnu_psets.CAPACITY)
+        self.assertEqual(pa.MASK_BITS, xnu_cpus.CAPACITY)
 
     def test_moves_every_site(self) -> None:
         base, new = xnu_cpus.BASE, xnu_cpus.layout()
@@ -246,6 +264,8 @@ def fake_pset_kernel() -> bytearray:
                         (xnu_psets.CHOOSE_NEXT_PSET, xnu_psets.DEADLINE_RECOMMENDED, xnu_psets.DEADLINE_ARRAY,
                          xnu_psets.SIGNAL_IDLE, xnu_psets.SCHED_INIT, xnu_psets.PICK_PSET)):
         put(va, old)
+    for va, old, _ in xnu_ticket.TICKET_PATCHES:
+        put(va, old)
     struct.pack_into("<2I", kc, xnu_psets.MSGBUF - base, *xnu_psets.MSGBUF_HEAD)
     kc[xnu_psets.NUM_PSETS - base] = 0xFF
     return kc
@@ -268,7 +288,7 @@ class TestPsets(unittest.TestCase):
 
     def test_moves_and_detours_every_site(self) -> None:
         base, new = xnu_psets.BASE, xnu_psets.layout()
-        out = xnu_psets.patch_psets(self.kc, 126)
+        out = xnu_psets.patch_psets(self.kc, 128)
         word = lambda va: struct.unpack_from("<I", out, va - base)[0]
         for sites, name in ((xnu_psets.PSETS_SITES, "psets"), (xnu_psets.PSET_ARRAY_SITES, "pset_array")):
             for va in sites:
@@ -292,13 +312,60 @@ class TestPsets(unittest.TestCase):
         self.assertEqual(word(xnu_psets.MSGBUF + 4), 0x10000)
 
     def test_split(self) -> None:
-        for cpus, split in ((127, 64), (96, 32), (96, 65), (64, 64), (64, 0), (32, 40)):
+        for cpus, split in ((129, 64), (96, 32), (96, 65), (64, 64), (64, 0), (32, 40)):
             with self.assertRaises(ValueError):
                 xnu_psets.patch_psets(self.kc, cpus, split)
-        wide, narrow = xnu_psets.patch_psets(self.kc, 126), xnu_psets.patch_psets(self.kc, 64, 32)
+        wide, narrow = xnu_psets.patch_psets(self.kc, 128), xnu_psets.patch_psets(self.kc, 64, 32)
         self.assertNotEqual(wide, narrow)
-        self.assertEqual(wide, xnu_psets.patch_psets(self.kc, 65))
-        self.assertEqual([pa.pset_split(*a) for a in ((64,), (65,), (126,), (64, 32))], [None, 64, 64, 32])
+        self.assertEqual(xnu_psets.patch_psets(self.kc, 126), xnu_psets.patch_psets(self.kc, 65))
+        self.assertEqual(xnu_psets.patch_psets(self.kc, 127), xnu_psets.patch_psets(self.kc, 126))
+        self.assertNotEqual(wide, xnu_psets.patch_psets(self.kc, 126))
+        self.assertEqual([pa.pset_split(*a) for a in ((64,), (65,), (126,), (128,), (64, 32))], [None, 64, 64, 64, 32])
+
+    def test_ticket_patch_list(self) -> None:
+        self.assertEqual(len(xnu_ticket.TICKET_PATCHES), 54)
+        self.assertEqual(len({va for va, _, _ in xnu_ticket.TICKET_PATCHES}), 54)
+        self.assertTrue(all(old != new for _, old, new in xnu_ticket.TICKET_PATCHES))
+
+    def test_ticket_patch_requires_pv_disabled(self) -> None:
+        kc = bytearray(self.kc)
+        struct.pack_into("<I", kc, xnu_ticket.HAS_LOCK_PV_STORE - xnu_psets.BASE, 0x39052100)
+        with self.assertRaises(ValueError):
+            xnu_ticket.assert_pv_disabled(kc)
+        struct.pack_into("<I", kc, xnu_ticket.HAS_LOCK_PV_STORE - xnu_psets.BASE, xnu_ticket.HAS_LOCK_PV_DISABLED)
+        xnu_ticket.assert_pv_disabled(kc)
+
+    def test_ticket_patch_at_128(self) -> None:
+        out = xnu_psets.patch_psets(self.kc, 128)
+        word = lambda va: struct.unpack_from("<I", out, va - xnu_psets.BASE)[0]
+        for va, _, new in xnu_ticket.TICKET_PATCHES:
+            self.assertEqual(word(va), new, hex(va))
+
+    def test_ticket_patch_unchanged_at_126(self) -> None:
+        out = xnu_psets.patch_psets(self.kc, 126)
+        word = lambda va: struct.unpack_from("<I", out, va - xnu_psets.BASE)[0]
+        for va, old, _ in xnu_ticket.TICKET_PATCHES:
+            self.assertEqual(word(va), old, hex(va))
+
+    def test_ticket_patch_option(self) -> None:
+        self.assertEqual(xnu_psets.patch_psets(self.kc, 126, tickets=True), xnu_psets.patch_psets(self.kc, 128))
+        with self.assertRaisesRegex(ValueError, "second processor set"):
+            pa.patch_kernel(self.kc, 64, tickets=True)
+
+    def test_ticket_patch_changes_nothing_else(self) -> None:
+        out = bytearray(xnu_psets.patch_psets(self.kc, 128))
+        for va, old, _ in xnu_ticket.TICKET_PATCHES:
+            struct.pack_into("<I", out, va - xnu_psets.BASE, old)
+        self.assertEqual(out, xnu_psets.patch_psets(self.kc, 127))
+
+    def test_rejects_changed_ticket_word_at_128(self) -> None:
+        for va, old, _ in xnu_ticket.TICKET_PATCHES:
+            kc = bytearray(self.kc)
+            kc[va - xnu_psets.BASE] ^= 0x20
+            with self.assertRaises(ValueError, msg=hex(va)):
+                xnu_psets.patch_psets(bytes(kc), 128)
+            self.assertEqual(xnu_psets.patch_psets(bytes(kc), 126)[va - xnu_psets.BASE:va - xnu_psets.BASE + 4],
+                             struct.pack("<I", old ^ 0x20))
 
     def test_rejects_a_changed_site(self) -> None:
         sites = [va for va, *_ in xnu_psets.PATCHES + xnu_psets.BASE_SITES + xnu_psets.LOAD_SITES]
@@ -309,7 +376,7 @@ class TestPsets(unittest.TestCase):
             kc = bytearray(self.kc)
             kc[va - xnu_psets.BASE] ^= 0x20
             with self.assertRaises(ValueError, msg=hex(va)):
-                xnu_psets.patch_psets(bytes(kc), 126)
+                xnu_psets.patch_psets(bytes(kc), 128)
 
     def test_copy_windows_do_not_overlap(self) -> None:
         at = {0xFFFFFECFFF600000 + (index << 21 | cpu << 14) for index in range(3) for cpu in range(xnu_psets.CAPACITY)}
@@ -318,12 +385,17 @@ class TestPsets(unittest.TestCase):
 
     def test_stub_slots_and_watch(self) -> None:
         with tempfile.TemporaryDirectory() as td, mock.patch.object(pa.subprocess, "run", wraps=subprocess.run) as run:
-            for args, slots in (((64,), False), ((64, 32), True), ((96,), True)):
+            for args, slots in (((64,), False), ((64, 32), True), ((96,), True), ((128,), True)):
                 run.reset_mock()
                 pa.build_stub(Path(td), False, *args)
                 self.assertEqual("-DXNU_CPU_SLOTS=128u" in run.call_args_list[0].args[0], slots)
+            for cpus in (92, 126, 127):
+                run.reset_mock()
+                pa.build_stub(Path(td), True, cpus)
+                self.assertIn("-DMALUM_EL2_WATCH", run.call_args_list[0].args[0])
+                self.assertIn("-DMALUM_EL2_WATCHDOG", run.call_args_list[0].args[0])
             with self.assertRaises(ValueError):
-                pa.build_stub(Path(td), True, 126)
+                pa.build_stub(Path(td), True, 128)
 
 
 class TestLayout(unittest.TestCase):
@@ -373,12 +445,46 @@ class TestLayout(unittest.TestCase):
         self.assertEqual(pa.cpu_ids(1), [pa.BOOT_FRAME])
         ids = pa.cpu_ids(pa.XNU_MAX_CPUS)
         self.assertEqual(len(set(ids)), pa.XNU_MAX_CPUS)
+        self.assertEqual(len(ids), 128)
         self.assertLess(max(ids), pa.BOARD_CPUS)
         self.assertEqual(len(set(pa.cpu_ids(126))), 126)
-        for bad in (0, 127):
+        for bad in (0, 129):
             with self.assertRaises(ValueError):
                 pa.cpu_ids(bad)
         self.assertTrue(b" cpus=4\0" in pa.build_boot_args(1, "", cpus=4))
+
+    # Made up: which cores a 96-core Altra Max lacks is not known.
+    GAPS = {"CPUS": "96", "CPU_FRAMES": "2-15,20-101", "GICR_SIZE": hex(128 * 0x20000), "BOOT_FRAME": "36"}
+
+    def test_cpu_frames(self) -> None:
+        frames = pa.cpu_frames(self.GAPS)
+        self.assertEqual(frames, [*range(2, 16), *range(20, 102)])
+        self.assertEqual(pa.cpu_frames(pa.MACHINE), list(range(128)))
+        old = {k: v for k, v in pa.MACHINE.items() if k != "CPU_FRAMES"}  # written before CPU_FRAMES existed
+        self.assertEqual(pa.cpu_frames(old), list(range(128)))
+        # An 80-core Altra: firmware gives the same 128-frame range (edk2-platforms' AcpiMadt.c).
+        self.assertEqual(len(pa.cpu_frames(self.GAPS | {"CPUS": "80", "CPU_FRAMES": "0-79"})), 80)
+        self.assertEqual(pa.cpu_frames(self.GAPS | {"CPUS": "3", "CPU_FRAMES": "1,36-37"}), [1, 36, 37])
+        for bad, why in (({"CPUS": "95"}, "do not agree"), ({"BOOT_FRAME": "16"}, "do not agree"),
+                         ({"CPUS": "97", "CPU_FRAMES": "2-15,20-101,20"}, "do not agree"),
+                         ({"CPUS": "2", "CPU_FRAMES": "36,128", "GICR_SIZE": "0x2000000"}, "past the first 128"),
+                         ({"CPUS": "2", "CPU_FRAMES": "36,80", "GICR_SIZE": hex(80 * 0x20000)}, "outside the GICR")):
+            with self.subTest(bad), self.assertRaisesRegex(SystemExit, why):
+                pa.cpu_frames(self.GAPS | bad)
+        with self.assertRaisesRegex(SystemExit, "run astra-machine again"):
+            pa.cpu_frames({k: v for k, v in self.GAPS.items() if k != "CPU_FRAMES"})
+
+    def test_cpu_ids_skip_missing_cores(self) -> None:
+        with mock.patch.object(pa, "CPU_FRAMES", pa.cpu_frames(self.GAPS)), mock.patch.object(pa, "BOARD_CPUS", 96):
+            self.assertEqual(pa.cpu_ids(96), [*range(36, 102), *range(2, 16), *range(20, 36)])
+            self.assertEqual(pa.cpu_ids(64), list(range(36, 100)))
+            with self.assertRaises(ValueError):
+                pa.cpu_ids(97)
+            with tempfile.TemporaryDirectory() as td, mock.patch.object(pa.subprocess, "run", wraps=subprocess.run) as run:
+                pa.build_stub(Path(td), True, 95)
+                self.assertIn("-DWATCHDOG_CPU=35u", run.call_args_list[0].args[0])
+                with self.assertRaises(ValueError):
+                    pa.build_stub(Path(td), True, 96)
 
     def test_trustcache_wrapping(self) -> None:
         tc = struct.pack("<I16sI", 2, bytes(16), 0)

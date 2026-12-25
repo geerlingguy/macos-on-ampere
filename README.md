@@ -9,7 +9,7 @@ Bare-metal macOS 27 on an Ampere Altra Max (System76 Thelio Astra, 128 cores), b
 - **Video**: [The Hackintosh is BACK (and it's on Arm)](https://www.youtube.com/watch?v=0pWoH1fNruA)
 - **Blog post**: [An Arm Hackintosh with a Metal driver for AMD RDNA3 GPUs](https://www.jeffgeerling.com/blog/2026/thelio-astra-hackintosh-with-amd-gpu/)
 
-**Status:** macOS boots unattended from its NVMe to the desktop, on up to 126 CPU cores with 500 GiB of RAM. Apple's kernel stops at 32; ours is patched, and starts 64 by default ([why](#how-many-cores)). Login, ssh, USB keyboard, mouse and Ethernet, the built-in Intel I210 Ethernet port, Finder, the Dock and Safari work, with JavaScript's JIT on. Without a GPU, the CPU draws the desktop (Mesa's llvmpipe) to the BMC's VGA output.
+**Status:** macOS boots unattended from its NVMe to the desktop, on up to 128 CPU cores and with up to 500 GiB of RAM. Apple's kernel stops at 32; ours is patched, and starts 64 by default ([why](#how-many-cores)). Login, ssh, USB keyboard, mouse and Ethernet, the built-in Intel I210 Ethernet port, Finder, the Dock and Safari work, with JavaScript's JIT on. Without a GPU, the CPU draws the desktop (Mesa's llvmpipe) to the BMC's VGA output.
 
 **GPU acceleration** comes from [Windfall](https://github.com/geerlingguy/windfall). It works on AMD Polaris cards and on three newer ones, the RX 6700 XT (RDNA2), the Radeon PRO W7700 (RDNA3) and the RX 9070 XT (RDNA4). On the RX 460, WindowServer draws the desktop on the card through Mesa's radeonsi and shows it on the card's HDMI port at 57 fps. Apps get a Metal compute device, and llama.cpp runs on it. The RX 470/480/570/580/590 and RX 560 should work too; [docs/GPUS.md](docs/GPUS.md) lists what is tested. The RX 6700 XT (M17) draws the desktop on its own HDMI port at 60 fps, switches between the monitor's resolutions, and runs Metal compute. So does the RX 9070 XT, and the PRO W7700 through a passive DisplayPort to HDMI adapter. Other RX 6000 and RX 7000 cards are untested; [Windfall's README](https://github.com/geerlingguy/windfall#compatibility) lists them. See [ROADMAP.md](ROADMAP.md).
 
@@ -18,12 +18,12 @@ Bare-metal macOS 27 on an Ampere Altra Max (System76 Thelio Astra, 128 cores), b
 1. **Serial single-user mode**: `root#` on the BMC serial console. Done (M4).
 2. **Multi-user boot**: full launchd, sshd, networking, APFS root on NVMe. Done (M7).
 3. **macOS desktop**: WindowServer on the BMC's VGA, drawn by the CPU. Done (M8).
-4. **More than 32 cores**: up to 126, with 64 as the default. Done (M11).
+4. **More than 32 cores**: up to 128, with 64 as the default. Done (M11).
 5. **GPU acceleration**: a PCIe AMD card draws the desktop, drives its own display and runs Metal compute. Works on the RX 460 and RX 580 (M13 to M16), the RX 6700 XT (M17), the Radeon PRO W7700 (M19) and the RX 9070 XT (M20).
 
 ## How many cores?
 
-Up to 126 of the Astra's 128. The default is 64, because some work is slower with more.
+All 128 of the Astra's. The default is 64, because some work is slower with more.
 
 ![Activity Monitor's CPU History on the Astra, Core 1 to Core 126 busy](docs/images/activity-monitor-126-cores.jpg)
 
@@ -33,7 +33,8 @@ Up to 126 of the Astra's 128. The default is 64, because some work is slower wit
 |---|---|
 | 32 | Apple's kernel for this platform is built for at most 32 CPUs. |
 | 64 | We patched the compiled kernel to move and enlarge its per-CPU tables. One processor set then holds 64. |
-| 126 | A second patch adds another processor set for the other cores. The kernel's ticket locks can't count past 127, and we stop at 126. |
+| 126 | A second patch adds another processor set for the other cores. 127 boots too, the most the kernel's own locks allow. |
+| 128 | The kernel's ticket locks can't count past 127. A third patch lets them, and `--cpus 128` applies it. The desktop ran on 128 for 76 minutes ([docs/KERNEL.md](docs/KERNEL.md#128-ticket-locks-in-steps-of-1)). |
 
 **Why 64 was a wall.** The kernel tracks groups of CPUs (which are running, which may take work, which have something waiting) as a single 64-bit number, one bit per CPU. CPU 0 is bit 0, CPU 63 is bit 63, and there is no bit 64. On arm64, shifting a 1 left by 64 places wraps around to shift 0, so CPU 64 would land on CPU 0's bit and the two would be mistaken for each other. Making those numbers wider means changing every instruction that reads or writes them. That needs the kernel's source code, and Apple hasn't published the source for this release. Intel Macs stop at 64 cores for the same reason.
 
@@ -41,12 +42,12 @@ Up to 126 of the Astra's 128. The default is 64, because some work is slower wit
 
 **Why 64 is still the default.** Going past 64 is an experiment:
 
-- HPL with OpenBLAS gains 37%: 1,394 Gflops on 126 cores against 1,018 on 64 at the same size. A run that fills 401 GiB of RAM reaches 1,658.
-- Geekbench 7's multi-core score drops 15%, from 23633 on 64 cores to 20173 on 126 ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
+- Heavy computing gains: Cinebench 2026 scores 58% more on 128 cores than on 64, and HPL with OpenBLAS runs 42% faster (1,459 against 1,028 Gflops).
+- Geekbench 7's multi-core score drops 13%, and starting many small programs is 19% slower or worse ([docs/BENCHMARKS.md](docs/BENCHMARKS.md#64-against-128-cores)).
 - Apple's own math library, Accelerate, is slower with 126 threads than with 64 ([docs/HPL.md](docs/HPL.md)), and so is some work inside the kernel.
 - Sleep, most apps and long uptimes are untested.
 
-To start more, pass the count to `astra-pack`, for example `--cpus 126`.
+To start more, pass the count to `astra-pack`, for example `--cpus 128`.
 
 ![Activity Monitor's CPU History on the Astra, Core 1 to Core 64 busy under HPL](docs/images/activity-monitor-64-cores.jpg)
 
@@ -93,7 +94,7 @@ The scripts and boots below have all run on the Astra, but nobody has followed t
 
 ### What you need
 
-- **The machine:** An Ampere Altra or Altra Max with UEFI, Secure Boot off. Only the Thelio Astra has been tested; [docs/HARDWARE.md](docs/HARDWARE.md#another-ampere-system-m10) lists what another one must have. macOS gets 256 GiB of RAM unless you pass `--ram=GIB` to `astra-pack` (8 or more).
+- **The machine:** An Ampere Altra or Altra Max with one socket and UEFI, Secure Boot off. Only the Thelio Astra with 128 cores has been tested; [docs/HARDWARE.md](docs/HARDWARE.md#another-ampere-system-m10) lists what another one must have, and [other chips](docs/HARDWARE.md#other-altra-chips). macOS gets 256 GiB of RAM, or all of it if there is less, unless you pass `--ram=GIB` to `astra-pack` (8 or more).
 - **A drive for Linux:** With Ubuntu 26.04 for arm64. It builds everything, holds the loader and is the way back after a failed boot. The macOS image alone is 25.6 GB and gets unpacked beside it; allow 100 GB.
 - **A second NVMe for macOS:** 500 GB or more (the partitions take 415 GiB). **The scripts erase all of it.** One drive for both won't do: `astra-install` writes a new partition table, the setup expects fixed partition numbers, and the scripts refuse a drive that Linux uses.
 - **A USB network adapter:** With the ASIX AX88179 chip (`0b95:1790`), the only one this repo has a macOS driver for. SSH, and so the desktop setup, needs it. The board's I210 port works too, with Apple's driver, but the first setup was only done over this adapter: see [Built-in Intel I210 Ethernet port](#built-in-intel-i210-ethernet-port). There is no driver for its Broadcom ports.
@@ -484,7 +485,7 @@ harness/astra-cycle NAME ARTIFACT_DIR   # boot once → log serial → power-cyc
 harness/astra-screenshot OUT.png        # save what the VGA screen shows, through the BMC
 ```
 
-`ARTIFACT_DIR` (normally `build/efi`) replaces the contents of `EFI/malum/`. `astra-pack` passes its options to `pack_altra.py`: `--with-ramdisk` boots Apple's restore ramdisk in single-user mode, `--nvme-root` boots the Base System on the NVMe the same way, `--macos` boots the full system, `--cpus=N` starts 1 to 126 CPUs (default 64, or the machine's core count if lower; above 32 the kernel's per-CPU arrays are moved, above 64 is an experiment, slower for some work, see [docs/KERNEL.md](docs/KERNEL.md#beyond-32-m11)), `--pset-split=N` puts the CPUs from N on in a second processor set to test that part with 64 or fewer, `--ram=GIB` gives macOS 8 to 508 GiB (default 256; more is less tested, see [docs/HARDWARE.md](docs/HARDWARE.md#open-questions)), `--screen` puts the console on the VGA screen (typing stays on serial; see it with `harness/astra-screenshot`), `--extra-args='...'` adds XNU boot arguments, and `--watch` makes the EL2 stub print where XNU is. With one CPU it does so many times a millisecond at first, then every 5 s, then resets the machine; with several, a spare CPU asks each of XNU's once after 200 s and again 45 s later. Without a `payload.bin`, the loader prints the board inventory.
+`ARTIFACT_DIR` (normally `build/efi`) replaces the contents of `EFI/malum/`. `astra-pack` passes its options to `pack_altra.py`: `--with-ramdisk` boots Apple's restore ramdisk in single-user mode, `--nvme-root` boots the Base System on the NVMe the same way, `--macos` boots the full system, `--cpus=N` starts 1 to 128 CPUs (default 64, or the machine's core count if lower; above 32 the kernel's per-CPU arrays are moved, above 64 is an experiment, slower for some work, and above 126 has not booted yet, see [docs/KERNEL.md](docs/KERNEL.md#beyond-32-m11)), `--pset-split=N` puts the CPUs from N on in a second processor set to test that part with 64 or fewer, `--ticket-patch` changes the kernel's locks as for 128 CPUs, to test that with 65 to 127, `--ram=GIB` gives macOS 8 to 508 GiB (default 256; more is less tested, see [docs/HARDWARE.md](docs/HARDWARE.md#open-questions)), `--screen` puts the console on the VGA screen (typing stays on serial; see it with `harness/astra-screenshot`), `--extra-args='...'` adds XNU boot arguments, and `--watch` makes the EL2 stub print where XNU is. With one CPU it does so many times a millisecond at first, then every 5 s, then resets the machine; with several, a spare CPU asks each of XNU's once after 200 s and again 45 s later, so it takes up to 127. Without a `payload.bin`, the loader prints the board inventory.
 
 To use the shell, start `astra-cycle` with a `DONE_REGEX` that matches your last command's output, and type with `harness/astra-console-send 'COMMAND'` once the prompt is in the log. The default pattern power-cycles as soon as the prompt appears.
 

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Let the 26B131 vma2 kernel run up to 126 CPUs, with a second processor set (docs/KERNEL.md, "Past 64").
+"""Let the 26B131 vma2 kernel run up to 128 CPUs, with a second processor set (docs/KERNEL.md, "Past 64").
 
 The scheduler keeps CPUs in 64-bit masks and builds a CPU's bit with a 64-bit register shift, so CPU n + 64 gets bit n.
 The masks belong to a processor set. This gives the kernel, built with MAX_PSETS = 1, a second set for the CPUs from
@@ -13,8 +13,9 @@ import zlib
 
 from xnu_cpus import (ARRAYS, BASE, CDE, CODE_PATCHES, FREE, KIND, MCS, POOL, POOL_SIZE, PROC, TOPO, WINDOW_PATCHES, ZBG,
                       _adrp, _low, _word, move_arrays, replace)
+from xnu_ticket import assert_pv_disabled, patch_ticket
 
-MAX_CPUS = 126  # ticket locks count waiters in 7 bits, so 127 is the kernel's limit
+MAX_CPUS = 128  # above 127 with xnu_ticket.py
 CAPACITY = 128
 MASK_BITS = 64
 
@@ -244,7 +245,7 @@ def second_pset(code: Code, new: dict[str, int]) -> int:
     return start
 
 
-def patch_psets(kc: bytes, cpus: int, split: int = MASK_BITS) -> bytes:
+def patch_psets(kc: bytes, cpus: int, split: int = MASK_BITS, tickets: bool = False) -> bytes:
     """Return kc with room for cpus and those from split on in set 1. Raises without a partial result on a mismatch."""
     if not 1 <= split < cpus <= MAX_CPUS or split > MASK_BITS or (cpus > MASK_BITS and split != MASK_BITS):
         raise ValueError(f"at most {MAX_CPUS} CPUs, split below them; above {MASK_BITS} the split must be {MASK_BITS}")
@@ -331,4 +332,7 @@ def patch_psets(kc: bytes, cpus: int, split: int = MASK_BITS) -> bytes:
     if 4 * len(code.words) > CODE_SIZE:
         raise ValueError("our code does not fit")
     struct.pack_into(f"<{len(code.words)}I", out, CODE - BASE, *code.words)
+    if tickets or cpus > 127:  # tickets: with fewer CPUs too, to test the patch
+        assert_pv_disabled(out)
+        patch_ticket(out)
     return bytes(out)
