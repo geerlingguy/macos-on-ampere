@@ -348,6 +348,22 @@ Not scheduled.
 - [x] Geekbench 7's Metal test passes on the RX 580: 4682 (`shared-1`).
 - [ ] Cinebench's window draws on HDMI, for video: it takes the RX 460's Metal device for its UI, and the window stays blank because `newTextureWithDescriptor:iosurface:plane:` is missing (`bench-cb-cpux64-*`). Not retried since the card draws apps' windows ([#116](https://github.com/geerlingguy/macos-on-ampere/pull/116)), so try that first. Otherwise, either implement IOSurface-backed textures and enough of the render path for its UI, or give Cinebench Malum's device as WindowServer's apps get it. The render itself is CPU-only and unaffected.
 
+### The 96-core Altra Max
+
+macOS on the owner's 96-core machine, an ADLINK Ampere Altra Developer Platform. The packer can build for it, but only the 128-core Astra has booted. When the machine is next on:
+
+- [ ] Under Linux there, run these and send the output. They only read:
+
+  ```bash
+  sudo journalctl -k -b --no-pager | grep -E "found redistributor|SPCR|DMI:"
+  lspci -nn; lsblk -d -o NAME,MODEL,SIZE,TRAN; free -g
+  ```
+
+- [ ] Settle the unknowns in [HARDWARE.md](docs/HARDWARE.md#other-altra-chips): above all, whether its Renesas USB controller works with Apple's driver; also the network port, the console and power control.
+- [ ] A second NVMe that macOS may erase, 500 GB or more. Whether the machine has one, and which graphics card, is not known.
+- [ ] Run `astra-machine` for it, then boot with `--cpus 64`, then with all 96.
+- **Done when:** the desktop comes up there with 96 CPUs.
+
 ### Two GPUs at once
 
 - [ ] Stretch goal: the RX 460 and the RX 580 side by side, if the Astra has the slots and lanes. Two nubs and two accelerators in the kext, one machine config entry per card, two Metal devices, and llama.cpp split across both.

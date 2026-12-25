@@ -94,7 +94,7 @@ The scripts and boots below have all run on the Astra, but nobody has followed t
 
 ### What you need
 
-- **The machine:** An Ampere Altra or Altra Max with UEFI, Secure Boot off. Only the Thelio Astra has been tested; [docs/HARDWARE.md](docs/HARDWARE.md#another-ampere-system-m10) lists what another one must have. macOS gets 256 GiB of RAM unless you pass `--ram=GIB` to `astra-pack` (8 or more).
+- **The machine:** An Ampere Altra or Altra Max with one socket and UEFI, Secure Boot off. Only the Thelio Astra with 128 cores has been tested; [docs/HARDWARE.md](docs/HARDWARE.md#another-ampere-system-m10) lists what another one must have, and [other chips](docs/HARDWARE.md#other-altra-chips). macOS gets 256 GiB of RAM, or all of it if there is less, unless you pass `--ram=GIB` to `astra-pack` (8 or more).
 - **A drive for Linux:** With Ubuntu 26.04 for arm64. It builds everything, holds the loader and is the way back after a failed boot. The macOS image alone is 25.6 GB and gets unpacked beside it; allow 100 GB.
 - **A second NVMe for macOS:** 500 GB or more (the partitions take 415 GiB). **The scripts erase all of it.** One drive for both won't do: `astra-install` writes a new partition table, the setup expects fixed partition numbers, and the scripts refuse a drive that Linux uses.
 - **A USB network adapter:** With the ASIX AX88179 chip (`0b95:1790`), the only one this repo has a macOS driver for. SSH, and so the desktop setup, needs it. The board's I210 port works too, with Apple's driver, but the first setup was only done over this adapter: see [Built-in Intel I210 Ethernet port](#built-in-intel-i210-ethernet-port). There is no driver for its Broadcom ports.

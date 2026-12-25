@@ -1261,7 +1261,7 @@ void el2_main(void) {
     el2_vgic_start();
 #ifdef MALUM_EL2_WATCHDOG
     g_cpu_entry[self] = KERNEL_ENTRY_PA; /* marks it as running */
-    g_watchdog_cpu = (self + g_cpu_count - 1u) % g_cpu_count;
+    g_watchdog_cpu = WATCHDOG_CPU; /* from pack_altra.py: some redistributors may have no CPU */
     __asm__ volatile("dc civac, %0\ndsb sy" ::"r"(&g_watchdog_cpu) : "memory");
     el2_print_reg("watchdog: PSCI_CPU_ON", psci_smc4(0xc4000003ULL, el2_mpidr(g_watchdog_cpu),
                                                     (uint64_t)(uintptr_t)el2_secondary_trampoline, g_watchdog_cpu));
