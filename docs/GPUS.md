@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # GPUs for macOS on the Astra
 
-macOS on the Astra drives AMD Polaris cards (GCN 4, gfx8, display engine DCE 11.2) through pectin: `windfall-amdgpu` posts the card and starts it, the kext's `PectinPolarisAccelerator` owns its ring, radeonsi draws WindowServer's frames, and `PectinPolaris.bundle` gives apps a Metal compute device. The RX 6700 XT (RDNA2) and the Radeon PRO W7700 (RDNA3) work the same way. Nothing else (Vega, other RDNA cards, NVIDIA, Intel) has a driver here.
+macOS on the Astra drives AMD Polaris cards (GCN 4, gfx8, display engine DCE 11.2) through pectin: `windfall-amdgpu` posts the card and starts it, the kext's `PectinPolarisAccelerator` owns its ring, radeonsi draws WindowServer's frames, and `PectinPolaris.bundle` gives apps a Metal compute device. The RX 6700 XT (RDNA2), the Radeon PRO W7700 (RDNA3) and the RX 9070 XT (RDNA4) work the same way. Nothing else (Vega, other RDNA cards, NVIDIA, Intel) has a driver here.
 
 ## Status
 
@@ -18,7 +18,7 @@ macOS on the Astra drives AMD Polaris cards (GCN 4, gfx8, display engine DCE 11.
 | RX 580 8 GB | Polaris 20 | `1002:67df` (`e7`) | **Tested on the Astra** | M14, `m14-580-8` (power management, Metal compute), `m14-580-11` to `-13` (radeonsi desktop on HDMI from boot); also on the Pi 5 (pectin fork, 2026-12-18 to 20) |
 | RX 6700 XT 12 GB | Navi 22 | `1002:73df` (`c1`) | **Tested on the Astra** | M17, `navi-si-14` to `-29`: desktop on HDMI and VGA, power management, Metal compute with textures; [details](#rx-6700-xt-navi-22-bring-up) |
 | Radeon PRO W7700 16 GB | Navi 32 | `1002:7470` | **Tested on the Astra** | `navi32-mac-1` to `-5`: desktop on DisplayPort (passive HDMI adapter) and VGA, display modes, power management, Metal compute with textures, apps; [details](#radeon-pro-w7700-navi-32-bring-up) |
-| RX 9070 XT 16 GB | Navi 48 | `1002:7550` (`c0`) | In progress, **not under macOS yet** | `navi48-9`: under Linux, Windfall's own code starts it and runs a compiled Metal kernel; no display |
+| RX 9070 XT 16 GB | Navi 48 | `1002:7550` (`c0`) | **Tested on the Astra** | `navi48-mac-1` to `-4`: desktop on HDMI and VGA, display modes, power management, Metal compute with textures, apps; [details](#rx-9070-xt-navi-48-bring-up) |
 
 ## Should work
 
@@ -70,7 +70,7 @@ harness/astra-navi test navi22-1     # our own post, firmware, ring and compute 
 harness/astra-navi restore navi22-1  # the card back to amdgpu
 ```
 
-The same commands take a Radeon PRO W7700 (Navi 32) instead, or an RX 9070 XT (Navi 48), whose `test` ends after the Metal kernel and the clocks. That card must not get a bus reset after its own reset: its link stays down until a power cycle (`navi48-2`).
+The same commands take a Radeon PRO W7700 (Navi 32) instead, or an RX 9070 XT (Navi 48), whose `test` also shows a test pattern on the monitor. An RX 9070 XT must not get a bus reset after its own reset: its link stays down until a power cycle (`navi48-2`).
 
 **It worked if** the `test` log ends with `RESULT: the ring, fence and compute shader tests passed`. If the card hangs Linux, use `harness/astra-power cycle`; the log keeps the last lines.
 
@@ -118,8 +118,18 @@ Facts and ideas from them can be used with credit. Check each file's notice befo
 
 In the Astra since 2026-12-23. It passes `polaris-metal-test` and every check of `si_probe`, draws the desktop and apps, and copies the desktop to the VGA (`navi32-mac-1` to `-5`). Set it up like the RX 6700 XT, with firmware that `astra-polaris build` downloads.
 
-**Display:** the card has only DisplayPort connectors. With a passive DisplayPort to HDMI adapter it sends plain HDMI, which is what the driver knows; DisplayPort monitors don't work yet. The driver uses the first connector with a monitor. 1920x1080 at 60 Hz, 1280x720 at 120 and 60 Hz, and an enlarged 1600x900 have run on the JetKVM, switched while macOS ran. That monitor's modes end at 165 MHz, so nothing larger is tested.
+**Display:** the card has only DisplayPort connectors. With a passive DisplayPort to HDMI adapter it sends plain HDMI, which the driver detects. A DisplayPort monitor works too, up to 3840x2160 at 60 Hz ([Windfall PR 104](https://github.com/geerlingguy/windfall/pull/104)). The driver uses the first connector with a monitor. 1920x1080 at 60 Hz, 1280x720 at 120 and 60 Hz, and an enlarged 1600x900 have run on the JetKVM, switched while macOS ran. That monitor's modes end at 165 MHz.
 
 **Power management** runs from the start, because the card's graphics engine doesn't come up without it. The card picks its own memory clock, 96 to 1124 MHz, and the desktop idles at 21 to 23 W; under Linux's amdgpu the card takes 15 to 17 W. Short work is faster with the clock held high (Geekbench 7 Metal 115410 instead of 97906, `navi32-mac-7`), at 41 to 44 W idle: `sudo ./windfall-amdgpu clocks --mclk-level max` holds it until the next boot, `auto` frees it, and `--mclk-high` in boot.env's `GFX10_INIT_ARGS` holds it at every boot. Llama 3.2 3B runs as fast either way (`navi32-mac-10`). The SMU isn't told that a display is on: with that message it stops answering, for a reason not found yet.
 
 A plain reboot from Linux to macOS leaves the card ready to start (`navi32-mac-1`). Under Linux, a second start of our own driver needs `windfall-amdgpu gfx-reset` first, because a bus reset doesn't stop the card's security processor. Don't switch renderers under a running desktop: WindowServer then sends no more frames until macOS restarts (`navi32-mac-3`).
+
+## RX 9070 XT (Navi 48): bring-up
+
+In the Astra since 2026-12-24. It passes all 135 checks of `polaris-metal-test` and every check of `si_probe`, draws the desktop and apps from boot, and copies the desktop to the VGA (`navi48-mac-1` to `-4`). Set it up like the RX 6700 XT, with firmware that `astra-polaris build` downloads. It also starts after a power-off (`navi48-mac-4`).
+
+**Display:** 1920x1080 at 60 Hz and 1280x720 at 120 Hz over HDMI, switched while macOS runs, on the JetKVM, whose modes end at 165 MHz. DisplayPort monitors are untested on this card.
+
+**Power management** runs from the start. The desktop idles at 14 to 15 W, or at 42 W with the memory clock held high (`sudo ./windfall-amdgpu clocks --mclk-level max`). Llama takes up to 304 W, the card's own limit, at up to 88 °C on the hotspot.
+
+**Resets:** don't reset the bus after the card's own reset (`gfx-reset`): its link stays down until a power cycle (`navi48-2`). Never let a `windfall-amdgpu` from before Windfall PR 110 run `post` on it, because that starts the card's ASIC_Init before looking at the card's ID. When the Astra gets this card, run `boot-off` first, then build and install again.

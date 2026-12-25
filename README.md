@@ -11,7 +11,7 @@ Bare-metal macOS 27 on an Ampere Altra Max (System76 Thelio Astra, 128 cores), b
 
 **Status:** macOS boots unattended from its NVMe to the desktop, on up to 126 CPU cores with 500 GiB of RAM. Apple's kernel stops at 32; ours is patched, and starts 64 by default ([why](#how-many-cores)). Login, ssh, USB keyboard, mouse and Ethernet, the built-in Intel I210 Ethernet port, Finder, the Dock and Safari work, with JavaScript's JIT on. Without a GPU, the CPU draws the desktop (Mesa's llvmpipe) to the BMC's VGA output.
 
-**GPU acceleration** comes from [Windfall](https://github.com/geerlingguy/windfall). It works on AMD Polaris cards and on two newer ones, the RX 6700 XT (RDNA2) and the Radeon PRO W7700 (RDNA3). On the RX 460, WindowServer draws the desktop on the card through Mesa's radeonsi and shows it on the card's HDMI port at 57 fps. Apps get a Metal compute device, and llama.cpp runs on it. The RX 470/480/570/580/590 and RX 560 should work too; [docs/GPUS.md](docs/GPUS.md) lists what is tested. The RX 6700 XT (M17) draws the desktop on its own HDMI port at 60 fps, switches between the monitor's resolutions, and runs Metal compute. The PRO W7700 does the same through a passive DisplayPort to HDMI adapter. Other RX 6000 and RX 7000 cards are untested; [Windfall's README](https://github.com/geerlingguy/windfall#compatibility) lists them. See [ROADMAP.md](ROADMAP.md).
+**GPU acceleration** comes from [Windfall](https://github.com/geerlingguy/windfall). It works on AMD Polaris cards and on three newer ones, the RX 6700 XT (RDNA2), the Radeon PRO W7700 (RDNA3) and the RX 9070 XT (RDNA4). On the RX 460, WindowServer draws the desktop on the card through Mesa's radeonsi and shows it on the card's HDMI port at 57 fps. Apps get a Metal compute device, and llama.cpp runs on it. The RX 470/480/570/580/590 and RX 560 should work too; [docs/GPUS.md](docs/GPUS.md) lists what is tested. The RX 6700 XT (M17) draws the desktop on its own HDMI port at 60 fps, switches between the monitor's resolutions, and runs Metal compute. So does the RX 9070 XT, and the PRO W7700 through a passive DisplayPort to HDMI adapter. Other RX 6000 and RX 7000 cards are untested; [Windfall's README](https://github.com/geerlingguy/windfall#compatibility) lists them. See [ROADMAP.md](ROADMAP.md).
 
 ## Goals
 
@@ -19,7 +19,7 @@ Bare-metal macOS 27 on an Ampere Altra Max (System76 Thelio Astra, 128 cores), b
 2. **Multi-user boot**: full launchd, sshd, networking, APFS root on NVMe. Done (M7).
 3. **macOS desktop**: WindowServer on the BMC's VGA, drawn by the CPU. Done (M8).
 4. **More than 32 cores**: up to 126, with 64 as the default. Done (M11).
-5. **GPU acceleration**: a PCIe AMD card draws the desktop, drives its own display and runs Metal compute. Works on the RX 460 and RX 580 (M13 to M16), the RX 6700 XT (M17) and the Radeon PRO W7700.
+5. **GPU acceleration**: a PCIe AMD card draws the desktop, drives its own display and runs Metal compute. Works on the RX 460 and RX 580 (M13 to M16), the RX 6700 XT (M17), the Radeon PRO W7700 (M19) and the RX 9070 XT (M20).
 
 ## How many cores?
 
@@ -100,7 +100,7 @@ The scripts and boots below have all run on the Astra, but nobody has followed t
 - **A serial console and power control:** The Astra's BMC does both. For other ways, see [Without this BMC](#without-this-bmc).
 - **Your computer:** Linux, on the same network as the Astra and its BMC. It must be a second computer, because the Astra reboots during the steps. Ours is a Raspberry Pi 5. A Mac hasn't been tried; see [Your computer](#your-computer).
 - **The macOS restore image:** `UniversalMac_27.2.1_26B131_Restore.ipsw`, 25.6 GB, from Apple (step 5). No other version works: the patches are addresses in this kernel.
-- **A GPU (optional):** An AMD Polaris 10 or 11 card with HDMI, an RX 6700 XT, or a Radeon PRO W7700 with a passive DisplayPort to HDMI adapter; [docs/GPUS.md](docs/GPUS.md) lists them. Without one, the CPU draws the desktop on the BMC's VGA.
+- **A GPU (optional):** An AMD Polaris 10 or 11 card with HDMI, an RX 6700 XT, an RX 9070 XT, or a Radeon PRO W7700 with a passive DisplayPort to HDMI adapter; [docs/GPUS.md](docs/GPUS.md) lists them. Without one, the CPU draws the desktop on the BMC's VGA.
 
 ### 1. Prepare Linux on the Astra
 
@@ -390,6 +390,8 @@ Run `astra-desktop` again whenever the Metal plug-in or the renderer changes: ma
 
 Safari runs JavaScript with JavaScriptCore's JIT: Malum's EL1 shim emulates the instructions it uses that the Neoverse N1 lacks. Older images had a `local.malum-nojit` login agent and a locked reopen list instead; `astra-desktop` removes both. OpenGL uses Apple's software renderer, because Apple's OpenGL-on-Metal layer rejects our Metal device.
 
+The plug-in itself is in `/System/Library/CoreServices/CoreTypes.bundle/Contents/Library/org.malum.gpu`, on the writable Data volume, with a link in `/Library/GPUBundles` where Metal looks. WebKit's sandbox doesn't let Safari's GPU process load code from `/Library/GPUBundles`, so without this Safari draws pages on the CPU. Safari draws WebGL on the card too. A web page whose shader never ends can freeze the whole desktop, because nothing resets the card; to turn WebGL off, run `sudo touch /Library/GPUBundles/malum-no-webgl` and open Safari again.
+
 Apps get Metal too: `astra-desktop` also installs `local.malum-appgpud`, which starts one renderer per app, running as `nobody`, and logs to `/var/log/malum_appgpud.log`. Every app gets a Metal device unless `/Library/GPUBundles/malum-apps` exists; then only the programs named in it do, one name per line or separated by spaces (for example `iconservicesagent Finder Dock`). Apps left out draw nothing where CoreAnimation renders in their own process, such as Activity Monitor's process list, so use it only for debugging. A new build of the desktop's renderer gets its shaders before it is installed: `astra-desktop` compiles those for every kind of draw seen on this Mac so far, about 20 s. An app's renderer compiles the shaders of new draws on eight helper threads before drawing, and keeps them in `/usr/local/malum-gpu/appcache`. With that cache empty, many app icons take longer than RenderBox waits (5 s), and icon services keeps a grid placeholder for them. So `astra-desktop` also installs `local.malum-iconwarm`. Once per renderer build, after the login, it draws every app's icon until no new shaders appear (a few minutes), then draws each app's icon once more on its own (the Apps icon alone takes longer than 5 s among the others), clears the Dock's own icon cache, and has icon services and the Dock draw them again. It logs to `/var/log/malum_iconwarm.log`. To draw the icons again by hand, run this as root on macOS:
 
 ```bash
@@ -426,7 +428,7 @@ harness/astra-pack --macos --desktop
 
 Then boot, `install` (which refuses if the card has no recording) and `start` as above.
 
-The RX 6700 XT and the PRO W7700 need no recording: skip `record` for them. From macOS's next boot on the card draws the desktop: on its HDMI port and the VGA with `harness/astra-polaris boot MALUM_GPU_SCANOUT=16`, or on the VGA only with `harness/astra-polaris boot` alone. macOS offers the resolutions of the connected monitor. See [docs/GPUS.md](docs/GPUS.md#rx-6700-xt-navi-22-bring-up).
+The RX 6700 XT, the PRO W7700 and the RX 9070 XT need no recording: skip `record` for them. From macOS's next boot on the card draws the desktop: on its HDMI port and the VGA with `harness/astra-polaris boot MALUM_GPU_SCANOUT=16`, or on the VGA only with `harness/astra-polaris boot` alone. macOS offers the resolutions of the connected monitor. See [docs/GPUS.md](docs/GPUS.md#rx-6700-xt-navi-22-bring-up).
 
 llama.cpp runs on the card through `PectinPolaris.bundle` (as root on macOS, after `start`). Building it needs Apple's Command Line Tools, which `softwareupdate` installs without an Apple ID, and cmake:
 

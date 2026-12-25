@@ -60,6 +60,7 @@ why and give each number's source.</p>
     neo: { name: 'MacBook Neo (A18 Pro)' },
     pi5linux: { name: 'Raspberry Pi 5 (Linux)' },
     pi5macos: { name: 'Raspberry Pi 5 (macOS, pectin)', hl: true },
+    m128rx9070: { name: 'Altra Max, RX 9070 XT (macOS)', hl: true },
     m128rx6700: { name: 'Altra Max, RX 6700 XT (macOS)', hl: true },
     m128w7700: { name: 'Altra Max, PRO W7700 (macOS)', hl: true },
     m128rx580: { name: 'Altra Max, RX 580 (macOS)', hl: true },
@@ -68,6 +69,8 @@ why and give each number's source.</p>
     m3ultra: { name: 'Apple M3 Ultra (Mac Studio)' },
     pi5rx6700: { name: 'Pi 5, RX 6700 XT (macOS)', hl: true },
     pi5rx6700iq1: { name: 'Pi 5, RX 6700 XT, IQ1_M (macOS)', hl: true },
+    pi5w7700: { name: 'Pi 5, PRO W7700 (macOS)', hl: true },
+    pi5w7700iq1: { name: 'Pi 5, PRO W7700, IQ1_M (macOS)', hl: true },
     pi5rx580: { name: 'Pi 5, RX 580 (macOS)', hl: true },
     pi5rx580iq1: { name: 'Pi 5, RX 580, IQ1_M (macOS)', hl: true },
     pi5rx460: { name: 'Pi 5, RX 460 (macOS)', hl: true },
@@ -75,19 +78,25 @@ why and give each number's source.</p>
     m128rx580old: { name: 'Altra Max, RX 580 (macOS, old driver)', hl: true },
     m5ultra80: { name: 'Mac Studio, M5 Ultra, 80-core GPU' },
     m3ultra80: { name: 'Mac Studio, M3 Ultra, 80-core GPU' },
+    m5max40: { name: 'Mac Studio, M5 Max, 40-core GPU' },
+    m4max40: { name: 'Mac Studio, M4 Max, 40-core GPU' },
+    m5promini: { name: 'Mac mini, M5 Pro, 20-core GPU' },
+    m6mini: { name: 'Mac mini, M6, 12-core GPU' },
     m4promini: { name: 'Mac mini, M4 Pro, 20-core GPU' },
     rx6700avg: { name: 'RX 6700 XT, other computers (average)' }
   };
   // m128linux64 and m128macos126 only show where a chart lists them.
   var ALL = Object.keys(MACHINES).filter(function (k) { return k !== 'm128linux64' && k !== 'm128macos126'; });
   var GB = ['m128linux', 'm128linux64', 'm128macos', 'm4max', 'neo', 'pi5linux', 'pi5macos'];
-  var LLM = ['m128rx6700', 'm128w7700', 'm128rx580', 'm128rx460', 'm128cpu', 'm3ultra', 'neo', 'pi5rx6700', 'pi5rx6700iq1', 'pi5rx580', 'pi5rx580iq1', 'pi5rx460'];
-  var PI = 'Pi 5: the "macOS on Pi 5" project, GCN prompt kernel and flash attention on, no added power limit; RX 6700 XT on 2026-12-24 (d675560, 256-row tiles), RX 580 on 2026-12-23 ' +
+  var LLM = ['m128rx9070', 'm128rx6700', 'm128w7700', 'm128rx580', 'm128rx460', 'm128cpu', 'm3ultra', 'neo', 'pi5rx6700', 'pi5rx6700iq1', 'pi5w7700', 'pi5w7700iq1', 'pi5rx580', 'pi5rx580iq1', 'pi5rx460'];
+  var PI = 'Pi 5: the "macOS on Pi 5" project, GCN prompt kernel and flash attention on, no added power limit; RX 6700 XT on 2026-12-24 (d675560, 256-row tiles), PRO W7700 on 2026-12-24 (37db9f0; llama.cpp\'s stock prompt kernel for 1B, where it is faster), RX 580 on 2026-12-23 ' +
            '(Windfall 6746943), RX 460 on 2026-12-22 (bf3a2c6).';
 
   var NAVI = 'Altra, RX 6700 XT: bench-6700xt-20261223-0714, with a faster Windfall plug-in and prompt kernel than the RX 580 had. ';
 
   var W7700 = 'PRO W7700: bench-w7700-20261223-1938, Windfall 30a485f, with the faster prompt kernel for each model. ';
+
+  var RX9070 = 'RX 9070 XT: bench-9070xt-20261224, Windfall 2c9fe30, with the faster prompt kernel for each model. ';
 
   // One chart per benchmark. null: no result.
   var DATA = [
@@ -100,13 +109,13 @@ why and give each number's source.</p>
       values: { m128linux: 24619, m128linux64: 20505, m128macos: 23633, m4max: 29863, neo: 7176, pi5linux: 2064, pi5macos: 1883 },
       notes: 'Same runs as single-core. Geekbench 7 multi-core runs one task across all cores, so it scales less ' +
              'than Cinebench or HPL with core count.' },
-    { title: 'Geekbench 7 Metal', unit: 'score', only: ['m5ultra80', 'm3ultra80', 'rx6700avg', 'm128rx6700', 'm128w7700', 'm4promini', 'pi5rx6700', 'pi5rx580', 'm128rx580old', 'pi5v3d'],
-      values: { m5ultra80: 346277, m3ultra80: 247422, rx6700avg: 136715, m128rx6700: 119074, m128w7700: 117190, m4promini: 115508, pi5rx6700: 87348, pi5rx580: 25463, m128rx580old: 4682, pi5v3d: 219 },
-      notes: 'Best score of each card and computer here, Geekbench 7.1.2, through Windfall\'s Metal driver on the AMD cards. Altra, RX 6700 XT: browser.geekbench.com/v7/gpu/536071 (navi-si-29); PRO W7700: v7/gpu/537853; RX 580 (no power limit): v7/gpu/533753. ' +
+    { title: 'Geekbench 7 Metal', unit: 'score', only: ['m5ultra80', 'm3ultra80', 'm5max40', 'm4max40', 'm128rx9070', 'm5promini', 'rx6700avg', 'm128rx6700', 'm128w7700', 'm4promini', 'pi5w7700', 'pi5rx6700', 'm6mini', 'pi5rx580', 'm128rx580old', 'pi5v3d'],
+      values: { m5ultra80: 346277, m3ultra80: 247422, m5max40: 238939, m4max40: 204869, m128rx9070: 158304, m5promini: 137499, rx6700avg: 136715, m128rx6700: 119074, m128w7700: 117190, m4promini: 115508, pi5w7700: 93373, pi5rx6700: 90340, m6mini: 89215, pi5rx580: 25463, m128rx580old: 4682, pi5v3d: 219 },
+      notes: 'Best score of each card and computer here, Geekbench 7.1.2, through Windfall\'s Metal driver on the AMD cards. Altra, RX 6700 XT: browser.geekbench.com/v7/gpu/536071 (navi-si-29); PRO W7700: v7/gpu/537853; RX 9070 XT: v7/gpu/540763; RX 580 (no power limit): v7/gpu/533753. ' +
              'The Altra\'s RX 580 score is from before Windfall stopped copying buffers needlessly (PRs 48 and 56), which raised the RX 6700 XT from 6438 to 119074 together with faster waits, so it is probably far too low and waits for a rerun. ' +
-             'Pi 5 (PCIe Gen 3 x1): RX 6700 XT v7/gpu/537987 (Windfall 8fdbae0), RX 580 v7/gpu/536374 (Windfall with PRs 48, 56 and 68). V3D: the "macOS on Pi 5" project. ' +
+             'Pi 5 (PCIe Gen 3 x1): PRO W7700 v7/gpu/540574 (Windfall 37db9f0), RX 6700 XT v7/gpu/538681, both with the memory clock held high (62,663 and 48,219 on automatic); RX 580 v7/gpu/536374 (Windfall with PRs 48, 56 and 68). V3D: the "macOS on Pi 5" project. ' +
              'The RX 460 crashed on a Windfall bug that is now fixed, and hasn\'t been rerun. ' +
-             'Blue bars are Geekbench\'s averages of uploaded Geekbench 7 results, not single runs, read on 2026-12-22 to 24. Macs: browser.geekbench.com/mac-benchmarks. With fewer GPU cores, the M5 Ultra (64) averages 333,774, the M3 Ultra (60) 224,504 and the Mac mini\'s M4 Pro (16) 102,343. ' +
+             'Blue bars are Geekbench\'s averages of uploaded Geekbench 7 results, not single runs, read on 2026-12-22 to 24. Macs: browser.geekbench.com/mac-benchmarks. With fewer GPU cores, the M5 Ultra (64) averages 333,774, the M3 Ultra (60) 224,504, the M5 Max (32) 192,748, the M4 Max (32) 170,133, the M5 Pro (16) 126,421 and the Mac mini\'s M4 Pro (16) 102,343. ' +
              'RX 6700 XT: browser.geekbench.com/metal-benchmarks, from computers that ran macOS, because Metal needs it; the page doesn\'t say which computers.' },
     { title: 'Cinebench 2026 Single-Thread', unit: 'points',
       values: { m128linux: null, m128macos: 206, m4max: 692, neo: null, pi5linux: null, pi5macos: 165 },
@@ -134,37 +143,37 @@ why and give each number's source.</p>
       notes: 'bench/io/disk.c, same drive and partition, 32 threads with one request each. macOS\'s driver ' +
              'keeps up to 63 commands in flight and polls for them (before this change, one: 8,300 IOPS).' },
     { title: 'Llama 3.2 1B, Prompt Processing', unit: 'tokens/s', only: LLM,
-      values: { m128rx6700: 3056.45, m128w7700: 3999.64, m128rx580: 1232.97, m128cpu: 1439.6, pi5rx6700: 2894.5, pi5rx580: 1183.26, pi5rx460: 504.34 },
-      notes: 'llama-bench pp512, Q8_0. ' + NAVI + 'With llama.cpp\'s stock prompt kernel it reaches 3,016. ' + W7700 + 'That is the stock one here. RX 580: shared-1, no power limit, after the card was repasted, ' +
+      values: { m128rx9070: 7426.87, m128rx6700: 3056.45, m128w7700: 3999.64, m128rx580: 1232.97, m128cpu: 1439.6, pi5rx6700: 2894.5, pi5w7700: 3791.1, pi5rx580: 1183.26, pi5rx460: 504.34 },
+      notes: 'llama-bench pp512, Q8_0. ' + NAVI + 'With llama.cpp\'s stock prompt kernel it reaches 3,016. ' + W7700 + RX9070 + 'For both, that is the stock one here. RX 580: shared-1, no power limit, after the card was repasted, ' +
              'memory clock on automatic. ' +
              'CPU: m15-2. The Altra\'s RX 460 only has a 128-token run from before a flash attention fix, so it is left out. ' +
              PI },
     { title: 'Llama 3.2 1B, Text Generation', unit: 'tokens/s', only: LLM,
-      values: { m128rx6700: 195.07, m128w7700: 206.33, m128rx580: 121.48, m128rx460: 43.8, m128cpu: 42.6, pi5rx6700: 155.2, pi5rx580: 107.26, pi5rx460: 56.73 },
-      notes: 'llama-bench, Q8_0. ' + NAVI + W7700 + 'RX 580: tg128, shared-1, no power limit, after the card was repasted. ' +
+      values: { m128rx9070: 273.86, m128rx6700: 195.07, m128w7700: 206.33, m128rx580: 121.48, m128rx460: 43.8, m128cpu: 42.6, pi5rx6700: 155.2, pi5w7700: 160.1, pi5rx580: 107.26, pi5rx460: 56.73 },
+      notes: 'llama-bench, Q8_0. ' + NAVI + W7700 + RX9070 + 'RX 580: tg128, shared-1, no power limit, after the card was repasted. ' +
              'Altra\'s RX 460 (windfall5, an older ' +
              'Windfall than the Pi 5\'s) and CPU (m14-580-27): tg64. Pi 5: tg128, same runs as prompt processing.' },
     { title: 'Llama 3.2 3B, Prompt Processing', unit: 'tokens/s', only: LLM,
-      values: { m128rx6700: 1179.51, m128w7700: 1382.88, m128rx580: 423.86, m128cpu: 377.1, m3ultra: 3334.43, neo: 235.42, pi5rx6700: 1141.7, pi5rx580: 417.72, pi5rx460: 191.13 },
-      notes: 'llama-bench pp512, Q4_K_M. ' + NAVI + W7700 + 'Its 3B runs are from navi32-mac-6. Altra: m15-20 (RX 580, no power limit, after it was repasted) ' +
+      values: { m128rx9070: 2534.24, m128rx6700: 1179.51, m128w7700: 1382.88, m128rx580: 423.86, m128cpu: 377.1, m3ultra: 3334.43, neo: 235.42, pi5rx6700: 1141.7, pi5w7700: 1360.6, pi5rx580: 417.72, pi5rx460: 191.13 },
+      notes: 'llama-bench pp512, Q4_K_M. ' + NAVI + W7700 + 'Its 3B runs are from navi32-mac-6. ' + RX9070 + 'Altra: m15-20 (RX 580, no power limit, after it was repasted) ' +
              'and m14-580-27 (CPU). Others: geerlingguy/ai-benchmarks issues 42 (M3 Ultra), 55 (MacBook Neo), ' +
              'on other llama.cpp builds. ' + PI },
     { title: 'Llama 3.2 3B, Text Generation', unit: 'tokens/s', only: LLM,
-      values: { m128rx6700: 123.82, m128w7700: 128.86, m128rx580: 62.65, m128cpu: 29.1, m3ultra: 154.60, neo: 22.14, pi5rx6700: 107.4, pi5rx580: 58.96, pi5rx460: 29.95 },
+      values: { m128rx9070: 182.80, m128rx6700: 123.82, m128w7700: 128.86, m128rx580: 62.65, m128cpu: 29.1, m3ultra: 154.60, neo: 22.14, pi5rx6700: 107.4, pi5w7700: 109.8, pi5rx580: 58.96, pi5rx460: 29.95 },
       notes: 'Same runs as prompt processing: tg128, except tg64 on the Altra\'s CPU.' },
     { title: 'Llama 3.2 3B, Long Prompt (4096 tokens)', unit: 'tokens/s', only: LLM,
-      values: { m128rx6700: 807.87, m128w7700: 927.30, m128rx580: 203.80, m3ultra: 2914.72, neo: 169.54, pi5rx6700: 791.9, pi5rx580: 200.98, pi5rx460: 88.06 },
+      values: { m128rx9070: 1874.93, m128rx6700: 807.87, m128w7700: 927.30, m128rx580: 203.80, m3ultra: 2914.72, neo: 169.54, pi5rx6700: 791.9, pi5w7700: 916.3, pi5rx580: 200.98, pi5rx460: 88.06 },
       notes: 'llama-bench pp4096, same runs as the 3B charts above. Not run on the Altra\'s CPU.' },
     { title: 'Qwen4 35B A3B, Prompt Processing', unit: 'tokens/s', only: LLM,
-      values: { m128rx6700: 123.49, m128w7700: 122.63, m128rx580: 81.17, m128cpu: 5.0, pi5rx6700iq1: 42.39, pi5rx580iq1: 12.05 },
-      notes: 'llama-bench pp512. ' + NAVI + W7700 + 'All three cards in the Altra use the same settings, apart from the prompt kernel, and the second of two runs; the RX 6700 XT\'s first gave 103.6 and the PRO W7700\'s 100.8. Altra: UD-Q4_K_M (33 GiB), shared-1 (RX 580, no power limit, after it was repasted; ' +
+      values: { m128rx9070: 126.59, m128rx6700: 123.49, m128w7700: 122.63, m128rx580: 81.17, m128cpu: 5.0, pi5rx6700iq1: 42.39, pi5w7700iq1: 49.62, pi5rx580iq1: 12.05 },
+      notes: 'llama-bench pp512. ' + NAVI + W7700 + RX9070 + 'All four cards in the Altra use the same settings, apart from the prompt kernel, and the second of two runs; the RX 6700 XT\'s first gave 103.6 and the PRO W7700\'s 100.8. Altra: UD-Q4_K_M (33 GiB), shared-1 (RX 580, no power limit, after it was repasted; ' +
              'the second of two runs, the first gave 71.5) and m15-17 (CPU). The card holds 7 of 40 layers\' experts and the CPU runs the ' +
              'rest (-ncmoe 33 -nopo 1 -t 24). CPU only: --repack 0, held back by steps llama.cpp runs on one thread. ' +
-             'Pi 5 (8 GB): UD-IQ1_M, a much smaller and less accurate version, so not directly comparable; flash attention off, one run each. The RX 6700 XT (2026-12-24, Windfall d675560) holds the whole model; ' +
+             'Pi 5 (8 GB): UD-IQ1_M, a much smaller and less accurate version, so not directly comparable; flash attention off, one run each. The RX 6700 XT (Windfall d675560) and the PRO W7700 (37db9f0), both 2026-12-24, hold the whole model; ' +
              'the RX 580 (2026-12-23, 6746943) needs 14 layers\' experts on the CPU. With the same 14 there, the RX 6700 XT gives 15.3.' },
     { title: 'Qwen4 35B A3B, Text Generation', unit: 'tokens/s', only: LLM,
-      values: { m128rx6700: 18.60, m128w7700: 15.92, m128rx580: 14.37, m128cpu: 8.3, pi5rx6700iq1: 9.92, pi5rx580iq1: 5.32 },
-      notes: 'Same runs as prompt processing, tg128. The RX 580\'s first run gave 14.0. The RX 6700 XT\'s first gave 18.2; with 15 layers\' experts on it (-ncmoe 25) it reaches 21.0. The PRO W7700 reaches 19.3 with 19 layers\' (-ncmoe 21). The Pi 5 runs the much smaller UD-IQ1_M: all of it on the RX 6700 XT (8.5 with 14 layers\' experts on the CPU, as on the RX 580).' }
+      values: { m128rx9070: 18.47, m128rx6700: 18.60, m128w7700: 15.92, m128rx580: 14.37, m128cpu: 8.3, pi5rx6700iq1: 9.92, pi5w7700iq1: 8.42, pi5rx580iq1: 5.32 },
+      notes: 'Same runs as prompt processing, tg128. The RX 580\'s first run gave 14.0. The RX 6700 XT\'s first gave 18.2; with 15 layers\' experts on it (-ncmoe 25) it reaches 21.0. The PRO W7700 reaches 19.3 with 19 layers\' (-ncmoe 21), the RX 9070 XT 23.1 with 21 (-ncmoe 19). The Pi 5 runs the much smaller UD-IQ1_M: all of it on the RX 6700 XT (8.5 with 14 layers\' experts on the CPU, as on the RX 580) and on the PRO W7700. Why the PRO W7700 is slower there is unknown; with the larger UD-IQ3_XXS and 5 layers\' experts on the CPU it reaches 14.0.' }
   ];
 
   var SOURCE = 'Data: github.com/geerlingguy/macos-on-ampere (docs/BENCHMARKS.md), sbc-reviews, top500-benchmark, ai-benchmarks';

@@ -8,15 +8,14 @@
 #   test     Builds Windfall's windfall-amdgpu there, unbinds amdgpu, resets the card's bus, then runs our own
 #            post and gfx-status, starts the card, runs a compiled Metal kernel on it (run-kernel) and checks CPU writes
 #            to VRAM. Run record first: it saves the VBIOS that post needs. Needs astra-polaris build's packages.
-#            Navi 32: no check of the CPU's writes, but the monitor's EDID, a test picture on it, and the clocks after 10 s idle.
-#            Navi 48: no check of the CPU's writes and no display yet, but the clocks after 10 s idle.
+#            Navi 32 and 48: no check of the CPU's writes, but the monitor's EDID, a test picture on it, and the clocks after 10 s idle.
 #   restore  Resets the card's bus (Navi 32 and 48: amdgpu resets it) and gives the card back to amdgpu.
 # Output: logs/NAME-DATE-COMMAND.log, written as it arrives, so a card that hangs Linux still leaves its last lines;
 # larger files in logs/NAME-DATE-COMMAND/. The VBIOS and the firmware are AMD's: they stay out of git.
 source "$(dirname "$0")/lib.sh"
 command="${1:-}"
 name="${2:-}"
-[[ "$command" =~ ^(record|trace|test|restore)$ && "$name" =~ ^[A-Za-z0-9._-]+$ ]] || { sed -n 3,16p "$0" >&2; exit 2; }
+[[ "$command" =~ ^(record|trace|test|restore)$ && "$name" =~ ^[A-Za-z0-9._-]+$ ]] || { sed -n 3,15p "$0" >&2; exit 2; }
 run="$name-$(date +%Y%m%d-%H%M%S)-$command"
 log="$LOG_DIR/$run.log"
 mkdir -p "$LOG_DIR"
@@ -214,7 +213,7 @@ PY
     WINDFALL_LINUX_PM=$work/linux-pm "$HOME/malum/windfall/amdgpu/build.sh" linux "$work/windfall-amdgpu" 2>&1 | grep -E 'error|built'
     if [[ $id = 7550 ]]; then
       gfx=12
-      fw=(psp_14_0_3_sos smu_14_0_3 sdma_7_0_1 gc_12_0_1_{pfp,me,mec,uni_mes,imu,rlc})
+      fw=(psp_14_0_3_sos smu_14_0_3 sdma_7_0_1 dcn_4_0_1_dmcub gc_12_0_1_{pfp,me,mec,uni_mes,imu,rlc})
     elif [[ $id = 7470 ]]; then
       gfx=11
       fw=(psp_13_0_10_sos smu_13_0_10 sdma_6_0_3 dcn_3_2_0_dmcub gc_11_0_3_{pfp,me,mec,mes_2,mes1,imu,rlc})
@@ -236,15 +235,13 @@ PY
     tool gfx-status
     ok=0
     tool run-kernel "$work/fill$gfx.paco" || ok=$?
-    if [[ $id = 7550 ]]; then
-      sleep 10
-      tool clocks || true
+    if [[ $id = 7550 ]] && ((ok != 0)); then
       # A failed start can leave the card at 300 W without work (navi48-3).
-      ((ok == 0)) || reset_card
+      reset_card
       say "done"
       exit "$ok"
     fi
-    if [[ $id = 7470 ]]; then
+    if [[ $id != 73df ]]; then
       tool display-edid || true
       tool modeset || true
       sleep 10

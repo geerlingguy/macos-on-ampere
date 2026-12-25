@@ -71,16 +71,25 @@ It would go as one series, not as small fixes. Each part builds only with `TARGE
 - The one-drive serial check in `nvme_bcm2712.cpp`: it protects this machine's Linux drive.
 - The Neoverse N1 tuning in `mesa.patch`.
 
-## Our open pectin pull requests
+## Our pectin pull requests
 
-Open on 2026-12-22, compared with pectin `main` at `fe76fc6`:
+Checked on 2026-12-24 against pectin `main` at `bb8805f`. Only #53 (map a page behind every V3D buffer) isn't on `main`. The rest are:
 
-| PR | State | Next step |
-|---|---|---|
-| #22 USB startup keystore | The main commit is on `main`; the second, "Show a failed keystore as persistent-readonly in PectinNVMode", was not found there as the same patch | Check whether it is still wanted; if so, a new small PR |
-| #24 Geekbench Browser | All on `main`, in separate commits | Close |
-| #25 63 NVMe commands in flight | `main` has its own version, driven by interrupts | Close, after a look for anything it still lacks |
-| #31 Slot for add-on drivers | Not on `main`; Windfall's Pi 5 package needs it. Malum's counterpart is its PR 46 | Wait for review |
+| PR | On `main` as |
+|---|---|
+| #22 USB startup keystore | `8848b68` and `bcdf52c` |
+| #24 Geekbench Browser | Separate commits |
+| #25 63 NVMe commands in flight | pectin's own version, driven by interrupts |
+| #31 Slot for add-on drivers, which Windfall's Pi 5 package needs | `9b4d8ba` |
+| #37 Display sharing with add-ons | `72c8b22` |
+| #39 Flip count and cursor size for add-ons | `d3a2895`, `8f4ce31` |
+| #40 Stricter display sharing for add-ons | `a5f8214` |
+| #41 Real grid size in Metal kernels | `53f703c`. Windfall has its own fix |
+| #45 Desktop back on the GPU after failed jobs | `b47af63` |
+| #47 Argument buffers and what else Weather needs | `3a504ca`, `9c81f60`, `5584d00` |
+| #48 Desktop without a monitor on the Pi, at the size of the card's monitor | `c07baac` to `e84cba8` |
+
+These fixes are for the Pi 5's display driver, NVMe driver, GPU driver and Metal plug-in. Nothing in `malum/` changes with them.
 
 ## Suggested order
 

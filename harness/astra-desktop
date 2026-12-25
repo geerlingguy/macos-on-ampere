@@ -19,8 +19,17 @@ fi
 user="$(cut -d: -f1 "$account")"
 [[ "$user" =~ ^[a-z][a-z0-9]*$ ]] || { echo "bad account name in $account" >&2; exit 1; }
 
-tar c -C "$REPO_DIR/build" RavynV3DMetal.bundle | ssh "$mac" 'mkdir -p /Library/GPUBundles && cd /Library/GPUBundles &&
-  rm -rf RavynV3DMetal.bundle && tar x && chown -R 0:0 RavynV3DMetal.bundle'
+# Metal looks in /Library/GPUBundles, but WebKit's sandbox lets Safari's GPU process load code only from folders like
+# CoreServices. This one is on the writable Data volume (/usr/share/firmlinks), so the plug-in lives there, with a link.
+tar c -C "$REPO_DIR/build" RavynV3DMetal.bundle | ssh "$mac" 'set -e
+  place=/System/Library/CoreServices/CoreTypes.bundle/Contents/Library/org.malum.gpu link=/Library/GPUBundles/RavynV3DMetal.bundle
+  mkdir -p /Library/GPUBundles "$place/new" "$place/old"
+  tar x -C "$place/new" && chown -R 0:0 "$place" && chmod -R u+w,go-w,a+rX "$place"
+  [ ! -e "$place/RavynV3DMetal.bundle" ] || mv "$place/RavynV3DMetal.bundle" "$place/old/"
+  mv "$place/new/RavynV3DMetal.bundle" "$place/"
+  [ -L "$link" ] || rm -rf "$link"
+  ln -sfn "$place/RavynV3DMetal.bundle" "$link"
+  rm -rf "$place/new" "$place/old"'
 ssh "$mac" 'mkdir -p /usr/local/malum-gpu'
 scp -q "$REPO_DIR"/malum/altra-setup/{iconwarm,warm-shaders}.sh "$mac:/usr/local/malum-gpu/"
 # A new file each time: macOS remembers the signature of the old one. Its shaders are compiled before it replaces the

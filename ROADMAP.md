@@ -4,7 +4,7 @@ Each milestone lands as one or more PRs. A milestone is done when its acceptance
 
 ## Where we are (2026-12-24)
 
-M0 to M19 are done, except M15's last speedup for prompts (M12 became [Upstream](#upstream-to-project-malum-and-pectin-was-m12)). macOS runs on 64 cores, and on 126 as an [experiment](#m11--more-than-32-cores-after-the-desktop). A Radeon PRO W7700 (RDNA3) or an RX 6700 XT (RDNA2) draws the desktop and apps' windows on its own output, copies the desktop to VGA at up to 60 Hz, and runs llama.cpp and Geekbench 7 Metal.
+M0 to M20 are done, except M15's last speedup for prompts (M12 became [Upstream](#upstream-to-project-malum-and-pectin-was-m12)). macOS runs on 64 cores, and on 126 as an [experiment](#m11--more-than-32-cores-after-the-desktop). An RX 9070 XT (RDNA4), a Radeon PRO W7700 (RDNA3) or an RX 6700 XT (RDNA2) draws the desktop and apps' windows on its own output, copies the desktop to VGA at up to 60 Hz, and runs llama.cpp and Geekbench 7 Metal.
 
 - **In progress:** [DisplayPort monitors](#gpu-after-m13), in a draft that has not set a new signal on a real card yet, and a verified [HPL run that fills the RAM](#m11--more-than-32-cores-after-the-desktop) on 126 cores.
 - **Next:** the board's two [25 Gb/s SFP28 ports](#the-boards-own-network-ports).
@@ -190,7 +190,7 @@ llama.cpp runs on the RX 580 through Metal (`PectinPolaris`). On Llama 3.2 3B Q4
 
 ## M17 — RDNA2 bring-up: RX 6700 XT
 
-The first card after Polaris: an RX 6700 XT 12 GB (Navi 22, gfx1031), in the Astra since 2026-12-22. Same generation as the RX 6800 XT, so the work carries over to it and was the base for RDNA3 ([M19](#m19--rdna3-bring-up-radeon-pro-w7700-done-2026-12-24)); RDNA4 (RX 9070 XT, AI Pro R9700) is untried. Tested cards are in [docs/GPUS.md](docs/GPUS.md).
+The first card after Polaris: an RX 6700 XT 12 GB (Navi 22, gfx1031), in the Astra since 2026-12-22. Same generation as the RX 6800 XT, so the work carries over to it and was the base for RDNA3 ([M19](#m19--rdna3-bring-up-radeon-pro-w7700-done-2026-12-24)) and RDNA4 ([M20](#m20--rdna4-bring-up-rx-9070-xt-done-2026-12-24)). Tested cards are in [docs/GPUS.md](docs/GPUS.md).
 
 - [x] Under Linux first: what Linux does at init is recorded (`navi22-1`), but amdgpu can't start the card on the Ampere, so there is no `si_probe.linux` reference ([docs/GPUS.md](docs/GPUS.md)). Our own start passes there: ring, fence and a compute shader (`navi22-10`).
 - [x] New in pectin, none of it shared with Polaris:
@@ -246,6 +246,18 @@ The owner's Radeon PRO W7700 16 GB (Navi 32, `1002:7470`), in the Astra since 20
 
 **Done when:** the W7700 does what the RX 6700 XT does on the Astra. Met, up to 1080p60 and 720p120; the monitor used here offers nothing larger. Other RDNA3 cards are untested.
 
+## M20 — RDNA4 bring-up: RX 9070 XT (done 2026-12-24)
+
+The owner's PowerColor RX 9070 XT 16 GB (Navi 48, `1002:7550`), in the Astra since 2026-12-24 ([docs/GPUS.md](docs/GPUS.md#rx-9070-xt-navi-48-bring-up)).
+
+- [x] The card starts under macOS and runs Metal compute with textures: `polaris-metal-test` passes 135 of 135 and `si_probe` every check (`navi48-mac-2i`), also after a cold start (`navi48-mac-4`).
+- [x] The desktop from boot, the cursor, apps' windows and the VGA copy (`navi48-mac-2`), and resolution changes over HDMI (`navi48-mac-3`).
+- [x] Power management: 14 to 15 W with an idle desktop.
+- [x] Benchmarks: Geekbench 7 Metal 158304, Llama 3.2 3B at 2534 (pp512) and 183 t/s (tg128) (`bench-9070xt-20261224`).
+- [ ] A DisplayPort monitor on this card. Waits for someone at the machine.
+
+**Done when:** the RX 9070 XT does what the RX 6700 XT does on the Astra. Met over HDMI, up to 1080p60 and 720p120.
+
 ## Setup guide without AI tools (docs, in parallel with the milestones)
 
 README's [Setup](README.md#setup) tells a person how to build, install and boot everything themselves. Claude Code's setup is in [docs/CLAUDE-CODE.md](docs/CLAUDE-CODE.md).
@@ -286,9 +298,9 @@ Not scheduled.
 ### GPU, after M13
 
 - [ ] GPU interrupts: fence and vertical-blank interrupts instead of polling, once a PCIe interrupt reaches XNU (HARDWARE.md question 8). Swap completion at the card's own vblank would remove the last two-refresh frames.
-- [x] Display modes on the RX 6700 XT, from the monitor's own list and switched while macOS runs ([Windfall issue 54](https://github.com/geerlingguy/windfall/issues/54)). **Done in `navi-si-43`**, up to 3840x2160 at 30 Hz. 4K at 60 Hz is untested: it needs an HDMI 2.0 monitor. The PRO W7700 switches modes too (`navi32-mac-5`). Dragging windows was slow above 1080p60 ([Windfall issue 84](https://github.com/geerlingguy/windfall/issues/84)); fixed in `navi-si-46`.
-- [ ] DisplayPort monitors ([Windfall issue 9](https://github.com/geerlingguy/windfall/issues/9), draft [PR 104](https://github.com/geerlingguy/windfall/pull/104)). Link training and active adapters pass in the simulators only. On the W7700 the new code has read the monitor's modes through the passive adapter, but it has not set a new signal yet. Next: 1280x720 at 120 Hz, then an active adapter, then a DisplayPort monitor.
-- [ ] Retest the RX 6700 XT when it is back in the Astra, because shared code changed for the W7700: cold and warm start, the desktop on HDMI and VGA, mode changes, Metal and llama.cpp. Also new to this machine: its lower idle power ([Windfall PR 102](https://github.com/geerlingguy/windfall/pull/102)), which `malum/windfall` does not include yet.
+- [x] Display modes on the RX 6700 XT, from the monitor's own list and switched while macOS runs ([Windfall issue 54](https://github.com/geerlingguy/windfall/issues/54)). **Done in `navi-si-43`**, up to 3840x2160 at 30 Hz. 4K at 60 Hz is untested: it needs an HDMI 2.0 monitor. The PRO W7700 (`navi32-mac-5`) and the RX 9070 XT (`navi48-mac-3`) switch modes too. Dragging windows was slow above 1080p60 ([Windfall issue 84](https://github.com/geerlingguy/windfall/issues/84)); fixed in `navi-si-46`.
+- [ ] DisplayPort monitors ([Windfall issue 9](https://github.com/geerlingguy/windfall/issues/9)). They work on the PRO W7700 at 3840x2160 and 60 Hz ([Windfall PR 104](https://github.com/geerlingguy/windfall/pull/104)). Open here: the RX 9070 XT, starting macOS with only a DisplayPort monitor connected, and active adapters.
+- [ ] Retest the RX 6700 XT when it is back in the Astra, because shared code changed for the W7700: cold and warm start, the desktop on HDMI and VGA, mode changes, Metal and llama.cpp. Also new to this machine: its lower idle power ([Windfall PR 102](https://github.com/geerlingguy/windfall/pull/102)).
 - [ ] Sound over HDMI ([Windfall issue 46](https://github.com/geerlingguy/windfall/issues/46)).
 - [ ] The card as WindowServer's own display, instead of a page-flip target behind the VGA display.
 - [x] The desktop on VGA at 60 Hz while the card drives HDMI: 50 to 58 updates a second in window drags, 60 in Safari (`navi-si-45`). When the whole screen changes, the BMC's link allows about 12. HDMI is as smooth with the VGA copy on as off (`navi32-mac-14`, [#117](https://github.com/geerlingguy/macos-on-ampere/issues/117)).
@@ -302,6 +314,8 @@ Not scheduled.
 
 ### Safari
 
+- [x] Safari's GPU process gets the card: `astra-desktop` puts the plug-in where WebKit's sandbox allows it. The process's CPU use on `scroll.html` fell from 27% to 1% (RX 9070 XT, `safari-webgl-1`).
+- [x] WebGL in Safari: works on the RX 9070 XT with [Windfall PR 134](https://github.com/geerlingguy/windfall/pull/134) (`safari-webgl-1`), 60 fps with 100 draws at 720p. Not tested on the other cards. A page's shader that never ends would stop the desktop; `/Library/GPUBundles/malum-no-webgl` turns WebGL off.
 - [ ] On the Geekbench Browser result page, Safari's page tiles (1903×512) come out with a vertical seam at tile x≈794: right of it, the table is shifted. It is already in the IOSurfaces WebKit paints on the CPU (WebKit's GPU process loads no Metal plug-in), and both renderers composite it the same (`m13-tiles-20261220-201114`). Plain and inset-shadow tables draw right. Unknown: what on that page splits the tile.
 
 ### Safari and JavaScriptCore's JIT
@@ -351,7 +365,7 @@ Each step below is ready to pick up; the files, reasons and checks are in docs/U
 - [ ] `VTTBR_EL2` set to 0 on every CPU, for both, as a precaution. Boot on a Pi 5 first.
 - [ ] Mesa: the two llvmpipe changes, rebased on its `main`.
 - [ ] DarwinTV: imageblock size and 16-bit images, split out of Windfall's `air.patch`.
-- [ ] Tidy the owner's open pectin PRs (#22, #24, #25): most of their code is on pectin's `main` or replaced there.
+- [x] Tidy the owner's pectin PRs: all of them are on pectin's `main` or replaced there, except #53, which is new ([list](docs/UPSTREAM.md#our-pectin-pull-requests)).
 - [x] Take in a newer Malum: `0befe54` ([#99](https://github.com/geerlingguy/macos-on-ampere/pull/99)), running since `navi-si-29`.
 - [ ] Drop the copies Malum now carries.
 - [ ] Ask Malum whether it wants the Altra target at all, before preparing that series.

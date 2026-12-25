@@ -58,7 +58,7 @@ log "starting the card"
 # gpu.card: what radeonsi has to know about a Navi card, in place of a recording from Linux
 # GFX_INIT_ARGS (Navi: GFX10_INIT_ARGS) in boot.env: options for this card, e.g. --power-limit 110
 gfx_args=() navi=0
-ioreg -rc PectinPolarisAccelerator -d1 | grep -Eq 'RX 6700 XT|PRO W7700' && navi=1
+ioreg -rc PectinPolarisAccelerator -d1 | grep -Eq 'RX 6700 XT|PRO W7700|RX 9070 XT' && navi=1
 key=GFX_INIT_ARGS
 [ $navi = 0 ] || key=GFX10_INIT_ARGS # its own, so that no Polaris option reaches a Navi card
 read -ra gfx_args < <(sed -n "s/^$key=//p" $dir/boot.env 2>/dev/null)

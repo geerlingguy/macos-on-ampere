@@ -9,7 +9,7 @@ macOS 27.2.1 (26B131) on the Astra (Ampere Altra Max, 128 Neoverse N1 cores, of 
 | Geekbench 7.1.2 CPU, multi-core | 1883 | 17112 | **23633** | `bench-gb7-cpu-20261220-0859`, `bench-gb7-cpu64-hide-20261220-1314` ([1141333](https://browser.geekbench.com/v7/cpu/1141333)) |
 | Cinebench 2026, multi-thread | 589 | not run | **11298** | `bench-cb-cpux64-noam-20261220-1124` |
 | Cinebench 2026, single-thread | 165 | not run | **206** | `bench-cb-cpu1-64-20261220-1140` |
-| Geekbench 7.1.2 Metal | 219 (V3D), 25463 (RX 580, [536374](https://browser.geekbench.com/v7/gpu/536374)), 87348 (RX 6700 XT, [537987](https://browser.geekbench.com/v7/gpu/537987)) | crashed (RX 460) | **4682** (RX 580, no power limit), **119074** (RX 6700 XT), **117190** (PRO W7700) | `bench-gb7-gpu-rx460-20261220-0906`, `shared-1-20261222-133018` ([533753](https://browser.geekbench.com/v7/gpu/533753)), `navi-si-29` ([536071](https://browser.geekbench.com/v7/gpu/536071)), `bench-w7700-20261223-1938` ([537853](https://browser.geekbench.com/v7/gpu/537853)) |
+| Geekbench 7.1.2 Metal | 219 (V3D), 25463 (RX 580, [536374](https://browser.geekbench.com/v7/gpu/536374)), 90340 (RX 6700 XT, [538681](https://browser.geekbench.com/v7/gpu/538681)), 93373 (PRO W7700, [540574](https://browser.geekbench.com/v7/gpu/540574)) | crashed (RX 460) | **4682** (RX 580, no power limit), **119074** (RX 6700 XT), **117190** (PRO W7700), **158304** (RX 9070 XT) | `bench-gb7-gpu-rx460-20261220-0906`, `shared-1-20261222-133018` ([533753](https://browser.geekbench.com/v7/gpu/533753)), `navi-si-29` ([536071](https://browser.geekbench.com/v7/gpu/536071)), `bench-w7700-20261223-1938` ([537853](https://browser.geekbench.com/v7/gpu/537853)), `bench-9070xt-20261224` ([540763](https://browser.geekbench.com/v7/gpu/540763)) |
 
 With 126 CPUs and 500 GiB (an experiment, see [KERNEL.md](KERNEL.md)), Geekbench 7.1.2 CPU scores 1005 single-core and **20173** multi-core, 15% less than with 64 CPUs and 256 GiB ([1167880](https://browser.geekbench.com/v7/cpu/1167880), one run, `bench-gb7-cpu126-20261224` on boot `cores126-ram500c-desk-20261224-084355`). Why was not measured. HPL gains from the same CPUs ([HPL.md](HPL.md)).
 
@@ -118,38 +118,60 @@ The RX 460 on the owner's Pi 5 (8 GB, macOS 27.2.1 on pectin, PCIe x1), 2026-12-
 
 In a 24-token test the 3B model's text was sensible with either kernel but not identical; the cause isn't confirmed. The 1B text was identical.
 
-The cards on the Pi 5, from the same project (card in an eGPU dock at PCIe Gen 3 x1, llama.cpp 0e66caddc, the desktop drawn by the Pi's own GPU during the compute tests). The RX 6700 XT (AMD's own, 12 GB) ran on 2026-12-24 without an added limit, on Windfall d675560; its own limits are 186 W and 2854 MHz, and Windfall holds its memory at 1000 MHz. The RX 580 ran on 2026-12-23 without an added limit, on Windfall 6746943, and on 2026-12-22 capped at 110 W and 1100 MHz, on 0f03db4. Its own limit is 145 W and 1200 MHz. The RX 460 ran on 2026-12-22 without an added limit:
+The cards on the Pi 5, from the same project (card in an eGPU dock at PCIe Gen 3 x1, llama.cpp 0e66caddc, the desktop drawn by the Pi's own GPU during the compute tests). The PRO W7700 (16 GB) ran on 2026-12-24 with its own power limit, on Windfall 37db9f0 ([PR 106](https://github.com/geerlingguy/windfall/pull/106)) and most likely Pectin 55d831e, with the memory clock on automatic unless noted. The RX 6700 XT (AMD's own, 12 GB) ran on 2026-12-24 without an added limit, on Windfall d675560; its own limits are 186 W and 2854 MHz, and Windfall holds its memory at 1000 MHz. The RX 580 ran on 2026-12-23 without an added limit, on Windfall 6746943, and on 2026-12-22 capped at 110 W and 1100 MHz, on 0f03db4. Its own limit is 145 W and 1200 MHz. The RX 460 ran on 2026-12-22 without an added limit:
 
-| Test | RX 6700 XT | RX 580 | RX 580, 110 W | RX 460 |
-|---|---|---|---|---|
-| Llama 3.2 3B Instruct Q4_K_M, pp512 | **1141.7 t/s** | 417.72 t/s | 369.44 t/s | 191.13 t/s |
-| Same, pp4096 | **791.9 t/s** | 200.98 t/s | 190.21 t/s | 88.06 t/s |
-| Same, tg128 | **107.4 t/s** | 58.96 t/s | 54.27 t/s | 29.95 t/s |
-| Same, pp4096 + tg128 | **643.9 t/s** | 184.62 t/s | 174.42 t/s | 79.84 t/s |
-| Llama 3.2 1B Q8_0, pp512 | **2894.5 t/s** | 1183.26 t/s | 1114.94 t/s | 504.34 t/s |
-| Same, tg128 | **155.2 t/s** | 107.26 t/s | 98.10 t/s | 56.73 t/s |
-| Qwen4 35B A3B UD-IQ1_M, all expert layers on the card, pp512 | **42.39 t/s** | does not fit | does not fit | not run |
-| Same, tg128 | **9.92 t/s** | does not fit | does not fit | not run |
-| Qwen4 35B A3B UD-IQ1_M, 14 layers of experts on the CPU, pp512 | **15.33 t/s** | 12.05 t/s | 12.08 t/s | not run |
-| Same, tg128 | **8.45 t/s** | 5.32 t/s | 5.25 t/s | not run |
-| Qwen4 35B A3B UD-IQ2_XXS, all expert layers on the card, pp512 | **49.64 t/s** | not run | not run | not run |
-| Same, tg128 | **9.05 t/s** | not run | not run | not run |
-| Geekbench 7.1.2 Metal | **87348** ([537987](https://browser.geekbench.com/v7/gpu/537987), Windfall 8fdbae0) | 25463 ([536374](https://browser.geekbench.com/v7/gpu/536374), Windfall cda0339); 23811 ([534961](https://browser.geekbench.com/v7/gpu/534961)) on 6746943 | 1951 ([534265](https://browser.geekbench.com/v7/gpu/534265)) | no score |
-| VRAM read (`polaris-metal-test` read4, 144 groups) | **381–384 GB/s** | 243.7 GB/s | 244.4 GB/s | 98.7 GB/s |
-| VRAM copy, read + written (copy4) | **272–276 GB/s** | 210.6 GB/s | 212.0 GB/s | 93.6 GB/s |
-| Window drag, the card drawing the desktop (median of 5; RX 6700 XT: range of 9) | 231.3–239.9 moves/s | 228.5 moves/s | 230.7 moves/s | 230.8 moves/s |
+| Test | PRO W7700 | RX 6700 XT | RX 580 | RX 580, 110 W | RX 460 |
+|---|---|---|---|---|---|
+| Llama 3.2 3B Instruct Q4_K_M, pp512 | **1360.6 t/s** | 1141.7 t/s | 417.72 t/s | 369.44 t/s | 191.13 t/s |
+| Same, pp4096 | **916.3 t/s** | 791.9 t/s | 200.98 t/s | 190.21 t/s | 88.06 t/s |
+| Same, tg128 | **109.8 t/s** | 107.4 t/s | 58.96 t/s | 54.27 t/s | 29.95 t/s |
+| Same, pp4096 + tg128 | **703.2 t/s** | 643.9 t/s | 184.62 t/s | 174.42 t/s | 79.84 t/s |
+| Llama 3.2 1B Q8_0, pp512 | **3791.1 t/s** | 2894.5 t/s | 1183.26 t/s | 1114.94 t/s | 504.34 t/s |
+| Same, tg128 | **160.1 t/s** | 155.2 t/s | 107.26 t/s | 98.10 t/s | 56.73 t/s |
+| Qwen4 35B A3B UD-IQ1_M, all expert layers on the card, pp512 | **49.62 t/s** | 42.39 t/s | does not fit | does not fit | not run |
+| Same, tg128 | 8.42 t/s | **9.92 t/s** | does not fit | does not fit | not run |
+| Qwen4 35B A3B UD-IQ1_M, 14 layers of experts on the CPU, pp512 | not run | **15.33 t/s** | 12.05 t/s | 12.08 t/s | not run |
+| Same, tg128 | not run | **8.45 t/s** | 5.32 t/s | 5.25 t/s | not run |
+| Qwen4 35B A3B UD-IQ2_XXS, all expert layers on the card, pp512 | **56.01 t/s** | 49.64 t/s | not run | not run | not run |
+| Same, tg128 | 8.22 t/s | **9.05 t/s** | not run | not run | not run |
+| Qwen4 35B A3B UD-IQ3_XXS, 5 layers of experts on the CPU, pp512 | **27.11 t/s** | not run | not run | not run | not run |
+| Same, tg128 | **13.96 t/s** | not run | not run | not run | not run |
+| Geekbench 7.1.2 Metal, memory clock held high on the RX 6700 XT and PRO W7700 | **93373** ([540574](https://browser.geekbench.com/v7/gpu/540574)) | 90340 ([538681](https://browser.geekbench.com/v7/gpu/538681)); 87348 ([537987](https://browser.geekbench.com/v7/gpu/537987)) on Windfall 8fdbae0 | 25463 ([536374](https://browser.geekbench.com/v7/gpu/536374), Windfall cda0339); 23811 ([534961](https://browser.geekbench.com/v7/gpu/534961)) on 6746943 | 1951 ([534265](https://browser.geekbench.com/v7/gpu/534265)) | no score |
+| Same, memory clock on automatic | **62663** ([540596](https://browser.geekbench.com/v7/gpu/540596)) | 48219 ([538563](https://browser.geekbench.com/v7/gpu/538563)) | – | – | – |
+| VRAM read (`polaris-metal-test` read4, 144 groups) | **478–489 GB/s** | 381–384 GB/s | 243.7 GB/s | 244.4 GB/s | 98.7 GB/s |
+| VRAM copy, read + written (copy4) | **413 GB/s** | 272–276 GB/s | 210.6 GB/s | 212.0 GB/s | 93.6 GB/s |
+| Window drag, the card drawing the desktop at 1920x1080 (median of 5; PRO W7700: range of 5; RX 6700 XT: range of 9) | 230.4–234.7 moves/s | 231.3–239.9 moves/s | 228.5 moves/s | 230.7 moves/s | 230.8 moves/s |
 
 - **Settings:** `-ngl 99 -lm none -fa on` with `GGML_METAL_MUL_MM_GCN=1`; `-r 2` for 3B, `-r 3` for 1B, `-fa 0 -r 1` for Qwen4. The RX 6700 XT had `GGML_METAL_MUL_MM_GCN=2`, about 10% faster than 1 for its prompts and the same for generation, and `-r 3` for 3B too. On the RX 460, Windfall bf3a2c6, and ed6dccc for the window drag.
 - **RX 580, 3B, other settings:** without `-fa`, as in ai-benchmarks issue 58, pp512 and pp4096 are 409.89 and 201.02 t/s. At 110 W the table's four tests gave 377.20 / 191.60 / 54.45 / 174.28 t/s without `-fa`, and pp512 was 271.84 without the GCN kernel.
+- **PRO W7700, settings:** as above, with `-r 3` for both Llama models and `-fa 0 -r 1 -lm mmap` for Qwen4. The fastest prompt kernel differs by model, as in the Astra: pp512 with the stock one, `GCN=1` and `GCN=2` is 1225.2, 1360.3 and 1245.2 at 3B, 3850.8, 3579.4 and 3130.1 at 1B. The table has `GCN=1` for 3B and the stock kernel for 1B. pp4096 + tg128 varied more than the rest (± 29.5).
+- **PRO W7700, memory clock:** holding it high helps Geekbench, but not Llama (3B: 1324.9 at pp512, 109.7 at tg128), Qwen4 (IQ1_M: 8.03 at tg128) or the VRAM tests.
+- **PRO W7700 against the same card in the Astra**, where the memory clock was held high: 3B pp512 is 2% slower on the Pi, tg128 15% and Geekbench Metal 20%; 1B pp512 is 5% slower and tg128 22%.
+- **PRO W7700, Qwen4:** IQ1_M and IQ2_XXS generate more slowly than on the RX 6700 XT, and than the larger IQ3_XXS on the same card. Repeats gave nearly the same; the cause is unknown. IQ3_XXS runs out of memory with 3 or 4 layers' experts on the CPU.
+- **PRO W7700, output:** at temperature 0 the text matches the CPU's, over 64 tokens at 3B and a few words at 1B. Qwen4's was not compared.
+- **PRO W7700, window drag:** 233.2–234.9 moves/s at 2560x1440 (range of 5). The longest gap was 41 ms at 1080p and 77 ms at 1440p, where gaps over 50 ms came only in the first 0.1 s of a run.
 - **RX 6700 XT, the same day on Windfall 77df03e:** 3B 1143.8 / 790.4 / 109.3 / 643.2 t/s in the table's order, 1B 2889.1 and 163.6.
-- **RX 6700 XT against the same card in the Astra:** 3B pp512 is 3% slower on the Pi, tg128 13% and Geekbench Metal 27%.
+- **RX 6700 XT against the same card in the Astra:** 3B pp512 is 3% slower on the Pi, tg128 13% and Geekbench Metal 24%.
 - **RX 6700 XT, a larger Qwen4:** UD-IQ3_XXS needs 13 layers' experts on the CPU, and then gives 3.51 (pp64) and 4.08 t/s (tg16).
 - **RX 6700 XT, VRAM read:** with 576 and 2304 groups it varied between about 267 and 375 GB/s from run to run; the cause is unknown.
 - **RX 6700 XT, window drag:** p99 gap 5.0–8.7 ms, longest 14.5 ms, at 32–33 W. Only 3 of the 9 runs started at a load below 3 (236.5–239.9 moves/s).
 - **Window drag doesn't rank the cards:** all are at the display's 60 Hz. The Pi's own GPU does 237.9 moves/s, also at about 60 fps.
-- **Geekbench Metal:** the RX 580's gain comes from Windfall PRs [48](https://github.com/geerlingguy/windfall/pull/48), [56](https://github.com/geerlingguy/windfall/pull/56) and [68](https://github.com/geerlingguy/windfall/pull/68), not from the power limit: without them it scored 1936 with no limit. The RX 6700 XT's score is one run; its engine ran at about 2660 MHz under load, but sat at 500 MHz in more than half of the readings, waiting between tests. No validation errors on the RX 580. The RX 460 crashed on a Windfall bug that is now fixed, and hasn't been rerun.
-- **Peaks, by the card's own sensor:** RX 6700 XT 231 W in single readings and 96 °C at the hotspot in llama.cpp (2.5–2.65 GHz, at its power limit for most of it), 190 W in Qwen4 without reaching a limit, 159 W and 77 °C at the hotspot in Geekbench (mostly 106–115 W); RX 580 157 W and 69 °C in 3B (138 W on average), 104 W and 53 °C in Qwen4; at 110 W, 111 W and 70 °C (llama.cpp), 84 W and 59 °C (Geekbench); RX 460 51 W and 62 °C (llama.cpp).
+- **Geekbench Metal:** the RX 580's gain comes from Windfall PRs [48](https://github.com/geerlingguy/windfall/pull/48), [56](https://github.com/geerlingguy/windfall/pull/56) and [68](https://github.com/geerlingguy/windfall/pull/68), not from the power limit: without them it scored 1936 with no limit. In the RX 6700 XT's 87348 run its engine ran at about 2660 MHz under load, but sat at 500 MHz in more than half of the readings, waiting between tests. No validation errors on the RX 580. The RX 460 crashed on a Windfall bug that is now fixed, and hasn't been rerun.
+- **Peaks, by the card's own sensor:** PRO W7700 150 W (140 W on average) and 96 °C at the hotspot in 3B, 54–58 W on average in Geekbench, 19–22 W with an idle desktop; RX 6700 XT 231 W in single readings and 96 °C at the hotspot in llama.cpp (2.5–2.65 GHz, at its power limit for most of it), 190 W in Qwen4 without reaching a limit, 159 W and 77 °C at the hotspot in Geekbench (mostly 106–115 W); RX 580 157 W and 69 °C in 3B (138 W on average), 104 W and 53 °C in Qwen4; at 110 W, 111 W and 70 °C (llama.cpp), 84 W and 59 °C (Geekbench); RX 460 51 W and 62 °C (llama.cpp).
 - **Qwen4:** IQ1_M is much smaller than the Astra's Q4_K_M below, so the two don't compare directly.
+
+Power at the wall with the PRO W7700 on the Pi 5: the eGPU dock's outlet plus 9 W for the Pi, read off the outlet's graph to about ±1 W. The memory clock was on automatic unless noted:
+
+| Test | Power |
+|---|---|
+| Idle, the Pi's own GPU drawing the desktop | about 38 W |
+| Same, memory clock held high | 61–65 W |
+| Llama 3.2 3B Instruct Q4_K_M | about 185 W |
+| Qwen4 35B A3B UD-IQ1_M, pp512 / tg128 | about 112 / 89 W |
+| Qwen4 35B A3B UD-IQ2_XXS, tg128 | about 99 W |
+| Geekbench 7.1.2 Metal, highest reading | about 110 W; about 107 W with the memory clock held high |
+
+The meter missed Llama 1B, the 3B repeat with the memory clock held high, IQ2_XXS's prompt test and all of IQ3_XXS.
 
 Qwen4 35B A3B, UD-Q4_K_M (33 GiB, mixture of experts), on the card at 110 W before its repaste (`m15-17-20261222-024027`, Windfall b7d5fc9) and without a limit after it (`shared-1-20261222-133018`, Windfall 19ae058). The CPU runs are from `m15-17`. The card can't hold the model, so most experts stay in RAM:
 
@@ -193,7 +215,7 @@ The RX 6700 XT (12 GB, RDNA2) in the Astra under macOS on 2026-12-23, run `bench
 - **Before the faster waits** (`bench-6700xt-20261223-0055`), prompts ran within 3% of `-0348`'s speed, and generation was slower: 177.11 ± 0.08 at 1B, 116.78 ± 0.15 at 3B, 14.14 ± 0.02 with Qwen4.
 - **Before the burst profile** (`bench-6700xt-20261222-2233`, power management's defaults), the engine sat at its idle 500 MHz while Qwen4 generated: 104.70 ± 0.16 and 9.76 ± 0.14 at `-ncmoe 33`. The other llama.cpp numbers were within 1% of `-0055`'s.
 - **Geekbench Metal's two scores don't compare.** The RX 580's is from before [Windfall PR 48](https://github.com/geerlingguy/windfall/pull/48), when the plug-in hashed and copied every buffer an app shared with the card. This card then scored 6520 ([534963](https://browser.geekbench.com/v7/gpu/534963), `navi-si-17`) and 6438. With [PR 56](https://github.com/geerlingguy/windfall/pull/56) as well, which leaves results in the card's memory until the app reads them, it scores 119074 ([536071](https://browser.geekbench.com/v7/gpu/536071), one run, `navi-si-29`). In the same boot with PR 56's change switched off it scored 77619 ([536081](https://browser.geekbench.com/v7/gpu/536081)), close to the 78244 ([536036](https://browser.geekbench.com/v7/gpu/536036)) of `-0714`, which had PR 48 and PR 67 only. Another run in `-0714`'s boot gave 78426 ([535739](https://browser.geekbench.com/v7/gpu/535739)); the earlier build gave 76968 ([535426](https://browser.geekbench.com/v7/gpu/535426), `-0348`), and 69429 ([535451](https://browser.geekbench.com/v7/gpu/535451)) with the faster wait and command list paths switched off. With only PR 48's change switched off it falls to 9840 ([535481](https://browser.geekbench.com/v7/gpu/535481)): one run then read back 287 GiB and hashed 808 GiB. The RX 580 was probably held back the same way and needs a rerun.
-- **Against Geekbench's own numbers:** its [Metal chart](https://browser.geekbench.com/metal-benchmarks) lists 136,715 for the RX 6700 XT and 44,087 for the RX 580 (2026-12-22), and its [Mac chart](https://browser.geekbench.com/mac-benchmarks) 115,508 for a Mac mini M4 Pro with 20 GPU cores, 102,343 with 16 (2026-12-23), and for the Mac Studio 346,277 with an 80-core M5 Ultra, 333,774 with 64 cores, 247,422 with an 80-core M3 Ultra and 224,504 with 60 (2026-12-24). These are averages of uploaded results; the pages don't say which computers held the cards. No result here shows a validation error.
+- **Against Geekbench's own numbers:** its [Metal chart](https://browser.geekbench.com/metal-benchmarks) lists 136,715 for the RX 6700 XT and 44,087 for the RX 580 (2026-12-22), and its [Mac chart](https://browser.geekbench.com/mac-benchmarks) 115,508 for a Mac mini M4 Pro with 20 GPU cores, 102,343 with 16 (2026-12-23), and for the Mac Studio 346,277 with an 80-core M5 Ultra, 333,774 with 64 cores, 247,422 with an 80-core M3 Ultra and 224,504 with 60 (2026-12-24). The same chart lists 238,939 for a Mac Studio with a 40-core M5 Max, 204,869 with a 40-core M4 Max, and 137,499 for a Mac mini with a 20-core M5 Pro, 89,215 with a 12-core M6 (2026-12-24). These are averages of uploaded results; the pages don't say which computers held the cards. No result here shows a validation error.
 - **Window moves:** 5532 is from `bench-6700xt-20261222-2233`, with the picture on HDMI only. Copied to the VGA as well, as is the default now, it was 3280 in `-0055`.
 - **Fixed since:** late in `-0055` the desktop slowed to about one frame per 0.8 s (33 moves in 20 s), after the renderer logged `ac_pectin: GTT is full`. The buffer that copies each frame back for the VGA had landed in VRAM and was reused for every frame after it. Windfall 014f549 fixes that (`navi-si-20`), and it didn't happen in `-0348` or `-0714`.
 - **Peaks in the 3B run, by the card's own sensors:** 206 W, 76 °C, 100 °C at the hotspot. `windfall-amdgpu clocks` reports `held back by its limit: power (13)` there, at 98–100% in all samples but the first.
@@ -224,6 +246,33 @@ The PRO W7700 (16 GB, RDNA3) in the Astra under macOS on 2026-12-23, run `bench-
 - **Qwen4** has the second of two runs; the first gave 100.79 and 15.58. `-ncmoe 20` and lower fail to allocate.
 - **The 3B rows** are from a second boot, `navi32-mac-6-20261223-200851`, with the same Windfall.
 - **Clocks:** the memory clock was held high in all these runs. Since Windfall PR 96 the card idles in a low-power mode instead: run `sudo ./windfall-amdgpu clocks --mclk-level max` before a benchmark to get the same settings.
+
+### GPU: RX 9070 XT against Radeon PRO W7700
+
+The PowerColor RX 9070 XT (16 GB, RDNA4) in the Astra under macOS on 2026-12-24, run `bench-9070xt-20261224` in the boot of `navi48-mac-4`, with Windfall 2c9fe30 and the card's own power limit. The PRO W7700 column is from the table above. Both cards had the memory clock held high. Tokens per second, unless noted:
+
+| Test | PRO W7700 16 GB | RX 9070 XT 16 GB |
+|---|---|---|
+| Llama 3.2 1B Q8_0, pp512 (stock kernel) | 3999.64 ± 21.74 | **7426.87 ± 160.04** |
+| Same, tg128 | 206.33 ± 1.08 | **273.86 ± 1.55** |
+| Llama 3.2 3B Instruct Q4_K_M, pp512 (`GCN=1`) | 1382.88 ± 3.03 | **2534.24 ± 2.15** |
+| Same, tg128 | 128.86 ± 0.05 | **182.80 ± 1.31** |
+| Same, pp4096 | 927.30 ± 3.61 | **1874.93 ± 2.24** |
+| Same, pp4096 + tg128 | 752.07 ± 0.23 | **1409.72 ± 2.96** |
+| Qwen4 35B A3B UD-Q4_K_M, `-ncmoe 33 -nopo 1 -t 24`, pp512 | 122.63 | **126.59 ± 0.44** |
+| Same, tg128 | 15.92 | **18.47 ± 0.01** |
+| Same, as many experts on the card as fit, pp512 / tg128 | 142.81 / 19.28 (`-ncmoe 21`) | **153.72** / **23.12** (`-ncmoe 19`) |
+| VRAM copy, radeonsi (read + written) | 407.6 GB/s | **708.3 and 746.7 GB/s** |
+| VRAM copy, Metal, 256 MiB | 209.7 GB/s | **301.5 GB/s** |
+| Multiply-add shader | 13,460–13,811 GFLOPS | **24,900–25,274 GFLOPS** |
+| Geekbench 7.1.2 Metal | 117190 | **158304** (a second run gave 157811) |
+| Desktop: window moves in 20 s (`move.js`), with the VGA copy | 3753, later 5440 to 5741 | 5654 and 5908 |
+
+- **Prompt kernels:** pp512 with the stock one, `GCN=1` and `GCN=2`: 7426.87, 7162.57 and 6821.44 at 1B, 2226.70, 2537.45 and 2241.87 at 3B.
+- **Output is right:** 24 tokens match the CPU's text for 1B with every kernel, and for 3B with `GCN=1` and `GCN=2`. 3B with the stock kernel differs late in the sentence and still reads well, as on the other cards. Qwen4's text was not compared.
+- **Qwen4** has the second of two runs. `-ncmoe 18` stops with `GGML_ASSERT(buf_src) failed`, and 17 and 0 don't fit.
+- **Clocks:** with the memory clock on automatic, 3B gives 2552.97 / 182.38 (pp512 / tg128) against 2538.44 / 182.07 with it held, and the Metal copy 254.6 instead of 301.5 GB/s. The desktop idles at 14 W on automatic and 42 W held. Geekbench ran only with it held.
+- **Power:** up to 304 W, the card's own limit, and 88 °C at the hotspot in Llama; up to 150 W and 63 °C in Geekbench.
 
 ### Charts
 
