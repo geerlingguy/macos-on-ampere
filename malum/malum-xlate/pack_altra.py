@@ -489,6 +489,15 @@ def build_boot_args(dt_size: int, extra_args: str, rd_size: int = 0, root_uuid: 
     return bytes(ba)
 
 
+def opengl_args(binaries: list[bytes], extra_args: str) -> str:
+    """The boot argument for OpenGL windows (gl_surfaces_altra.hpp), when every desktop Metal plug-in the payload trusts
+    can open one. With an older plug-in Apple's OpenGL layer would abort each app that uses OpenGL."""
+    plugins = [b for b in binaries if b"RavynV3DMTLDevice" in b]
+    if "malum_opengl=" in extra_args or not plugins or not all(b"newGLDrawable" in b for b in plugins):
+        return ""
+    return " malum_opengl=1"
+
+
 def pack_payload(segments: list[tuple[int, bytes]], rd_size: int = 0, mem_size: int = MEM_SIZE) -> bytes:
     """Serialize header and segments. segments holds (physical address, data)."""
     region_size = PHYS_BASE + mem_size - REGION_PA
@@ -561,8 +570,8 @@ def main() -> None:
     if args.cpus is None:
         args.cpus = default_cpus(BOARD_CPUS, args.watch)
 
-    tc = external_trustcache([p.read_bytes() for p in args.trustcache],
-                             [cdhash(s) for p in args.trust_binary for s in slices(p.read_bytes())])
+    trusted = [p.read_bytes() for p in args.trust_binary]
+    tc = external_trustcache([p.read_bytes() for p in args.trustcache], [cdhash(s) for b in trusted for s in slices(b)])
     if len(tc) > KC_PA - PHYS_BASE:
         raise SystemExit(f"TrustCache is {len(tc):,} B; only {KC_PA - PHYS_BASE:,} B fit below the kernel")
     rd = (WORK / "ramdisk_gpt.raw").read_bytes() if args.with_ramdisk else b""
@@ -572,6 +581,7 @@ def main() -> None:
     dt = build_devicetree(args.devicetree.read_bytes(), len(tc), len(rd), root_uuid, args.cpus, mem_size,
                           0 if args.no_usb else KC_PA + frame_va - VMA2_VIRT_BASE, args.desktop)
     extra_args = args.extra_args + (" altra_desktop=1" if args.desktop else "")
+    extra_args += opengl_args(trusted, extra_args) if args.desktop else ""
     extra_args += I210_ARGS if "ETH" in MACHINE and not args.no_usb else ""
     segments = [
         (RTC_PA, bytes(RTC_SIZE)),

@@ -387,9 +387,9 @@ With a serial cable and no BMC, the scripts in the first two rows above still wo
 
 ## Desktop and GPU notes
 
-Run `astra-desktop` again whenever the Metal plug-in or the renderer changes: macOS only loads the exact builds that `astra-pack --desktop` trusted, and the screen stays black with an older plug-in. The renderer logs to `/var/log/malum_gpud.log`. `astra-desktop` also turns off three of the user's agents that spin forever without an Apple Account here, about 6 CPUs between them: `imagent`, `axassetsd` and `intelligenceflowd`. To turn one back on, run `sudo launchctl enable user/501/com.apple.imagent` on macOS and log in again.
+Run `astra-desktop` again whenever the Metal plug-in or the renderer changes: macOS only loads the exact builds that `astra-pack --desktop` trusted, and the screen stays black with an older plug-in. When that plug-in can draw OpenGL windows, `astra-pack` also adds the boot argument `malum_opengl=1`, which puts OpenGL on the card; `--extra-args=malum_opengl=0` leaves OpenGL on the CPU. The renderer logs to `/var/log/malum_gpud.log`. `astra-desktop` also turns off three of the user's agents that spin forever without an Apple Account here, about 6 CPUs between them: `imagent`, `axassetsd` and `intelligenceflowd`. To turn one back on, run `sudo launchctl enable user/501/com.apple.imagent` on macOS and log in again.
 
-Safari runs JavaScript with JavaScriptCore's JIT: Malum's EL1 shim emulates the instructions it uses that the Neoverse N1 lacks. Older images had a `local.malum-nojit` login agent and a locked reopen list instead; `astra-desktop` removes both. OpenGL uses Apple's software renderer, because Apple's OpenGL-on-Metal layer rejects our Metal device.
+Safari runs JavaScript with JavaScriptCore's JIT: Malum's EL1 shim emulates the instructions it uses that the Neoverse N1 lacks. Older images had a `local.malum-nojit` login agent and a locked reopen list instead; `astra-desktop` removes both. Without `malum_opengl=1`, OpenGL uses Apple's software renderer, because Apple's OpenGL-on-Metal layer rejects our older Metal plug-ins.
 
 The plug-in itself is in `/System/Library/CoreServices/CoreTypes.bundle/Contents/Library/org.malum.gpu`, on the writable Data volume, with a link in `/Library/GPUBundles` where Metal looks. WebKit's sandbox doesn't let Safari's GPU process load code from `/Library/GPUBundles`, so without this Safari draws pages on the CPU. Safari draws WebGL on the card too. A web page whose shader never ends can freeze the whole desktop, because nothing resets the card; to turn WebGL off, run `sudo touch /Library/GPUBundles/malum-no-webgl` and open Safari again.
 
@@ -430,6 +430,15 @@ harness/astra-pack --macos --desktop
 Then boot, `install` (which refuses if the card has no recording) and `start` as above.
 
 The RX 6700 XT, the PRO W7700 and the RX 9070 XT need no recording: skip `record` for them. From macOS's next boot on the card draws the desktop: on its HDMI port and the VGA with `harness/astra-polaris boot MALUM_GPU_SCANOUT=16`, or on the VGA only with `harness/astra-polaris boot` alone. macOS offers the resolutions of the connected monitor. See [docs/GPUS.md](docs/GPUS.md#rx-6700-xt-navi-22-bring-up).
+
+The PRO W7700 and the RX 9070 XT also encode and decode H.264 and HEVC video, for programs that use macOS's VideoToolbox, such as ffmpeg, OBS and HandBrake. After `install`, run `harness/astra-polaris video` once; it needs the Command Line Tools on macOS (below). From then on, `windfall video` starts a program that finds the card's encoder and decoder:
+
+```bash
+windfall video ffmpeg -hwaccel videotoolbox -i in.mp4 -c:v hevc_videotoolbox -b:v 8M -tag:v hvc1 out.mp4
+windfall video /Applications/OBS.app/Contents/MacOS/OBS
+```
+
+[Windfall's guide](https://github.com/geerlingguy/windfall/blob/master/package/README.md) has the encoder names for OBS and HandBrake. Programs started any other way still encode on the CPU. `harness/astra-polaris video-off` removes it. The service's log is `/var/log/windfall_video.log`.
 
 llama.cpp runs on the card through `WindfallMetal.bundle` (as root on macOS, after `start`). Building it needs Apple's Command Line Tools, which `softwareupdate` installs without an Apple ID, and cmake:
 

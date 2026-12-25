@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: MIT -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>org.windfall.video</string>
+<key>ProgramArguments</key><array><string>/usr/local/malum-gpu/polaris/windfall-amdgpu</string><string>--fw</string><string>/usr/local/malum-gpu/polaris/fw</string><string>video</string></array>
+<key>RunAtLoad</key><true/>
+<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+<key>ProcessType</key><string>Interactive</string>
+<key>StandardOutPath</key><string>/var/log/windfall_video.log</string><key>StandardErrorPath</key><string>/var/log/windfall_video.log</string>
+</dict></plist>
