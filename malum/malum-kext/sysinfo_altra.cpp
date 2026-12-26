@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
-/* What apps read to identify the machine, set so that Geekbench Browser keeps its results.
+/* What programs read to identify the machine.
+ * kern.hv_vmm_present: see malum_hv_vmm_present_hook below.
+ * The rest is set so that Geekbench Browser keeps its results.
  * Same idea as Project Malum b576465 for the Pi 5, written for the Astra:
  *   - /chosen effective-production-status-ap = 1. The vmapple device tree says 0, a dev-fused prototype, and
  *     Geekbench Browser drops results from those (it answers {"id":0}). Boot-arg malum_devfused=1 keeps 0.
@@ -52,9 +54,47 @@ void mark_en0_primary(void *) {
     klog("[ALTRA-SYSINFO] no en0 after 600 s\n");
 }
 
+bool g_hide_vm = false; /* set before the first process starts; false is Apple's own answer */
+
+bool str_eq(const char *a, const char *b) {
+    for (; *a && *a == *b; ++a, ++b) {}
+    return *a == *b;
+}
+
+/* Programs that still read 1:
+ *   - kernel_task, so that the kernel's own view doesn't change
+ *   - watchdogd, which takes a missing watchdog driver only in a VM, and panics macOS if it keeps crashing
+ *   - WindowServer, where QuartzCore would pick a 10-bit screen format and shared events, which Windfall lacks
+ *   - bluetoothd, which looks for a Bluetooth chip and quits every 10 s
+ *   - PerfPowerServices, which reads the keys of an SMC that isn't there and keeps a core busy
+ *   - com.apple.WebKit.GPU, which crashes about a second after Safari shows any page
+ *   - mediaanalysisd and visualintelligenced: MPS picks convolutions with 64 textures, Windfall has 16 slots */
+bool sees_vm(const char *process) {
+    static const char *const names[] = {"kernel_task", "watchdogd", "WindowServer", "bluetoothd", "PerfPowerServices",
+                                       "com.apple.WebKit.GPU", "mediaanalysisd", "visualintelligenced"};
+    for (const char *name : names)
+        if (str_eq(process, name)) return true;
+    return false;
+}
+
 } // namespace
 
+/* Replaces the handler of kern.hv_vmm_present (build_malum_kext.py). Apple's device tree for virtual Macs says 1, but
+ * nothing virtual is under macOS here, and some of Apple's code refuses to work in a VM (WebGPU, VFX). The device tree
+ * keeps its 1 for the kernel. Boot-arg malum_vm=1 gives every program 1 again. */
+extern "C" int malum_hv_vmm_present_hook(void *oidp, void *, int, void *req) {
+    char process[32] = {};
+    kpi_proc_selfname(process, static_cast<int>(sizeof(process)));
+    uint32_t booted = 0u;
+    (void)kpi_PE_get_default("vmm-present", &booted, sizeof(booted));
+    int present = booted != 0u && (!g_hide_vm || sees_vm(process));
+    return kpi_sysctl_handle_int(oidp, &present, 0, req);
+}
+
 void altra_publish_sysinfo() noexcept {
+    int vm = 0;
+    g_hide_vm = !(kpi_PE_parse_boot_argn("malum_vm", &vm, sizeof(vm)) && vm == 1);
+    klog("[ALTRA-SYSINFO] kern.hv_vmm_present: %s\n", g_hide_vm ? "0, but 1 for watchdogd, WindowServer and a few more" : "as booted");
     publish_production_status();
     kpi_IOCreateThread(mark_en0_primary, nullptr);
 }

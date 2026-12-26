@@ -661,8 +661,8 @@ def main() -> None:
     elf_path = build / elf_name
     subprocess.run(
         ["ld.lld", "-T", str(ld_path), "--gc-sections", "--icf=safe", "-z", "max-page-size=16384",
-         # Pi 5 only: Bluetooth's hook and the shutdown quiesce.
-         *([] if args.altra else ["-u", "malum_hv_vmm_present_hook", "-u", "malum_halt_hook"]),
+         "-u", "malum_hv_vmm_present_hook",
+         *([] if args.altra else ["-u", "malum_halt_hook"]),  # Pi 5 only: the shutdown quiesce
          *[str(o) for o in objs], "-o", str(elf_path)],
         check=True,
     )
@@ -777,22 +777,22 @@ def main() -> None:
     ref = args.kc_ref.read_bytes()
     kc_syms, _ = gen_vma2_kpi.load_symbols(args.kc_ref)
 
-    # Patch sysctl_hv_vmm_present -> malum_hv_vmm_present_hook (no-op unless malum_bt=1)
+    # Patch sysctl_hv_vmm_present -> malum_hv_vmm_present_hook (Pi 5: for bluetoothd; Altra: sysinfo_altra.cpp)
     vmm_target_va = gen_vma2_kpi.find_sysctl_hv_vmm_present(ref, kc_syms)
+    vmm_off = vmm_target_va - VIRT_BASE
+    cur_vmm = struct.unpack_from("<I", kc, vmm_off)[0]
+    new_vmm = enc_b(vmm_target_va, vmm_hook_va)
+    cur_is_kext_b = False
+    if (cur_vmm & 0xfc000000) == 0x14000000:
+        imm26 = cur_vmm & 0x3ffffff
+        if imm26 & (1 << 25):
+            imm26 -= (1 << 26)
+        cur_target = vmm_target_va + (imm26 << 2)
+        cur_is_kext_b = KEXT_RX_VA <= cur_target < KEXT_RX_VA + KEXT_RX_MAX
+    if cur_vmm not in (0xD503237F, 0xD503245F, new_vmm) and not cur_is_kext_b:
+        raise RuntimeError(f"Unexpected instruction at sysctl_hv_vmm_present {vmm_target_va:#x}: {cur_vmm:#010x}")
+    struct.pack_into("<I", kc, vmm_off, new_vmm)
     if not args.altra:
-        vmm_off = vmm_target_va - VIRT_BASE
-        cur_vmm = struct.unpack_from("<I", kc, vmm_off)[0]
-        new_vmm = enc_b(vmm_target_va, vmm_hook_va)
-        cur_is_kext_b = False
-        if (cur_vmm & 0xfc000000) == 0x14000000:
-            imm26 = cur_vmm & 0x3ffffff
-            if imm26 & (1 << 25):
-                imm26 -= (1 << 26)
-            cur_target = vmm_target_va + (imm26 << 2)
-            cur_is_kext_b = KEXT_RX_VA <= cur_target < KEXT_RX_VA + KEXT_RX_MAX
-        if cur_vmm not in (0xD503237F, 0xD503245F, new_vmm) and not cur_is_kext_b:
-            raise RuntimeError(f"Unexpected instruction at sysctl_hv_vmm_present {vmm_target_va:#x}: {cur_vmm:#010x}")
-        struct.pack_into("<I", kc, vmm_off, new_vmm)
         halt_va = hook_halt(kc, syms["malum_halt_hook"])
         print(f"[PI5-KEXT] halt hook: {f'{halt_va:#x}' if halt_va else 'none, halt_all_cpus is not the shim version'}")
 
