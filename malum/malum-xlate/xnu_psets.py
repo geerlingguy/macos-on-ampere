@@ -11,8 +11,8 @@ CPUs must stay powered on: the masks of online and recommended CPUs are global, 
 import struct
 import zlib
 
-from xnu_cpus import (ARRAYS, BASE, CDE, CODE_PATCHES, FREE, KIND, MCS, POOL, POOL_SIZE, PROC, TOPO, WINDOW_PATCHES, ZBG,
-                      _adrp, _low, _word, move_arrays, replace)
+from xnu_cpus import (ARRAYS, BASE, CDE, CODE_PATCHES, FREE, HINT_PATCHES, KIND, MCS, POOL, POOL_SIZE, PROC, TOPO,
+                      WINDOW_PATCHES, ZBG, _adrp, _low, _word, move_arrays, replace)
 from xnu_ticket import assert_pv_disabled, patch_ticket
 
 MAX_CPUS = 128  # above 127 with xnu_ticket.py
@@ -268,7 +268,8 @@ def patch_psets(kc: bytes, cpus: int, split: int = MASK_BITS, tickets: bool = Fa
     struct.pack_into("<I", out, MSGBUF + 4 - BASE, MSG_FREE - MSG_DATA)
     out[NUM_PSETS - BASE] = 2
     wider = WIDER | WIDER_WINDOWS
-    replace(out, tuple((va, old, wider.get(va, insn)) for va, old, insn in CODE_PATCHES + WINDOW_PATCHES) + PATCHES)
+    replace(out, tuple((va, old, wider.get(va, insn)) for va, old, insn in CODE_PATCHES + WINDOW_PATCHES) + PATCHES +
+            HINT_PATCHES)
 
     code, x16, x17 = Code(), 16, 17
     # What to add to a bit: 64 per set. x16 and x17 are free at every site.

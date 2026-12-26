@@ -92,6 +92,14 @@ WINDOW_PATCHES = (
     (0xFFFFFE000A0A3CE8, 0x2A084128, 0x2A083928),  # orr w8, w9, w8, lsl #16 -> #14
 )
 
+# TPIDR_EL0 gives programs their CPU number. malloc stores it plus 1 in 6 bits (libmalloc's xca_alloc_idx), so what CPUs
+# 63 and up free is never used again (docs/KERNEL.md, "The CPU number programs see"). Give programs the number modulo 32.
+HINT_CPUS = 63
+HINT_PATCHES = (
+    (0xFFFFFE000A0AAA94, 0x12002D29, 0x12001129),  # ml_parse_cpu_topology: and w9, w9, #0xfff -> #0x1f
+    (0xFFFFFE000A0AB55C, 0x12002D4B, 0x1200114B),  # ml_processor_register, cpu_tpidr_el0: and w11, w10, #0xfff -> #0x1f
+)
+
 
 def layout() -> dict[str, int]:
     """New VA of each array, sized for CAPACITY CPUs."""
@@ -173,5 +181,6 @@ def patch_cpus(kc: bytes, cpus: int = WINDOW_CPUS) -> bytes:
         raise ValueError(f"at most {CAPACITY} CPUs")
     out = bytearray(kc)
     move_arrays(out, layout(), CAPACITY)
-    replace(out, CODE_PATCHES + (WINDOW_PATCHES if cpus > WINDOW_CPUS else ()))
+    replace(out, CODE_PATCHES + (WINDOW_PATCHES if cpus > WINDOW_CPUS else ()) +
+            (HINT_PATCHES if cpus > HINT_CPUS else ()))
     return bytes(out)

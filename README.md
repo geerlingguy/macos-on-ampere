@@ -43,7 +43,8 @@ All 128 of the Astra's. macOS starts every core the machine has, unless you ask 
 **What 128 costs.** It is faster at some work and slower at other work than 64:
 
 - Heavy computing gains: Cinebench 2026 scores 58% more on 128 cores than on 64, and HPL with OpenBLAS runs 42% faster (1,459 against 1,028 Gflops).
-- Geekbench 7's multi-core score drops 13%, and starting many small programs is 19% slower or worse ([docs/BENCHMARKS.md](docs/BENCHMARKS.md#64-against-128-cores)).
+- Geekbench 7's multi-core score is 22% higher (28,849 against 23,652). It was lower until a fix for macOS's malloc, which lost memory on CPUs above 62.
+- Starting many small programs was 19% slower or worse, measured before that fix ([docs/BENCHMARKS.md](docs/BENCHMARKS.md#64-against-128-cores)).
 - Apple's own math library, Accelerate, is slower with 126 threads than with 64 ([docs/HPL.md](docs/HPL.md)), and so is some work inside the kernel.
 - Sleep, most apps and long uptimes are untested.
 

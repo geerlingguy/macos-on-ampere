@@ -29,6 +29,15 @@ The same tests on 128 CPUs (`c128-128-20261225-031635`) and on 64 (`c128-back64-
 
 Work that computes gains; work that spends its time in the kernel loses. Where in the kernel was not measured.
 
+**Since then:** programs' memory grew without end on CPUs above 62, which also cost time ([KERNEL.md](KERNEL.md#past-64-a-second-processor-set)). With that fixed, Geekbench gains from 128 CPUs. One run each on the same day, both on 128 CPUs:
+
+| Test | Before (payload de64ee74) | After (`malloc-cpu-1-20261225-164943`) |
+|---|---|---|
+| Geekbench 7 CPU, single-core | 986 | 996 |
+| Geekbench 7 CPU, multi-core | 17230 ([1176536](https://browser.geekbench.com/v7/cpu/1176536)) | 28849 ([1176696](https://browser.geekbench.com/v7/cpu/1176696)) |
+
+That is 22% above the 64-CPU run in the first table. The other tests there, and 64 CPUs with the fix, were not run again.
+
 ### Same machine under Linux
 
 Geekbench 7.1.2 Linux ARM Preview on the Astra's Ubuntu 26.04.1 (kernel 7.0.0), and on the harness's Raspberry Pi 5 (Pi OS, 2.4 GHz):
