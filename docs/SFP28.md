@@ -1,6 +1,6 @@
 # The Astra's two SFP28 ports
 
-The board has a Broadcom BCM57414 (`14e4:16d7`) with two 25 Gb/s SFP28 ports. macOS 27.2.1 has no driver for it, so the kext has one: `malum-kext/eth_bnxt_altra.cpp` and `malum-kext/bnxt.hpp`. It gives macOS the interfaces `bnxt0` and `bnxt1`.
+The board has a Broadcom BCM57414 (`14e4:16d7`) with two 25 Gb/s SFP28 ports. macOS 27.2.1 has no driver for it, so the kext has one: `malum-kext/eth_bnxt_altra.cpp`, `malum-kext/bnxt.hpp` and `malum-kext/eth_list_altra.cpp`. It gives macOS the interfaces `bnxt0` and `bnxt1`.
 
 **State: it works (`sfp28-2`, 2026-12-26).** 9.2 Gb/s each way, one at a time, to another machine over a 10 Gb/s switch, and up to 17.9 Gb/s between the two ports with 25 Gb/s links. Sending and receiving at once is slow ([issue 174](https://github.com/geerlingguy/macos-on-ampere/issues/174)). [Results](#results).
 
@@ -15,7 +15,6 @@ It runs only if `machines/NAME.conf` names the ports (`harness/astra-machine`, s
 
 - **The PCIe link can get stuck at 5 GT/s x4,** 16 Gb/s before overhead, too slow for even one port. It did from 17:35 UTC on 2026-12-24, the first boot with the RX 9070 XT; the chip itself offered no more (`LnkCap` 5GT/s). Cutting the wall power for 2 minutes brought back 8 GT/s x4 (2026-12-26, log `sfp28-smartplug-2-20261226-115033`), with the card still in. Starts through the BMC, which leave standby power on, didn't help. The cut also wiped the BMC's accounts. Cause unknown. **Don't reset the bus** (`reset_subordinate` on `0002:00:03.0`): the chip was gone until a power cycle. Check the speed before a test, in Linux: `sudo lspci -vvs 0002:03:00.0 | grep LnkSta:`.
 - **Both ports together: about 31.5 Gb/s at best,** with the link at 8 GT/s x4. The chip could do x8. That is enough for one port at full speed, not for both at once.
-- macOS doesn't list the interfaces in System Settings > Network. `altra-setup/bnxt-dhcp.sh` gets them addresses.
 - One receive queue per port, handled by one CPU, which copies every frame. It hasn't filled a 25 Gb/s link yet, and both directions together are no faster than one ([issue 174](https://github.com/geerlingguy/macos-on-ampere/issues/174)).
 - The driver doesn't change link settings. The firmware brings the link up by what the card's flash says, so a cable or module it doesn't like stays down, and the log shows `module status`.
 - If the firmware stops answering, the port stays off until the next boot.
@@ -26,6 +25,7 @@ It runs only if `machines/NAME.conf` names the ports (`harness/astra-machine`, s
 - **Setup is by commands to the card's firmware:** reset, rings, address filter. Requests go to BAR 0, answers come by DMA; doorbells are in BAR 2.
 - **Fixed buffers.** 2048 receive buffers of 10 KB and 4 MB for sending, per port. Frames are copied, so no mbuf waits for the card.
 - **The card does checksums** and cuts large TCP sends (up to 64 KB) into frames. MTU up to 9000.
+- **Listed for macOS.** configd makes a network service from an `IONetworkInterface` object only, so `eth_list_altra.cpp` publishes one per port, below an object for the controller with its MAC address and link. They only describe the port. The method is Malum's for the Pi's port (`eth_registry.cpp`). The names, "Ethernet SFP28 1" and "Ethernet SFP28 2", come from `IOLocation`. **Not tested on the Astra yet.** If it fails, the ports still work, as in `sfp28-2`, and the log says `not listed as a network port`.
 - **DMA** goes past the SMMU, which must be off or in bypass; if it isn't, the driver says so and leaves the card alone. It turns No Snoop and relaxed ordering off, as for the NVMe drive and the GPU.
 
 Offsets, values and the order of commands are facts from FreeBSD's `sys/dev/bnxt/bnxt_en` (Broadcom's own driver, BSD-2-Clause) at `5ef002b0a2e9`; the code is new.
@@ -89,8 +89,8 @@ Steps 1 to 4 and 7 passed in `sfp28-1` and `sfp28-2`, and the speeds of step 5 a
 5. Copy 30 GB each way and compare SHA-256, at MTU 1500 and 9000. Measure with `iperf3`, 1 and 4 streams, each port alone and both together, and the same from Linux on the Astra. Look for `frames missed` and `transmit ring full` in the log.
 6. Pull the cable for 30 s and put it back.
 7. Without a second 25 Gb/s machine: an SFP28 cable from one port to the other, and `altra-setup/bnxt-loop.sh`, which makes macOS send its own traffic over the cable. Both ends then share the Astra's CPUs.
+8. The log has `bnxt0: listed` and `bnxt1: listed`. `networksetup -listallhardwareports` shows both ports with their MAC addresses, and System Settings > Network shows them. With a cable, `bnxt0` gets its address without a command, also after a restart and after pulling the cable. `ioreg -l` and `system_profiler SPNetworkDataType` finish. The USB adapter is still `en0`, and the I210 `en1`.
 
 ## Next, if needed
 
 - More receive queues, if one CPU can't keep up.
-- Listing the ports as network services, as Malum does for the Pi's port in its `eth_registry.cpp`. The [ROADMAP](../ROADMAP.md#the-boards-own-network-ports) item needs it.

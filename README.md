@@ -491,13 +491,13 @@ The Astra's two SFP28 ports (Broadcom BCM57414) have a driver of ours, because m
    ```bash
    harness/astra-machine astra 51IF300SFQH1 0003:04:00.0 0004:03:00.0 0003:05:00.0 0002:03:00.0,0002:03:00.1
    ```
-3. macOS doesn't list the ports as network services, so have it ask for their addresses, once (`ipconfig set bnxt0 DHCP` has been tested, this script not yet):
+3. Plug in a cable. macOS lists the ports in System Settings > Network and asks for their addresses (not tested on the Astra yet). If they aren't there, have it look for new ports:
 
    ```bash
-   ssh root@astra-macos sh -s < malum/altra-setup/bnxt-dhcp.sh
+   ssh root@astra-macos networksetup -detectnewhardware
    ```
 
-**It worked if** `ssh root@astra-macos ipconfig getifaddr bnxt0` prints an address. The boot argument `altra_sfp=0` turns the driver off. Design, limits and what to test: [docs/SFP28.md](docs/SFP28.md).
+**It worked if** System Settings > Network lists "Ethernet SFP28 1" with an address, or `ssh root@astra-macos ipconfig getifaddr bnxt0` prints one. The boot argument `altra_sfp=0` turns the driver off. Design, limits and what to test: [docs/SFP28.md](docs/SFP28.md).
 
 ## Test loop
 
