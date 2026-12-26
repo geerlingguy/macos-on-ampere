@@ -491,7 +491,7 @@ The Astra's two SFP28 ports (Broadcom BCM57414) have a driver of ours, because m
    ```bash
    harness/astra-machine astra 51IF300SFQH1 0003:04:00.0 0004:03:00.0 0003:05:00.0 0002:03:00.0,0002:03:00.1
    ```
-3. Plug in a cable. macOS lists the ports in System Settings > Network and asks for their addresses (not tested on the Astra yet). If they aren't there, have it look for new ports:
+3. Plug in a cable. macOS lists the ports in System Settings > Network and asks for their addresses; in the first boot, only once a user had logged in. If they aren't there, have it look for new ports:
 
    ```bash
    ssh root@astra-macos networksetup -detectnewhardware
