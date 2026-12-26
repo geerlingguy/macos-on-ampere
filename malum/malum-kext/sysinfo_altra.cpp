@@ -64,9 +64,14 @@ bool str_eq(const char *a, const char *b) {
 /* Programs that still read 1:
  *   - kernel_task, so that the kernel's own view doesn't change
  *   - watchdogd, which takes a missing watchdog driver only in a VM, and panics macOS if it keeps crashing
- *   - WindowServer, where QuartzCore would pick a 10-bit screen format and shared events, which Windfall lacks */
+ *   - WindowServer, where QuartzCore would pick a 10-bit screen format and shared events, which Windfall lacks
+ *   - bluetoothd, which looks for a Bluetooth chip and quits every 10 s
+ *   - PerfPowerServices, which reads the keys of an SMC that isn't there and keeps a core busy
+ *   - com.apple.WebKit.GPU, which crashes about a second after Safari shows any page
+ *   - mediaanalysisd and visualintelligenced: MPS picks convolutions with 64 textures, Windfall has 16 slots */
 bool sees_vm(const char *process) {
-    static const char *const names[] = {"kernel_task", "watchdogd", "WindowServer"};
+    static const char *const names[] = {"kernel_task", "watchdogd", "WindowServer", "bluetoothd", "PerfPowerServices",
+                                       "com.apple.WebKit.GPU", "mediaanalysisd", "visualintelligenced"};
     for (const char *name : names)
         if (str_eq(process, name)) return true;
     return false;
@@ -89,7 +94,7 @@ extern "C" int malum_hv_vmm_present_hook(void *oidp, void *, int, void *req) {
 void altra_publish_sysinfo() noexcept {
     int vm = 0;
     g_hide_vm = !(kpi_PE_parse_boot_argn("malum_vm", &vm, sizeof(vm)) && vm == 1);
-    klog("[ALTRA-SYSINFO] kern.hv_vmm_present: %s\n", g_hide_vm ? "0, but 1 for watchdogd and WindowServer" : "as booted");
+    klog("[ALTRA-SYSINFO] kern.hv_vmm_present: %s\n", g_hide_vm ? "0, but 1 for watchdogd, WindowServer and a few more" : "as booted");
     publish_production_status();
     kpi_IOCreateThread(mark_en0_primary, nullptr);
 }
