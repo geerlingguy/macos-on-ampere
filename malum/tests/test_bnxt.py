@@ -45,6 +45,9 @@ class TestBnxt(unittest.TestCase):
         """Both ports at once, frames up to MTU 9000 and large sends, checked byte for byte; then the cable is pulled"""
         self.run_model("traffic")
 
+    def test_traffic_not_joined(self) -> None:
+        self.run_model("single")  # altra_sfp_join=0
+
     def test_traffic_short_commands(self) -> None:
         self.run_model("short")
 

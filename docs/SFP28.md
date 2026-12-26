@@ -25,6 +25,11 @@ It runs only if `machines/NAME.conf` names the ports (`harness/astra-machine`, s
 - **Setup is by commands to the card's firmware:** reset, rings, address filter. Requests go to BAR 0, answers come by DMA; doorbells are in BAR 2.
 - **Fixed buffers.** 2048 receive buffers of 10 KB and 4 MB for sending, per port. Frames are copied, so no mbuf waits for the card.
 - **The card does checksums** and cuts large TCP sends (up to 64 KB) into frames. MTU up to 9000.
+- **Joined TCP frames.** Frames of a connection that follow each other reach XNU as one packet of up to 16 KB, 11 full ones at MTU 1500 (`malum-kext/tcp_join.hpp`), because XNU's one input thread per port is the limit. While frames come in numbers, the polling thread waits 12 µs between looks, so there is something to join. **Not tested on the Astra yet.** `altra_sfp_join=0` in the boot arguments turns it off.
+  - Only plain data frames are joined: checksums found right, nothing set but ACK and PSH, and the same acknowledgment, window and options.
+  - Not at MTU 9000, where two frames don't fit in 16 KB, and not while a bridge or `tcpdump` listens to everything.
+  - `netstat -I bnxt0` counts a joined packet as one.
+  - If macOS forwards packets (Internet Sharing from `bnxt0`), joined ones are probably too large for the other side. Not tested; turn joining off for that.
 - **Listed for macOS.** configd makes a network service from an `IONetworkInterface` object only, so `eth_list_altra.cpp` publishes one per port, below an object for the controller with its MAC address and link. They only describe the port. The method is Malum's for the Pi's port (`eth_registry.cpp`). The names, "Ethernet SFP28 1" and "Ethernet SFP28 2", come from `IOLocation`. It works (`sfp28-3`). In that first boot the services appeared, and `bnxt0` got its address, only once a user had logged in; macOS has saved them since, and whether a later boot has them before login isn't tested. macOS puts the new ports first in its service order, so the default route goes over `bnxt0` when it's connected. If listing fails, the ports still work, and the log says `not listed as a network port`.
 - **DMA** goes past the SMMU, which must be off or in bypass; if it isn't, the driver says so and leaves the card alone. It turns No Snoop and relaxed ordering off, as for the NVMe drive and the GPU.
 
@@ -76,9 +81,9 @@ Cable from one port to the other, both links at 25 Gb/s (`bnxt-loop.sh`). The As
 
 ## Tested without the Astra
 
-`cd malum && python3 -m unittest tests.test_bnxt tests.test_pack_altra`
+`cd malum && python3 -m unittest tests.test_bnxt tests.test_tcp_join tests.test_pack_altra`
 
-It needs an arm64 Linux host, or `aarch64-linux-gnu-g++` and `qemu-aarch64`. The whole driver runs against `tests/bnxt_model.cpp`, which plays the card, the cable and macOS's network stack:
+`test_tcp_join` runs anywhere with a C++ compiler: random interleaved connections with lost, odd and damaged frames, every byte and header compared. The rest needs an arm64 Linux host, or `aarch64-linux-gnu-g++` and `qemu-aarch64`. The whole driver runs against `tests/bnxt_model.cpp`, which plays the card, the cable and macOS's network stack:
 
 - Both ports at once, thousands of frames each up to MTU 9000, TCP and UDP over IPv4 and IPv6, large sends; every TCP byte and checksum compared.
 - Bad frames, no mbufs, both rings full, the cable pulled and put back.
@@ -106,7 +111,8 @@ Steps 1 to 4 and 7 passed in `sfp28-1` and `sfp28-2`, and step 8 in `sfp28-3`, e
 6. Pull the cable for 30 s and put it back.
 7. Without a second 25 Gb/s machine: an SFP28 cable from one port to the other, and `altra-setup/bnxt-loop.sh`, which makes macOS send its own traffic over the cable. Both ends then share the Astra's CPUs.
 8. The log has `bnxt0: listed` and `bnxt1: listed`. `networksetup -listallhardwareports` shows both ports with their MAC addresses, and System Settings > Network shows them. With a cable, `bnxt0` gets its address without a command, also after a restart and after pulling the cable. `ioreg -l` and `system_profiler SPNetworkDataType` finish. The I210 is still `en1`.
+9. Joined frames: `iperf3` plain, `--reverse` and `--bidir` at MTU 1500, against the [numbers above](#both-directions-at-once), with `dlil_input_bnxt0`'s CPU time; 300 pings; a large copy each way with SHA-256; and the same `--bidir` with `altra_sfp_join=0` if the numbers leave doubt.
 
 ## Next, if needed
 
-- Joining received TCP frames into larger packets before XNU gets them, as Linux does (GRO). More receive queues wouldn't take work off XNU's input thread.
+- Packets larger than 16 KB, from several mbufs, which would also join frames at MTU 9000. More receive queues wouldn't take work off XNU's input thread.
