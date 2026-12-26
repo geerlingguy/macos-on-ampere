@@ -33,9 +33,9 @@ options="-Dbuildtype=release -Dgallium-drivers=llvmpipe,softpipe -Dvulkan-driver
 cd "$W"
 # Each patched tree keeps a sum of what it was made from, written last: without it, the tree isn't done
 # Windfall's patches for the AIR front end, in the order and choice of its renderer/test/test_app_copies.sh (llvmpipe too)
-air_patches=("$wf"/radeonsi/{air,air-textures,air-compare,air-levels,air-depth,air-swizzle,air-copies,air-results,air-aspects,air-provoking,air-clip,air-functions,air-constants,air-raster-order,air-bicubic,air-texture-buffers,air-tiles,air-thread-order,air-tensors,air-streams,air-rays,air-reflection}.patch)
+air_patches=("$wf"/radeonsi/{air,air-textures,air-compare,air-levels,air-depth,air-swizzle,air-copies,air-results,air-aspects,air-provoking,air-clip,air-functions,air-constants,air-raster-order,air-bicubic,air-texture-buffers,air-tiles,air-thread-order,air-tensors,air-streams,air-rays,air-reflection,air-features,air-antialiasing,air-imageblocks,air-tessellation,air-commands,air-mesh,air-layers,air-handles,air-numbers,air-tables,air-corners,air-slots}.patch)
 air_sum() { { echo "$air_commit"; cat "${air_patches[@]}"; } | sha256sum; }
-mesa_sum() { { echo "$mesa_commit"; cat "$wf/radeonsi/mesa.patch"; } | sha256sum; }
+mesa_sum() { { echo "$mesa_commit loop-entries-1"; cat "$wf/radeonsi/mesa.patch"; } | sha256sum; }
 # patch_mesa DIR: Mesa's own files as at mesa_commit, with mesa.patch applied. Rewrites only the files that change,
 # so ninja rebuilds only those
 patch_mesa() {
@@ -43,6 +43,8 @@ patch_mesa() {
   git -C "$1" checkout -q -f "$mesa_commit"
   git -C "$1" clean -fdq -e /src/compiler/air # files that the old patch added
   git -C "$1" apply "$wf/radeonsi/mesa.patch"
+  # A loop with several entries needs its path variable, as in Windfall's radeonsi/build.sh
+  perl -0pi -e 's/bool need_var = !\(is_domminated/bool need_var = level->irreducible || !(is_domminated/ or die "nir_lower_goto_ifs.c: need_var not found\n"' "$1/src/compiler/nir/nir_lower_goto_ifs.c"
   mesa_sum > "$1/.mesa.patch.sha"
 }
 # fetch_air DIR: DarwinTV's AIR front end into DIR, with air_patches applied

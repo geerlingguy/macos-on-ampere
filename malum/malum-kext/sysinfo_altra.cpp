@@ -66,11 +66,9 @@ bool str_eq(const char *a, const char *b) {
  *   - watchdogd, which takes a missing watchdog driver only in a VM, and panics macOS if it keeps crashing
  *   - WindowServer, where QuartzCore would pick a 10-bit screen format and shared events, which Windfall lacks
  *   - bluetoothd, which looks for a Bluetooth chip and quits every 10 s
- *   - PerfPowerServices, which reads the keys of an SMC that isn't there and keeps a core busy
- *   - mediaanalysisd and visualintelligenced: MPS picks convolutions with 64 textures, Windfall has 16 slots */
+ *   - PerfPowerServices, which reads the keys of an SMC that isn't there and keeps a core busy */
 bool sees_vm(const char *process) {
-    static const char *const names[] = {"kernel_task", "watchdogd", "WindowServer", "bluetoothd", "PerfPowerServices",
-                                       "mediaanalysisd", "visualintelligenced"};
+    static const char *const names[] = {"kernel_task", "watchdogd", "WindowServer", "bluetoothd", "PerfPowerServices"};
     for (const char *name : names)
         if (str_eq(process, name)) return true;
     return false;
