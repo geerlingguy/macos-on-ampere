@@ -67,11 +67,10 @@ bool str_eq(const char *a, const char *b) {
  *   - WindowServer, where QuartzCore would pick a 10-bit screen format and shared events, which Windfall lacks
  *   - bluetoothd, which looks for a Bluetooth chip and quits every 10 s
  *   - PerfPowerServices, which reads the keys of an SMC that isn't there and keeps a core busy
- *   - com.apple.WebKit.GPU, which crashes about a second after Safari shows any page
  *   - mediaanalysisd and visualintelligenced: MPS picks convolutions with 64 textures, Windfall has 16 slots */
 bool sees_vm(const char *process) {
     static const char *const names[] = {"kernel_task", "watchdogd", "WindowServer", "bluetoothd", "PerfPowerServices",
-                                       "com.apple.WebKit.GPU", "mediaanalysisd", "visualintelligenced"};
+                                       "mediaanalysisd", "visualintelligenced"};
     for (const char *name : names)
         if (str_eq(process, name)) return true;
     return false;
