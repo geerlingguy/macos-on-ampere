@@ -60,6 +60,7 @@ Steps 1 to 3 passed in `sfp28-1`. Record each boot in [BRINGUP-LOG.md](BRINGUP-L
 4. **With a cable** to another 25 Gb/s machine: `link up 25000 Mbit/s`, then an address, and 300 pings without a loss.
 5. Copy 30 GB each way and compare SHA-256, at MTU 1500 and 9000. Measure with `iperf3`, 1 and 4 streams, each port alone and both together, and the same from Linux on the Astra. Look for `frames missed` and `transmit ring full` in the log.
 6. Pull the cable for 30 s and put it back.
+7. Without a second 25 Gb/s machine: an SFP28 cable from one port to the other, and `altra-setup/bnxt-loop.sh` (not run yet), which makes macOS send its own traffic over the cable. Both ends then share the Astra's CPUs.
 
 ## Next, if needed
 
