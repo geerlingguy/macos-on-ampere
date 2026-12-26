@@ -10,17 +10,6 @@
  *   - Proceeds straight into _IOFindBSDRoot() so APFS mounts the root volume cleanly!
  */
 
-#ifdef TARGET_ALTRA
-/* Altra build: the NVMe driver, always on, and the desktop's display with boot-arg altra_desktop=1. */
-#include "netdisk.hpp"
-#include "nvme_bcm2712.hpp"
-#include "trap_census.hpp"
-#include "vma2_kpi.hpp"
-void altra_start_graphics() noexcept; /* graphics_altra.cpp */
-void altra_publish_sysinfo() noexcept; /* sysinfo_altra.cpp */
-/* boot_device.cpp asks; Malum's disk over the network is Pi 5 only. */
-bool malum::netdisk::is_root() noexcept { return false; }
-#else
 #include "addon_slot.h"
 #include "apple_usb.hpp"
 #include "bluetooth_cyw43455.hpp"
@@ -52,7 +41,6 @@ bool malum::netdisk::is_root() noexcept { return false; }
 #include "vc_mailbox.hpp"
 #include "led_bcm2712.hpp"
 #include "vma2_kpi.hpp"
-#endif
 
 /* -mstrict-align (build_malum_kext.py) makes clang call these for struct copies and initializers it
  * cannot prove aligned. Volatile byte access keeps clang from turning the loops back into calls. */
@@ -98,7 +86,6 @@ __asm__(".text\n"
         "  ldp x29, x30, [sp], #16\n"
         "  ret\n");
 
-#ifndef TARGET_ALTRA
 /* The platform device already exists at bsd_init. Replace only the public
  * OSString. The device tree and the platform UUID keep their original values. */
 static void publish_board_serial() noexcept {
@@ -145,6 +132,10 @@ static void addon_release(uintptr_t owner) {
     malum::display::scanout_release(owner);
 }
 
+static void addon_monitor(const uint8_t *edid) {
+    malum::display::addon_monitor(edid);
+}
+
 static const addon_host kAddonHost = {
     .bytes = sizeof(addon_host),
     .reserved = 0,
@@ -154,6 +145,7 @@ static const addon_host kAddonHost = {
     .scanout_target = addon_target,
     .scanout_flip = addon_flip,
     .scanout_release = addon_release,
+    .monitor = addon_monitor,
 };
 
 static void start_addon() noexcept {
@@ -161,7 +153,6 @@ static void start_addon() noexcept {
     if (entry)
         reinterpret_cast<addon_entry_t>(reinterpret_cast<uintptr_t>(&malum_addon_slot) + entry)(&kAddonHost);
 }
-#endif
 
 extern "C" int malum_pi5_before_find_bsd_root(char *rootName, unsigned int rootNameSize, uint32_t *rootDev,
                                               uint32_t *flags) {
@@ -169,15 +160,6 @@ extern "C" int malum_pi5_before_find_bsd_root(char *rootName, unsigned int rootN
     static bool s_pi5_active = false;
     if (!s_initialized) {
         s_initialized = true;
-#ifdef TARGET_ALTRA
-        if (!malum::nvme::register_nvme()) malum::klog("[ALTRA-NVME] no NVMe disk\n");
-        altra_publish_sysinfo();
-        int desktop = 0;
-        if (kpi_PE_parse_boot_argn("altra_desktop", &desktop, sizeof(desktop)) && desktop == 1) altra_start_graphics();
-        /* Before the root mounts: the EL1 shim's corecrypto flag, and the opt-in census (malum_trapstat=1). */
-        (void)malum::trap_census::configure_shim();
-        (void)malum::trap_census::start();
-#else
         int is_pi5 = 0;
         if (kpi_PE_parse_boot_argn("malum_pi5", &is_pi5, sizeof(is_pi5)) && is_pi5 == 1) {
             s_pi5_active = true;
@@ -223,6 +205,7 @@ extern "C" int malum_pi5_before_find_bsd_root(char *rootName, unsigned int rootN
             if (stages.v3d) stages.accelerator = malum::v3d_svc::register_service();
             const uint32_t ms_v3d = elapsed_ms(t0);
             (void)malum::sdhci::enable_interrupt();
+            (void)malum::nvme::enable_interrupt();
 
             t0 = malum::now_usec();
             malum::klog("[MALUM-PI5] Stage 4: BCM2712 HDMI Display (IOBootFramebuffer)...\n");
@@ -310,23 +293,18 @@ extern "C" int malum_pi5_before_find_bsd_root(char *rootName, unsigned int rootN
                         ms_usb, ms_wifi, ms_pwr);
             malum::klog("[MALUM-PI5] BCM2712 hardware bring-up complete -> entering IOFindBSDRoot\n");
         }
-#endif
     }
     const int status = kpi_IOFindBSDRoot(rootName, rootNameSize, rootDev, flags);
     if (s_pi5_active) {
-#ifndef TARGET_ALTRA
         if (rootName && rootNameSize) {
             const uint64_t root_id = malum::bootdev::root_resolved(rootName);
             if (status == 0) malum::bootdev::publish_boot_uuid(root_id);
         }
         malum::usb_stor::root_device_resolved();
         malum::sdhci::root_device_resolved();
-#endif
         malum::nvme::root_device_resolved();
-#ifndef TARGET_ALTRA
         malum::netdisk::root_device_resolved();
         if (status == 0 && rootName && rootNameSize) malum::nvram::root_device_resolved(rootName);
-#endif
     }
     return status;
 }

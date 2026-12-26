@@ -267,7 +267,8 @@ static int flagm_site_rewrite(uint64_t pc, uint64_t pa, uint64_t kva, uint32_t w
     if (kept == 0) return 0;
     volatile uint64_t *slot = &kept[flagm_kept_slot(pa)];
     if (*slot == (pa | 1ULL)) return 0;
-    int ok = (at_el0(pc, 1) & 1ULL) != 0ULL; /* not writable by EL0 */
+    /* Translated code only (a native app's page is signed), and not writable by EL0. */
+    int ok = current_thread_translated() && (at_el0(pc, 1) & 1ULL) != 0ULL;
     if (ok)
         ok = flagm_site_nop((const volatile uint32_t *)(kva & ~0x3fffULL), 0x1000u,
                             (uint32_t)(kva & 0x3fffULL) >> 2, FS_OPT_CALLS, 0);
@@ -346,14 +347,9 @@ static int shim_translate(arm_saved_state64_t *ss, uint64_t pc, struct shim_note
             note->disp = CENSUS_WORD_REWRITE;
         return SHIM_HANDLED;
     }
-    /* Apple's AFPCR_EL0 (S3_6_C15_C2_5), which translated x86_64 code reads and writes to follow MXCSR.
-     * The A76 has no such register and its EL0 accesses arrive here as undefined instructions. Read 0
-     * and ignore writes, as the EL2 handler does for the kernel's accesses (perl died on the read). */
-    if ((w & 0xffffffe0u) == 0xd53ef2a0u || (w & 0xffffffe0u) == 0xd51ef2a0u) {
-        if (w & (1u << 21)) set_reg(ss, w & 31u, 0ULL);
-        ss->pc += 4;
-        return SHIM_HANDLED;
-    }
+    /* Apple's AFPCR_EL0, which translated x86_64 code reads and writes to follow MXCSR (nep_emulate.h). */
+    const uint32_t next = (pc & 0xfffULL) != 0xffcULL ? *(volatile uint32_t *)(kva + 4ULL) : 0u;
+    if (nep_afpcr(ss, w, next) == SHIM_HANDLED) return SHIM_HANDLED;
     /* Scalar FP instructions a patched Rosetta translator marked (nep_emulate.h). The markers are
      * UNALLOCATED encodings; native code that executes one still gets SIGILL. */
     if (current_thread_translated() && nep_emulate(ss, w) == SHIM_HANDLED) return SHIM_HANDLED;
@@ -392,9 +388,10 @@ static int shim_translate(arm_saved_state64_t *ss, uint64_t pc, struct shim_note
         uint64_t kva_page = kva & ~0x3fffULL;
         uint64_t par_w = 1;
         __asm__ volatile("at s1e1w, %1\nisb\nmrs %0, par_el1\n" : "=r"(par_w) : "r"(kva_page) : "memory");
-        int cnt = (par_w & 1ULL) ? -1
-                                 : tier1_rewrite_page((volatile uint32_t *)kva_page,
-                                                      (abi_flags() & TRAP_ABI_FLAG_CORECRYPTO_RW) != 0ULL);
+        int cnt = ((par_w & 1ULL) || tier1_keep_page((volatile uint32_t *)kva_page, repl))
+                      ? -1
+                      : tier1_rewrite_page((volatile uint32_t *)kva_page,
+                                           (abi_flags() & TRAP_ABI_FLAG_CORECRYPTO_RW) != 0ULL);
         if (cnt < 0) {
             if (repl == 0xd5033fdfu) __asm__ volatile("isb" ::: "memory");
             note->disp = CENSUS_EMUL_TIER1;
@@ -607,11 +604,11 @@ __attribute__((section(".text.entry"))) int malum_arm64e_el1_shim(arm_saved_stat
     return rc;
 }
 
-/* flagm_fast.S calls this from the EL0 vector for FJCVTZS and FRINT<32|64><Z|X>, with v holding the live Vn
- * (see fp_fast_regs). Integer-only like the rest of the shim, so it leaves the live V registers alone. */
+/* flagm_fast.S calls this from the EL0 vector for FJCVTZS, FRINT<32|64><Z|X> and Rosetta's estimate markers, with
+ * v holding the live Vn (see fp_vector_regs). Integer-only like the rest of the shim, so it leaves the live V registers alone. */
 uint32_t flagm_fp_regs(uint32_t w, uint64_t v[2], uint32_t fpcr);
 uint32_t flagm_fp_regs(uint32_t w, uint64_t v[2], uint32_t fpcr) {
-    return fp_fast_regs(w, v, fpcr);
+    return fp_vector_regs(w, v, fpcr);
 }
 
 /*
@@ -821,36 +818,3 @@ __attribute__((section(".text.gicv2"))) uint64_t malum_gicv2_sleh_irq_hook(void)
     }
     return ic;
 }
-
-#ifdef MALUM_ROSETTA_TIMEBASE
-/* inject_el1_shim.py --rosetta-timebase points the exit of cs_validate_page (vma2 26B131) here. XNU calls it for
- * every signed file page it reads in, so an evicted page is changed again when it comes back. x23 is the page's
- * address in the kernel; ordinary file pages are in the direct map. The write leaves the page clean. */
-#include "rosetta_timebase.h"
-
-__asm__(".pushsection .text.rosetta, \"ax\"\n"
-        ".global rosetta_cs_exit\n"
-        "rosetta_cs_exit:\n"
-        "    mov x0, x23\n"
-        "    mov x1, x24\n"
-        "    bl rosetta_timebase_page\n"
-        "    ldp x29, x30, [sp, #80]\n" /* the instruction the hook replaced */
-        "    b cs_validate_page_exit_next\n"
-        ".popsection\n");
-
-__attribute__((used)) void rosetta_timebase_page(uint64_t kva, uint64_t file_off) {
-    uint64_t hz, par, daif;
-    if (kva == 0ULL || (kva & 0x3fffULL) != 0ULL) return;
-    __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(hz));
-    uint32_t at = rosetta_timebase_fix((volatile uint32_t *)kva, file_off, hz, 0);
-    if (at == 0u) return;
-    /* Unlike the trap handlers above, this can be preempted, and another thread's AT would replace PAR_EL1. */
-    __asm__ volatile("mrs %1, daif\nmsr daifset, #0xf\nat s1e1w, %2\nisb\nmrs %0, par_el1\nmsr daif, %1"
-                     : "=&r"(par), "=&r"(daif) : "r"(kva) : "memory");
-    if (par & 1ULL) return;
-    (void)rosetta_timebase_fix((volatile uint32_t *)kva, file_off, hz, 1);
-    __asm__ volatile("dc cvau, %0\ndc cvau, %1\ndsb ish\nic ialluis\ndsb ish\nisb"
-                     ::"r"(kva + at), "r"(kva + at + 4u) : "memory");
-    hvc_crumb(0x2500ULL, file_off + at, hz);
-}
-#endif

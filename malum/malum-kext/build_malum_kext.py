@@ -34,6 +34,10 @@ import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "malum-xlate"))
+import clang_tools  # noqa: E402
+import elflink  # noqa: E402
+
 VIRT_BASE = 0xfffffe0007004000
 KEXT_RO_VA = 0xfffffe0008d00000
 KEXT_RO_MAX = 0x40000
@@ -551,123 +555,19 @@ def inject_kext_regions(
         check_unused(kc, "RW2", KEXT_RW2_VA, KEXT_RW2_MAX)
 
 
-def main() -> None:
-    here = Path(__file__).resolve().parent
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--kc-ref", type=Path,
-                    default=Path(os.environ.get("MALUM_KC_REF", "build/work/vma2_arm64.img")))
-    ap.add_argument("--kc-in", type=Path,
-                    default=Path(os.environ.get("MALUM_KC_IN", "build/work/vma2_arm64_e.img")))
-    ap.add_argument("--kc-out", type=Path,
-                    default=Path(os.environ.get("MALUM_KC_IN", "build/work/vma2_arm64_e.img")))
-    ap.add_argument("--build-dir", type=Path,
-                    default=Path(os.environ.get("MALUM_BUILD_DIR", "build/malum-kext")))
-    ap.add_argument("--compile-only", action="store_true",
-                    help="Compile and link ELF without modifying kernelcache")
-    ap.add_argument("--synthetic-kpi", action="store_true",
-                    help="Use synthetic KPI stubs for CI/host -Werror compile checks without Apple kernelcache")
-    ap.add_argument("--apple-usb", action="store_true",
-                    help="Hand the RP1 xHCI controllers to Apple's USB stack (docs/APPLE-USB-STACK.md); "
-                         "the boot image also needs apple_usb_dt.py")
-    ap.add_argument("--altra", action="store_true", help="Ampere Altra: the NVMe driver, Apple's USB stack and the display")
-    ap.add_argument("--brk-test-ro", action="store_true",
-                    help="Keep .rodata in RX and fill the FairPlayIOKit RO slot with BRK #0x4d4c "
-                         "to prove the RO slot is dead on hardware")
-    ap.add_argument("--jobs", type=int, default=os.cpu_count() or 1, help="compilers to run at once")
-    args = ap.parse_args()
-    sources = ["nvme_bcm2712.cpp", "usb_altra.cpp", "gpu_pci_altra.cpp", "i210_pci_altra.cpp", "../windfall/kernel/windfall_accel.cpp", "iomfb_pi5.cpp", "graphics_altra.cpp",
-               "sysinfo_altra.cpp", "malum_pi5_entry.cpp", "nvme_smart_uc.cpp", "boot_device.cpp", "osmetaclass_lock.cpp",
-               "trap_census.cpp", "status_bcm2712.cpp"] if args.altra else SOURCES
+LINK_ROOTS = ("malum_hv_vmm_present_hook", "malum_halt_hook")  # called only through patched kernel code
 
-    if args.synthetic_kpi and not args.compile_only:
-        raise SystemExit(
-            "ERROR: --synthetic-kpi is restricted to --compile-only verification "
-            "and cannot patch or emit deployable hardware images."
-        )
 
-    unknown_opt = sorted((SPEED_OPT_SOURCES | COMPACT_OPT_SOURCES) - set(SOURCES))
-    if unknown_opt:
-        raise SystemExit(f"ERROR: optimisation sets contain unknown files: {unknown_opt}")
-    overlap_opt = sorted(SPEED_OPT_SOURCES & COMPACT_OPT_SOURCES)
-    if overlap_opt:
-        raise SystemExit(f"ERROR: sources listed in both -O2 and -Oz sets: {overlap_opt}")
-
-    missing_tools = [t for t in ("clang++", "ld.lld", "llvm-objcopy", "llvm-nm") if shutil.which(t) is None]
-    if missing_tools:
-        raise SystemExit(
-            f"ERROR: missing required toolchain binaries in PATH: {', '.join(missing_tools)}"
-        )
-
-    build = args.build_dir
-    build.mkdir(parents=True, exist_ok=True)
-
-    # 1. Auto-generate KPI linker script and vtable slot header
-    kpi_cmd = ["python3", str(here / "gen_vma2_kpi.py"), "--out-dir", str(build)]
-    kpi_cmd += ["--synthetic"] if args.synthetic_kpi else ["--kc", str(args.kc_ref)]
-    subprocess.run(kpi_cmd, check=True)
-
-    # 2. Compile every C++20 translation unit with strict zero-warning flags and per-file opt policy
-    objs: list[Path] = []
-    cflags = [
-        "clang++",
-        "--target=aarch64-none-elf",
-        "-std=c++20",
-        "-ffreestanding",
-        "-nostdinc++",
-        # XNU reserves x18 and may clobber it across an interrupt.
-        "-ffixed-x18",
-        "-fno-unroll-loops",
-        "-nostdlib",
-        "-ffunction-sections",
-        "-fdata-sections",
-        "-mcpu=cortex-a76",
-        "-mgeneral-regs-only",
-        # Keep x29 as a valid frame pointer for XNU stack unwinding.
-        "-fno-omit-frame-pointer",
-        # DMA rings and buffers are ml_io_map()ped as Device memory, where misaligned accesses fault;
-        # without this, clang merges byte loads (e.g. read_le16 at an odd offset) into ldurh.
-        "-mstrict-align",
-        "-fno-pic",
-        "-fno-pie",
-        "-fno-exceptions",
-        "-fno-rtti",
-        "-fno-stack-protector",
-        "-fno-threadsafe-statics",
-        "-fno-use-cxa-atexit",
-        "-fno-builtin",
-        "-Wall",
-        "-Wextra",
-        "-Werror",
-        f"-I{here}",
-        f"-I{build}",
-        *(["-DTARGET_ALTRA"] if args.altra else []),
-        # Windfall's accelerator, with the Altra's glue (windfall/hosts/malum).
-        *([f"-I{here.parent / 'windfall' / d}" for d in ("kernel", "include", "hosts/malum")] if args.altra else []),
-    ]
-    if os.environ.get("MALUM_BT_TEST") == "1":  # Bluetooth UART self-test at start-up, for test images
-        cflags.append("-DMALUM_BT_TEST")
-    commands = []
-    for src_name in sources:
-        obj = build / (Path(src_name).stem + ".o")
-        commands.append([*cflags, opt_flag_for_source(src_name), "-c", str(here / src_name), "-o", str(obj)])
-        objs.append(obj)
-    compile_all(commands, args.jobs)
-
-    # 3. Link into exact FairPlayIOKit RO (.rodata), RX (.text), and RW (.data + .bss) addresses
-    ld_path = build / "pi5_kext.ld"
-    ld_path.write_text(generate_linker_script(build / "vma2_kpi_addrs.ld", brk_test_ro=args.brk_test_ro))
-
+def lld_link(build: Path, ld_path: Path, objs: list[Path], args) -> tuple[bytes, bytes, bytes, bytes, dict[str, int]]:
+    """Link with ld.lld and return the RO, RX, RW and RX2 bytes and the symbols."""
     elf_name = "pi5_kext_SYNTHETIC_DO_NOT_DEPLOY.elf" if args.synthetic_kpi else "pi5_kext.elf"
     elf_path = build / elf_name
     subprocess.run(
         ["ld.lld", "-T", str(ld_path), "--gc-sections", "--icf=safe", "-z", "max-page-size=16384",
-         "-u", "malum_hv_vmm_present_hook",
-         *([] if args.altra else ["-u", "malum_halt_hook"]),  # Pi 5 only: the shutdown quiesce
-         *[str(o) for o in objs], "-o", str(elf_path)],
+         *(x for root in LINK_ROOTS for x in ("-u", root)), *[str(o) for o in objs], "-o", str(elf_path)],
         check=True,
     )
 
-    # 4. Extract RO, RX, and RW payloads and verify symbol & size invariants
     ro_bin = build / ("pi5_kext_ro.synthetic.tmp" if args.synthetic_kpi else "pi5_kext_ro.bin")
     rx_bin = build / ("pi5_kext_rx.synthetic.tmp" if args.synthetic_kpi else "pi5_kext_rx.bin")
     rw_bin = build / ("pi5_kext_rw.synthetic.tmp" if args.synthetic_kpi else "pi5_kext_rw.bin")
@@ -716,6 +616,118 @@ def main() -> None:
         rx_bin.unlink(missing_ok=True)
         rw_bin.unlink(missing_ok=True)
         rx2_bin.unlink(missing_ok=True)
+    return ro_bytes, rx_bytes, rw_bytes, rx2_bytes, syms
+
+
+def main() -> None:
+    here = Path(__file__).resolve().parent
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--kc-ref", type=Path,
+                    default=Path(os.environ.get("MALUM_KC_REF", "build/work/vma2_arm64.img")))
+    ap.add_argument("--kc-in", type=Path,
+                    default=Path(os.environ.get("MALUM_KC_IN", "build/work/vma2_arm64_e.img")))
+    ap.add_argument("--kc-out", type=Path,
+                    default=Path(os.environ.get("MALUM_KC_IN", "build/work/vma2_arm64_e.img")))
+    ap.add_argument("--build-dir", type=Path,
+                    default=Path(os.environ.get("MALUM_BUILD_DIR", "build/malum-kext")))
+    ap.add_argument("--compile-only", action="store_true",
+                    help="Compile and link ELF without modifying kernelcache")
+    ap.add_argument("--synthetic-kpi", action="store_true",
+                    help="Use synthetic KPI stubs for CI/host -Werror compile checks without Apple kernelcache")
+    ap.add_argument("--apple-usb", action="store_true",
+                    help="Hand the RP1 xHCI controllers to Apple's USB stack (docs/APPLE-USB-STACK.md); "
+                         "the boot image also needs apple_usb_dt.py")
+    ap.add_argument("--brk-test-ro", action="store_true",
+                    help="Keep .rodata in RX and fill the FairPlayIOKit RO slot with BRK #0x4d4c "
+                         "to prove the RO slot is dead on hardware")
+    ap.add_argument("--jobs", type=int, default=os.cpu_count() or 1, help="compilers to run at once")
+    args = ap.parse_args()
+
+    if args.synthetic_kpi and not args.compile_only:
+        raise SystemExit(
+            "ERROR: --synthetic-kpi is restricted to --compile-only verification "
+            "and cannot patch or emit deployable hardware images."
+        )
+
+    unknown_opt = sorted((SPEED_OPT_SOURCES | COMPACT_OPT_SOURCES) - set(SOURCES))
+    if unknown_opt:
+        raise SystemExit(f"ERROR: optimisation sets contain unknown files: {unknown_opt}")
+    overlap_opt = sorted(SPEED_OPT_SOURCES & COMPACT_OPT_SOURCES)
+    if overlap_opt:
+        raise SystemExit(f"ERROR: sources listed in both -O2 and -Oz sets: {overlap_opt}")
+
+    own_linker = clang_tools.enabled()
+    needed_tools = ("clang++",) if own_linker else ("clang++", "ld.lld", "llvm-objcopy", "llvm-nm")
+    missing_tools = [t for t in needed_tools if shutil.which(t) is None]
+    if missing_tools:
+        raise SystemExit(
+            f"ERROR: missing required toolchain binaries in PATH: {', '.join(missing_tools)}"
+        )
+
+    build = args.build_dir
+    build.mkdir(parents=True, exist_ok=True)
+
+    # 1. Auto-generate KPI linker script and vtable slot header
+    kpi_cmd = [sys.executable, str(here / "gen_vma2_kpi.py"), "--out-dir", str(build)]
+    kpi_cmd += ["--synthetic"] if args.synthetic_kpi else ["--kc", str(args.kc_ref)]
+    subprocess.run(kpi_cmd, check=True)
+
+    # 2. Compile every C++20 translation unit with strict zero-warning flags and per-file opt policy
+    objs: list[Path] = []
+    cflags = [
+        "clang++",
+        "--target=aarch64-none-elf",
+        "-std=c++20",
+        "-ffreestanding",
+        "-nostdinc++",
+        # XNU reserves x18 and may clobber it across an interrupt.
+        "-ffixed-x18",
+        "-fno-unroll-loops",
+        "-nostdlib",
+        "-ffunction-sections",
+        "-fdata-sections",
+        "-mcpu=cortex-a76",
+        "-mgeneral-regs-only",
+        # Keep x29 as a valid frame pointer for XNU stack unwinding.
+        "-fno-omit-frame-pointer",
+        # DMA rings and buffers are ml_io_map()ped as Device memory, where misaligned accesses fault;
+        # without this, clang merges byte loads (e.g. read_le16 at an odd offset) into ldurh.
+        "-mstrict-align",
+        "-fno-pic",
+        "-fno-pie",
+        "-fno-exceptions",
+        "-fno-rtti",
+        "-fno-stack-protector",
+        "-fno-threadsafe-statics",
+        "-fno-use-cxa-atexit",
+        "-fno-builtin",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        f"-I{here}",
+        f"-I{build}",
+    ]
+    if os.environ.get("MALUM_BT_TEST") == "1":  # Bluetooth UART self-test at start-up, for test images
+        cflags.append("-DMALUM_BT_TEST")
+    commands = []
+    for src_name in SOURCES:
+        obj = build / (Path(src_name).stem + ".o")
+        commands.append([*cflags, opt_flag_for_source(src_name), "-c", str(here / src_name), "-o", str(obj)])
+        objs.append(obj)
+    compile_all(commands, args.jobs)
+
+    # 3. Link into exact FairPlayIOKit RO (.rodata), RX (.text), and RW (.data + .bss) addresses
+    ld_path = build / "pi5_kext.ld"
+    ld_path.write_text(generate_linker_script(build / "vma2_kpi_addrs.ld", brk_test_ro=args.brk_test_ro))
+
+    # 4. Get the RO, RX, and RW payloads and verify symbol & size invariants
+    if own_linker:
+        linked = elflink.link([(str(o), o.read_bytes()) for o in objs], ld_path.read_text(), keep=LINK_ROOTS, gc=True)
+        ro_bytes = b"" if args.brk_test_ro else linked.data(".rodata")
+        rx_bytes = linked.binary(".text", ".rodata") if args.brk_test_ro else linked.data(".text")
+        rw_bytes, rx2_bytes, syms = linked.data(".data"), linked.data(".text_far"), linked.symbols
+    else:
+        ro_bytes, rx_bytes, rw_bytes, rx2_bytes, syms = lld_link(build, ld_path, objs, args)
 
     ro_span = syms["_ro_end"] - KEXT_RO_VA
     rx_span = syms["_rx_end"] - KEXT_RX_VA
@@ -729,7 +741,7 @@ def main() -> None:
             f"ERROR: malum_trap_census_abi at {syms['malum_trap_census_abi']:#x}, "
             f"the EL1 shim expects it at {KEXT_RW_VA:#x}"
         )
-    vmm_hook_va = syms.get("malum_hv_vmm_present_hook")
+    vmm_hook_va = syms["malum_hv_vmm_present_hook"]
 
     validate_region_sizes(len(ro_bytes), ro_span, len(rx_bytes), rx_span, rw_span,
                           rx2_span=rx2_span, rw2_span=rw2_span)
@@ -777,7 +789,7 @@ def main() -> None:
     ref = args.kc_ref.read_bytes()
     kc_syms, _ = gen_vma2_kpi.load_symbols(args.kc_ref)
 
-    # Patch sysctl_hv_vmm_present -> malum_hv_vmm_present_hook (Pi 5: for bluetoothd; Altra: sysinfo_altra.cpp)
+    # Patch sysctl_hv_vmm_present -> malum_hv_vmm_present_hook (no-op unless malum_bt=1)
     vmm_target_va = gen_vma2_kpi.find_sysctl_hv_vmm_present(ref, kc_syms)
     vmm_off = vmm_target_va - VIRT_BASE
     cur_vmm = struct.unpack_from("<I", kc, vmm_off)[0]
@@ -792,15 +804,15 @@ def main() -> None:
     if cur_vmm not in (0xD503237F, 0xD503245F, new_vmm) and not cur_is_kext_b:
         raise RuntimeError(f"Unexpected instruction at sysctl_hv_vmm_present {vmm_target_va:#x}: {cur_vmm:#010x}")
     struct.pack_into("<I", kc, vmm_off, new_vmm)
-    if not args.altra:
-        halt_va = hook_halt(kc, syms["malum_halt_hook"])
-        print(f"[PI5-KEXT] halt hook: {f'{halt_va:#x}' if halt_va else 'none, halt_all_cpus is not the shim version'}")
 
-    if args.apple_usb or args.altra:
+    halt_va = hook_halt(kc, syms["malum_halt_hook"])
+    print(f"[PI5-KEXT] halt hook: {f'{halt_va:#x}' if halt_va else 'none, halt_all_cpus is not the shim version'}")
+
+    if args.apple_usb:
         import apple_usb_patches
         set_spec = gen_vma2_kpi.find_iodmacommand_set_specification(ref, kc_syms)
         for line in apple_usb_patches.apply(kc, ref, kc_syms, set_spec, syms,
-                                            KEXT_RX_VA, KEXT_RX_VA + KEXT_RX_MAX, args.altra):
+                                            KEXT_RX_VA, KEXT_RX_VA + KEXT_RX_MAX):
             print(f"[PI5-KEXT] apple-usb {line}")
         layout = {"msi_frame_va": hex(syms["malum_apple_usb_msi_frame"])}
         (build / "apple_usb.json").write_text(json.dumps(layout, indent=2) + "\n")
@@ -809,7 +821,7 @@ def main() -> None:
     args.kc_out.write_bytes(kc)
     print(
         f"[PI5-KEXT] Injected into {args.kc_out} | hook {HOOK_BL_VA:#x} -> {entry_va:#x} | "
-        + (f"vmm_hook {vmm_target_va:#x} -> {vmm_hook_va:#x}" if vmm_hook_va else "")
+        f"vmm_hook {vmm_target_va:#x} -> {vmm_hook_va:#x}"
     )
 
 
