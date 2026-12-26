@@ -179,7 +179,7 @@ On your computer, give them to `astra-machine`; leave out the last one without a
 harness/astra-machine astra 51IF300SFQH1 0003:04:00.0 0004:01:00.0
 ```
 
-It reads the machine's addresses from ACPI, sysfs and the kernel log, as root on its Linux, and writes `machines/astra.conf`. It refuses a drive that this Linux uses. For another name than `astra`, set `MACHINE` in `harness/altra.env` too. Everything that boots or installs macOS reads that file, and nothing machine-specific is compiled in. Run it again after moving a card, drive or adapter. It takes a few seconds.
+It reads the machine's addresses from ACPI, sysfs and the kernel log, and its names from SMBIOS, as root on its Linux, and writes `machines/astra.conf`. It refuses a drive that this Linux uses. For another name than `astra`, set `MACHINE` in `harness/altra.env` too. Everything that boots or installs macOS reads that file, and nothing machine-specific is compiled in. Run it again after moving a card, drive or adapter. It takes a few seconds. About This Mac shows `MODEL` and `CHIP` from that file, so change those two to call the machine something else.
 
 **It worked if** it prints `wrote .../machines/astra.conf`, and `MACOS_NVME_SERIAL` in that file is the drive you mean.
 

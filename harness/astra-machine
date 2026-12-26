@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Usage: astra-machine NAME SERIAL USB [GPU [ETHERNET [SFP]]]
-# Writes machines/NAME.conf from the Linux running on the machine: ACPI, sysfs and the kernel log.
+# Writes machines/NAME.conf from the Linux running on the machine: ACPI, SMBIOS, sysfs and the kernel log.
 # SERIAL is the NVMe macOS may erase; USB the xHCI controller to give it (lspci address, such as 0003:04:00.0);
 # GPU, optional, a PCIe GPU for macOS to list ('' for none); ETHERNET, optional, an Intel I210 port for macOS to drive ('' for none);
 # SFP, optional, one or two ports of a Broadcom BCM57414, separated by a comma.
