@@ -142,6 +142,13 @@ def bridge_window() -> tuple[int, int]:
     return min(eth, USB_BAR_PA), 2 * USB_BAR_SIZE
 
 
+def product_properties() -> list[tuple[str, bytes]]:
+    """The names in About This Mac and System Settings. macOS says Apple Virtual Machine 1 and no chip without them.
+    XNU also gives product-soc-name out as machdep.cpu.brand_string."""
+    return [(name, MACHINE[key].encode("ascii") + b"\0") for name, key in
+            (("product-name", "MODEL"), ("product-description", "MODEL"), ("product-soc-name", "CHIP")) if key in MACHINE]
+
+
 def machine_properties() -> list[tuple[str, bytes]]:
     """What the Altra kext drivers read from /chosen (altra_machine.hpp)."""
     u64 = lambda key: struct.pack("<Q", int(MACHINE[key], 0))
@@ -400,6 +407,8 @@ def build_devicetree(stock: bytes, tc_size: int, rd_size: int = 0, root_uuid: st
     dt.put(chosen, "sepfw-load-at-boot", bytes(4))
     for name, value in machine_properties():
         dt.put(chosen, name, value)
+    for name, value in product_properties():
+        dt.put("/device-tree/product", name, value)
     # No SEP or iSC container here. IOKit treats a present property as true even when it is zero.
     dt.nodes["/device-tree/defaults"].pop("has-xart", None)
     dt.nodes["/device-tree/defaults"].pop("force-sep-nonce", None)

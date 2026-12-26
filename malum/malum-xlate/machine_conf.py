@@ -6,8 +6,8 @@ Run as root on the machine:  machine_conf.py NAME --macos-nvme SERIAL --usb SEG:
                   [--ethernet SEG:BUS:DEV.FN] > NAME.conf
 The macOS drive and the USB controller are named, never guessed. Everything else is read: MADT (GIC, CPUs),
 SPCR (UART), MCFG (ECAM per PCI segment), IORT (SMMUv3 per segment), /proc/iomem (RAM), sysfs (PCI),
-the DSDT's _PRT (a spare interrupt for the network port), and the kernel log for the timer frequency and each CPU's
-redistributor frame, which no table records.
+the DSDT's _PRT (a spare interrupt for the network port), SMBIOS (the names About This Mac shows),
+and the kernel log for the timer frequency and each CPU's redistributor frame, which no table records.
 """
 
 from __future__ import annotations
@@ -151,6 +151,31 @@ def spans(numbers: list[int]) -> str:
         else:
             out.append([n, n])
     return ",".join(str(a) if a == b else f"{a}-{b}" for a, b in out)
+
+
+def processor_name(smbios: bytes) -> str:
+    """The first processor's Version string (SMBIOS type 4, offset 16), such as Ampere(R) Altra(R) Max Processor,
+    without the marks and the last word. Empty if the firmware gives none."""
+    o = 0
+    while o + 4 <= len(smbios):
+        kind, length = smbios[o], smbios[o + 1]
+        end = smbios.find(b"\0\0", o + length)
+        if length < 4 or end < 0:
+            break
+        if kind == 4 and length > 16:
+            strings, number = smbios[o + length:end].split(b"\0"), smbios[o + 16]
+            name = strings[number - 1].decode("ascii", "ignore") if 0 < number <= len(strings) else ""
+            return " ".join(re.sub(r"\((R|TM)\)|\bProcessor\b", " ", name).split())
+        o = end + 2
+    return ""
+
+
+def names() -> dict[str, str]:
+    """What About This Mac calls the machine and its chip. A name the firmware lacks is left out."""
+    model = read("/sys/class/dmi/id/product_name")
+    with open("/sys/firmware/dmi/tables/DMI", "rb") as f:
+        chip = processor_name(f.read())
+    return {key: name for key, name in (("MODEL", model), ("CHIP", chip)) if name}
 
 
 def pci(bdf: str) -> str:
@@ -346,7 +371,7 @@ def main() -> None:
     irq = read(usb + "/irq")
     intid = int(read(f"/sys/kernel/irq/{irq}/hwirq"))
 
-    v = {
+    v = names() | {
         "UART_PA": spcr_uart(), "GICD_PA": gic["gicd"], "GICR_PA": gic["gicr"], "GICR_SIZE": gic["gicr_size"],
         "CPUS": len(gic["mpidrs"]), "BOOT_MPIDR": boot_mpidr, "BOOT_FRAME": frames[boot_mpidr],
         "CPU_FRAMES": spans(list(frames.values())),
