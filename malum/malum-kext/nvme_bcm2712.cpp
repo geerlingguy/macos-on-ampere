@@ -9,8 +9,10 @@
 #include "nvme_bcm2712.hpp"
 #include "boot_device.hpp"
 #include "device_memory.hpp"
+#include "irq_kernel.hpp"
 #include "nvme_host_memory.hpp"
 #include "nvme_io_slots.hpp"
+#include "nvme_msix.hpp"
 #include "nvme_smart_uc.hpp"
 #ifndef TARGET_ALTRA
 #include "led_bcm2712.hpp"
@@ -23,6 +25,7 @@
 #endif
 #include "quiesce_policy.hpp"
 #include "request_memory.hpp"
+#include "rp1_msi.hpp"
 #include "storage_props.hpp"
 #include "vma2_kpi.hpp"
 #ifdef TARGET_ALTRA
@@ -38,6 +41,9 @@ inline constexpr uint32_t kRegCapLo = 0x0000u;
 inline constexpr uint32_t kRegCapHi = 0x0004u;
 inline constexpr uint32_t kRegVs = 0x0008u;
 inline constexpr uint32_t kRegIntms = 0x000Cu;
+#ifndef TARGET_ALTRA
+inline constexpr uint32_t kRegIntmc = 0x0010u;
+#endif
 inline constexpr uint32_t kRegCc = 0x0014u;
 inline constexpr uint32_t kRegCsts = 0x001Cu;
 inline constexpr uint32_t kRegAqa = 0x0024u;
@@ -82,10 +88,13 @@ uint64_t g_ecam, g_smmu, g_root_port_cfg, g_endpoint_cfg, g_root_port_id;
 inline constexpr uint32_t kSmmuCr0 = 0x20u; /* bit 0: SMMUEN */
 inline constexpr uint32_t kSmmuGbpa = 0x44u;
 inline constexpr uint32_t kSmmuGbpaAbort = 1u << 20;
+inline constexpr uint32_t kBar0Bytes = 0x4000u;
 #else
 inline constexpr bool g_snooped = false;
 inline constexpr uint32_t kPcieStatusPhylinkup = (1u << 4);
 inline constexpr uint32_t kPcieStatusDlActive = (1u << 5);
+inline constexpr uint32_t kPciIntxDisable = 1u << 10;
+inline constexpr uint32_t kBar0Bytes = 0x10000u;
 inline constexpr uint32_t kPcieCapLinkStatusOff = 0xBCu;
 #endif
 inline constexpr uint32_t kPciBusMaster = 1u << 2; /* PCI Command register */
@@ -178,6 +187,9 @@ struct NvmeDriver {
     uint32_t io_poller_max;
     uint8_t io_sleeping[kIoSlots];
     uint32_t io_free_waiters;
+    bool irq_wanted; /* malum_nvme_irq=1: the I/O CQ may interrupt */
+    bool msix;       /* every completion raises MSI-X vector 0; under the lock */
+    msix::Place msix_place;
     HostMemory hmb;
     ControllerInfo info;
     uint8_t controller_id[smart::kIdentifySize];
@@ -191,6 +203,7 @@ struct NvmeDriver {
 };
 
 NvmeDriver *g_nvme = nullptr;
+DeviceInterrupt g_irq{}; /* the drive's completion interrupt; until enable_interrupt() every wait polls */
 CustomMetaClass g_prov_meta{};
 CustomMetaClass g_blk_meta{};
 uint64_t *g_prov_vptr = nullptr;
@@ -250,8 +263,8 @@ void reset_queue_indices(QueuePair &q) noexcept {
 }
 
 bool init_queue_pair(QueuePair &q, uint16_t qid, uint32_t depth) noexcept {
-    if (!q.sq_dma.alloc(depth * sizeof(NvmeSqe), 4096u)) return false;
-    if (!q.cq_dma.alloc(depth * sizeof(NvmeCqe), 4096u)) {
+    if (!q.sq_dma.alloc_combined(depth * sizeof(NvmeSqe), 4096u)) return false;
+    if (!q.cq_dma.alloc_combined(depth * sizeof(NvmeCqe), 4096u)) {
         q.sq_dma.release();
         return false;
     }
@@ -363,8 +376,33 @@ DeviceDone stop_controller_dma(NvmeDriver &d) noexcept {
 #endif
 }
 
+#ifndef TARGET_ALTRA /* the Altra polls for completions */
+/* The drive's configuration space, for nvme_msix.hpp. */
+struct DriveConfig {
+    MmioRegion &rc;
+    uint32_t read(uint32_t off) noexcept { return pcie::ep_rd32(rc, static_cast<uint16_t>(off)); }
+    void write(uint32_t off, uint32_t v) noexcept { pcie::ep_wr32(rc, static_cast<uint16_t>(off), v); }
+};
+
+/* Admin commands have completed since the ticket, and each raises the interrupt. Without it, back to polling. */
+bool check_interrupt(NvmeDriver &d, uint32_t ticket) noexcept {
+    if (platform::wait_us_until(20000ULL, 50u, [&]() noexcept { return g_irq.ticket() != ticket; }))
+        return true;
+    g_irq.disable();
+    DriveConfig drive{d.rc};
+    msix::disable(drive, d.msix_place);
+    d.msix = false;
+    klog("[PI5-NVME] no interrupt arrived, polling for completions\n");
+    return false;
+}
+#endif
+
 bool enable_controller_and_create_ioq(NvmeDriver &d) noexcept {
-    d.bar0.wr32(kRegIntms, 0xFFFFFFFFu);
+#ifndef TARGET_ALTRA
+    const uint32_t ticket = g_irq.ticket();
+#endif
+    /* With MSI-X on, the mask registers must be left alone. */
+    if (!d.msix) d.bar0.wr32(kRegIntms, 0xFFFFFFFFu);
     d.bar0.wr32(kRegCc, 0u);
     if (!wait_csts_ready(d, false)) return false;
 
@@ -391,7 +429,7 @@ bool enable_controller_and_create_ioq(NvmeDriver &d) noexcept {
     mk_cq.opc = kAdminCreateIoCq;
     mk_cq.prp1 = platform::phys_to_bcm2712_dma(d.io_q.cq_dma.phys);
     mk_cq.cdw10 = 1u | ((kIoQDepth - 1u) << 16);
-    mk_cq.cdw11 = 1u;
+    mk_cq.cdw11 = d.irq_wanted ? 3u : 1u; /* contiguous; interrupts on vector 0, as the admin CQ's */
     if (!submit_sync_cmd(d, d.admin_q, mk_cq, 1000000ULL)) return false;
 
     NvmeSqe mk_sq{};
@@ -400,6 +438,9 @@ bool enable_controller_and_create_ioq(NvmeDriver &d) noexcept {
     mk_sq.cdw10 = 1u | ((kIoQDepth - 1u) << 16);
     mk_sq.cdw11 = 1u | (1u << 16);
     if (!submit_sync_cmd(d, d.admin_q, mk_sq, 1000000ULL)) return false;
+#ifndef TARGET_ALTRA
+    if (d.msix) (void)check_interrupt(d, ticket);
+#endif
     d.needs_reset = false;
     return true;
 }
@@ -438,7 +479,7 @@ bool setup_host_memory(NvmeDriver &d) noexcept {
         return true;
     }
     auto &h = d.hmb;
-    if (!h.list.alloc(hmb::kPageSize, hmb::kPageSize)) return true;
+    if (!h.list.alloc_combined(hmb::kPageSize, hmb::kPageSize)) return true;
     auto *entries = h.list.as<volatile hmb::Entry>();
     for (uint64_t chunk = plan.largest; chunk >= plan.smallest; chunk /= 2u) {
         while (h.bytes < plan.target && h.count < plan.entries) {
@@ -473,7 +514,8 @@ bool setup_host_memory(NvmeDriver &d) noexcept {
     return true;
 }
 
-/* Wakes every sleeping waiter whose command is done. */
+/* Wakes every sleeping waiter whose command is done. The one that polls may be asleep until the interrupt while
+ * another thread reaped its command, or reset the controller. */
 void wake_done_locked(NvmeDriver &d) noexcept {
     for (uint32_t j = 0; j < kIoSlots; ++j) {
         if (d.io_sleeping[j] && d.io.done(static_cast<int>(j))) {
@@ -481,6 +523,7 @@ void wake_done_locked(NvmeDriver &d) noexcept {
             (void)kpi_thread_wakeup_prim(&d.io_sleeping[j], true, kThreadAwakened);
         }
     }
+    g_irq.signal();
 }
 
 bool nvme_recover_controller_locked(NvmeDriver &d) noexcept {
@@ -503,7 +546,8 @@ bool nvme_recover_controller_locked(NvmeDriver &d) noexcept {
 
 /* ---- I/O commands, several in flight. The lock covers slot state, the SQ tail and the CQ head, never a
  * wait: each caller polls for its own commands and reaps every completion it finds, so the I/O path needs
- * no interrupt and the drive sees up to kIoSlots commands at once. ---- */
+ * no interrupt and the drive sees up to kIoSlots commands at once. With malum_nvme_irq=1 the caller that polls
+ * sleeps until the drive's interrupt instead. The interrupt only wakes it: all else is the same. ---- */
 
 void reap_io_locked(NvmeDriver &d) noexcept {
     QueuePair &q = d.io_q;
@@ -521,11 +565,15 @@ void reap_io_locked(NvmeDriver &d) noexcept {
     }
 }
 
-/* Reaps if the next CQE looks posted; the unlocked peek is only a hint. */
-void poll_io(NvmeDriver &d) noexcept {
+/* The next CQE looks posted. Without the lock this is only a hint. */
+bool cqe_posted(const NvmeDriver &d) noexcept {
     const QueuePair &q = d.io_q;
     platform::dsb_ld();
-    if ((q.cq_dma.as<volatile NvmeCqe>()[q.cq_head].status & 1u) != q.cq_phase) return;
+    return (q.cq_dma.as<volatile NvmeCqe>()[q.cq_head].status & 1u) == q.cq_phase;
+}
+
+void poll_io(NvmeDriver &d) noexcept {
+    if (!cqe_posted(d)) return;
     platform::ScopedIoLock guard(d.lock);
     reap_io_locked(d);
 }
@@ -591,8 +639,9 @@ inline uint64_t slot_page_dma(const NvmeDriver &d, int i) noexcept {
 
 bool issue_io(NvmeDriver &d, int i, NvmeSqe cmd) noexcept {
     platform::ScopedIoLock guard(d.lock);
-    if (d.needs_reset) (void)nvme_recover_controller_locked(d);
-    if (!d.online) return false;
+    /* The drive can have gone offline since the caller got its slot, with needs_reset still set. Another reset
+     * would only keep every other request waiting, or undo the shutdown notification. */
+    if (!d.online || (d.needs_reset && !nvme_recover_controller_locked(d))) return false;
     QueuePair &q = d.io_q;
     if (d.io.in_flight() == 0u) __atomic_store_n(&d.io_progress_us, now_usec(), __ATOMIC_RELAXED);
     cmd.cid = d.io.issue(i);
@@ -614,6 +663,17 @@ bool stalled(const NvmeDriver &d, uint64_t start, uint64_t timeout_us) noexcept 
     const uint64_t since = progress > start ? progress : start;
     if (since >= now) return false; /* another waiter reaped after this one read the clock */
     return now - since >= timeout_us || now - start >= kIoMaxWaitUs;
+}
+
+/* The caller that polls waits here before it looks at the CQ again. A small read takes about as long as the spin
+ * and a wake-up, so it still polls that long. A lost interrupt costs one nap. */
+inline constexpr DeviceInterrupt::Limits kPollerWait = {20u, 10000u, 10000u};
+
+void await_cqe(NvmeDriver &d, int i) noexcept {
+    if (!g_irq.enabled()) return pause_io();
+    (void)g_irq.until(
+        kPollerWait, [&]() noexcept { return cqe_posted(d) || d.io.done(i); }, []() noexcept {},
+        []() noexcept {});
 }
 
 bool await_io(NvmeDriver &d, int i, uint64_t timeout_us) noexcept {
@@ -651,7 +711,7 @@ bool await_io(NvmeDriver &d, int i, uint64_t timeout_us) noexcept {
             (void)nvme_recover_controller_locked(d);
             break;
         }
-        if (polling) pause_io();
+        if (polling) await_cqe(d, i);
     }
     if (polling) { /* hand the CQ to a waiter whose command is still in flight */
         platform::ScopedIoLock guard(d.lock);
@@ -1121,15 +1181,27 @@ IOReturn blk_doDiscard(void *self, uint64_t block, uint64_t nblks) noexcept {
 IOReturn direct_rw(NvmeDriver &d, IOMemoryDescriptor *buffer, uint64_t block, uint64_t nblks, bool is_write,
                    uint64_t &moved) noexcept {
     const uint32_t max_blks_per_cmd = d.info.max_transfer_bytes / d.info.sector_bytes;
-    /* Up to kWindow commands of this request in flight. The cache is maintained once for the whole buffer:
-     * cleaned before any DMA, and for reads invalidated again once every command has completed. */
+    /* Up to kWindow commands of this request in flight. The cache is maintained for each command's part of the
+     * buffer while others transfer: cleaned before the command is issued, so that no dirty line is written over
+     * the drive's data, and for reads invalidated again once the command has completed, because the CPU may have
+     * read old bytes ahead of time. Parts of a read never share a cache line. Parts of a write may, but nobody
+     * writes the buffer meanwhile, so cleaning a line twice changes nothing. */
     constexpr uint32_t kWindow = 16u;
     const uint64_t sb = d.info.sector_bytes;
     BufferMapping mapping(buffer);
     /* Without a mapping there is no cache maintenance: a write would store stale memory, and a read would be
      * overwritten by dirty lines later. */
     if (nblks != 0u && !mapping.va && !g_snooped) return kIOReturnNoMemory;
-    mapping.sync(0u, nblks * sb);
+    /* If other data shares a cache line with the buffer, writing that data brings the line back into the cache
+     * and later into RAM, over what the drive put there. Every length is a multiple of 512 bytes, so only the
+     * start matters. The drive wants every address on a 4-byte boundary, and may ignore the lowest bits of one
+     * that isn't. */
+    if ((mapping.va & (is_write ? 3u : 63u)) != 0u) return kIOReturnNoMemory;
+#ifdef TARGET_ALTRA
+    /* Coherent DMA has no mapping to look at, so the drive's own rule is checked on the physical address. */
+    uint64_t first = 0ULL;
+    if (g_snooped && nblks != 0u && (request_memory::segment(buffer, 0u, &first) & 3u) != 0u) return kIOReturnNoMemory;
+#endif
 
     int win_slot[kWindow];
     uint64_t win_blk[kWindow], win_cnt[kWindow];
@@ -1146,6 +1218,8 @@ IOReturn direct_rw(NvmeDriver &d, IOMemoryDescriptor *buffer, uint64_t block, ui
                           is_write) &&
                  await_io(d, win_slot[k], 5000000ULL);
         }
+        platform::dsb_sy(); /* the completion was seen before the cache is touched */
+        if (!is_write) mapping.sync(win_blk[k] * sb, win_cnt[k] * sb);
         release_slot(d, win_slot[k]);
         if (ok) {
             platform::ScopedIoLock guard(d.lock);
@@ -1168,6 +1242,7 @@ IOReturn direct_rw(NvmeDriver &d, IOMemoryDescriptor *buffer, uint64_t block, ui
             i = acquire_slot(d);
         }
         const uint64_t cnt = (nblks - next) > max_blks_per_cmd ? max_blks_per_cmd : nblks - next;
+        mapping.sync(next * sb, cnt * sb);
         if (i < 0 || !start_rw(d, i, buffer, next * sb, block + next, cnt * sb, is_write)) {
             if (i >= 0) release_slot(d, i);
             good_until = next;
@@ -1182,13 +1257,13 @@ IOReturn direct_rw(NvmeDriver &d, IOMemoryDescriptor *buffer, uint64_t block, ui
     }
     while (used > 0u)
         finish_oldest();
-    if (!is_write) mapping.sync(0u, nblks * sb);
 
     moved = good_until * sb;
     return good_until == nblks ? kIOReturnSuccess : kIOReturnIOError;
 }
 
-/* The same through a buffer of our own, for a request whose memory the drive can't be pointed at. */
+/* The same through a buffer of our own, for a request whose memory the drive can't be pointed at, or can't read
+ * into without risk to the data. */
 IOReturn bounced_rw(NvmeDriver &d, IOMemoryDescriptor *buffer, uint64_t block, uint64_t nblks, bool is_write,
                     uint64_t &moved) noexcept {
     const uint64_t sb = d.info.sector_bytes;
@@ -1262,6 +1337,67 @@ storage::gpt::Partitions probe_nvme_partitions(NvmeDriver &d) noexcept {
 }
 
 } // namespace
+
+#ifndef TARGET_ALTRA
+/* The message is an edge, so there is nothing to silence. */
+void nvme_interrupt(OSObject *, void *, IOService *, int) noexcept {
+    g_irq.signal();
+}
+
+/* Switches the running controller to MSI-X and proves the interrupt with one admin command. INTx is off since
+ * register_nvme(), and its mask has to be cleared before MSI-X is on. */
+bool start_msix_locked(NvmeDriver &d) noexcept {
+    DriveConfig drive{d.rc};
+    d.bar0.wr32(kRegIntmc, 0xFFFFFFFFu);
+    if (!msix::enable(drive, d.bar0, d.msix_place, rp1::msi::messageAddress, rp1::msi::nvmeVector))
+        return false;
+    d.msix = true;
+    const uint32_t ticket = g_irq.ticket();
+    NvmeSqe probe{};
+    probe.opc = kAdminGetFeatures;
+    probe.cdw10 = 0x07u; /* number of queues */
+    (void)submit_admin_cmd_locked(d, probe, 1000000ULL);
+    return d.online && d.msix && check_interrupt(d, ticket);
+}
+
+/* Null when it works, else the reason why not. */
+const char *setup_interrupt(NvmeDriver &d) noexcept {
+    namespace msi = rp1::msi;
+    if (!bootdev::pcie1_msi()) return "other wiring in the firmware's device tree";
+    DriveConfig drive{d.rc};
+    MmioRegion mip{};
+    if (!mip.map(msi::mip1Base, msi::mipSize)) return "MIP1 not mapped";
+    platform::ScopedIoLock guard(d.lock);
+    if (!d.online) return "drive offline";
+    d.msix_place = msix::find(drive, kBar0Bytes);
+    if (!d.msix_place.cap) return "no MSI-X table in BAR0";
+    if (!msi::map_message_window(d.rc, msi::mip1Base)) return "message window in use";
+    IOService *nub = take_interrupt("/arm-io/nvme-msi", 0, nvme_interrupt, nullptr);
+    if (!nub) return "no interrupt";
+    if (relay_spi(msi::nvmeIntid, true)) {
+        msi::accept(mip, msi::nvmeVector);
+        if (g_irq.enable() && start_msix_locked(d)) return nullptr;
+        g_irq.disable();
+        (void)relay_spi(msi::nvmeIntid, false);
+    }
+    give_back_interrupt(nub, 0);
+    return "MSI-X did not start";
+}
+
+/* Needs the kernel's interrupt controller, so it runs after the drivers that prove it works, as SD's does. The
+ * drive may be in use by then: a running wait may switch at any time. */
+bool enable_interrupt() noexcept {
+    if (!g_nvme || !g_nvme->irq_wanted) return false;
+    const char *why = setup_interrupt(*g_nvme);
+    klog("[PI5-NVME] completions: %s%s%s\n", why ? "polled (" : "MSI-X", why ? why : "", why ? ")" : "");
+    return why == nullptr;
+}
+
+#endif
+
+WaitStats wait_stats() noexcept {
+    return g_irq.stats();
+}
 
 bool is_online() noexcept {
     return g_nvme != nullptr && g_nvme->online;
@@ -1430,9 +1566,7 @@ bool register_nvme() noexcept {
     const uint32_t lnksta = rc.rd32(0x50u) >> 16; /* PCIe capability at 0x40 on this drive */
     const uint8_t link_gen = static_cast<uint8_t>(lnksta & 0xFu);
     const uint8_t link_width = static_cast<uint8_t>((lnksta >> 4) & 0x3Fu);
-    constexpr size_t kBar0Bytes = 0x4000u;
 #else
-    constexpr size_t kBar0Bytes = 0x10000u;
     if (!rc.map(platform::kPcie1RcBase, 0x10000u)) return false;
 
     const uint32_t pcie_st = rc.rd32(platform::kPcieMiscPcieStatus);
@@ -1470,8 +1604,10 @@ bool register_nvme() noexcept {
         return false;
     }
 
+    int irq = 0;
+    (void)kpi_PE_parse_boot_argn("malum_nvme_irq", &irq, sizeof(irq));
     const uint32_t cmd_reg = pcie::ep_rd32(rc, 0x04u);
-    pcie::ep_wr32(rc, 0x04u, (cmd_reg & 0xFFFFu) | 0x0006u);
+    pcie::ep_wr32(rc, 0x04u, (cmd_reg & 0xFFFFu) | 0x0006u | (irq ? kPciIntxDisable : 0u));
 
     const uint32_t bar0_lo = pcie::ep_rd32(rc, 0x10u) & ~0xFu;
     const uint32_t bar0_hi = pcie::ep_rd32(rc, 0x14u);
@@ -1484,19 +1620,24 @@ bool register_nvme() noexcept {
     mem_zero(drv, sizeof(NvmeDriver));
     drv->lock = kpi_IOLockAlloc();
     drv->rc = rc;
+#ifndef TARGET_ALTRA
+    drv->irq_wanted = irq != 0;
+#endif
     drv->info.pcie_gen = link_gen;
     drv->info.pcie_width = link_width;
     drv->info.vendor_id = static_cast<uint16_t>(id & 0xFFFFu);
     drv->info.device_id = static_cast<uint16_t>(id >> 16);
 
-    if (!drv->lock || !drv->bar0.map(bar0_pa, kBar0Bytes) || !drv->scratch_dma.alloc(4096u, 4096u) ||
-        !drv->slot_pages.alloc(kIoSlots * kPrpPageSize, 4096u) ||
+    if (!drv->lock || !drv->bar0.map(bar0_pa, kBar0Bytes) || !drv->scratch_dma.alloc_combined(4096u, 4096u) ||
+        !drv->slot_pages.alloc_combined(kIoSlots * kPrpPageSize, 4096u) ||
         !init_queue_pair(drv->admin_q, 0u, kAdminQDepth) || !init_queue_pair(drv->io_q, 1u, kIoQDepth)) {
         klog("[PI5-NVME] Failed to map BAR0 @ 0x%llx or allocate DMA rings\n", bar0_pa);
         cleanup_driver(drv, DeviceDone::never_given());
         return false;
     }
 
+    klog("[PI5-NVME] queues in memory of type 0x%02x (0x44 is write-combined)\n",
+         memory_attribute(drv->io_q.sq_dma.as<const void>()));
     const uint64_t cap = static_cast<uint64_t>(drv->bar0.rd32(kRegCapLo)) |
                          (static_cast<uint64_t>(drv->bar0.rd32(kRegCapHi)) << 32);
     drv->info.nvme_version = drv->bar0.rd32(kRegVs);
