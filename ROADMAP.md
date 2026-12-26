@@ -330,14 +330,16 @@ Not scheduled.
 
 - [x] The built-in Intel I210 port ([docs/I210.md](docs/I210.md)). **Done in `i210-apple-2`** with Apple's `AppleEthernetE1000` driver, the owner's choice: 30 GB received at 117 MB/s, and macOS lists the port as a normal network service. It recovers from a pulled cable (`i210-apple-3`). Our own driver (`i210-1`) is dropped.
 - [x] A second clean boot, and pulling the cable and putting it back while macOS runs (`i210-apple-3`).
-- [ ] The two SFP28 ports, 25 Gb/s each (Broadcom BCM57414), as normal network ports in macOS. Our driver starts on the Astra (`sfp28-1`), but no cable has been connected ([docs/SFP28.md](docs/SFP28.md)).
+- [ ] The two SFP28 ports, 25 Gb/s each (Broadcom BCM57414), as normal network ports in macOS. Our driver works: 9.2 Gb/s over a 10 Gb/s switch, 17.9 Gb/s between the two ports (`sfp28-2`; [docs/SFP28.md](docs/SFP28.md)).
   - [x] Record the PCI addresses, BARs and PCIe link in [HARDWARE.md](docs/HARDWARE.md) (`m0-run1`). The link carries about 31.5 Gb/s, so not both ports at full speed at once.
-  - [ ] Under Linux: measure the speed to another 25 Gb/s machine. No cable is plugged in today.
+  - [ ] Under Linux: measure the speed to compare.
   - [x] Check whether macOS 27 has a driver for this chip, as it had for the I210. It has none, so we wrote one: Linux's is GPL and off limits, but [FreeBSD's `bnxt`](https://github.com/freebsd/freebsd-src/tree/main/sys/dev/bnxt/bnxt_en) is Broadcom's own under a BSD license and lists this chip.
   - [x] Find a way without PCIe interrupts, which don't reach XNU (HARDWARE.md question 8): the driver polls.
   - [x] First boot without a cable (`sfp28-1`).
   - [x] Get the chip's PCIe link back from 5 to 8 GT/s: a wall power cut did it ([docs/SFP28.md](docs/SFP28.md#limits)).
-  - [ ] Speed and checksums with a cable (steps in [docs/SFP28.md](docs/SFP28.md#to-check-on-the-astra)).
+  - [x] Speed with a cable, at 10 and 25 Gb/s ([docs/SFP28.md](docs/SFP28.md#results)).
+  - [ ] SHA-256 of large copies each way.
+  - [ ] Sending and receiving at once ([issue 174](https://github.com/geerlingguy/macos-on-ampere/issues/174)).
   - [ ] List the ports as network services in System Settings.
   - **Done when:** macOS lists both ports, and the speed of each is measured against Linux's with checksums equal.
 
