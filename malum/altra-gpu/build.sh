@@ -33,7 +33,7 @@ options="-Dbuildtype=release -Dgallium-drivers=llvmpipe,softpipe -Dvulkan-driver
 cd "$W"
 # Each patched tree keeps a sum of what it was made from, written last: without it, the tree isn't done
 # Windfall's patches for the AIR front end, in the order and choice of its renderer/test/test_app_copies.sh (llvmpipe too)
-air_patches=("$wf"/radeonsi/{air,air-textures,air-compare,air-levels,air-depth,air-swizzle,air-copies,air-results,air-aspects,air-provoking,air-clip,air-functions,air-constants,air-raster-order,air-bicubic,air-texture-buffers,air-tiles,air-thread-order,air-tensors,air-streams,air-rays,air-reflection,air-features,air-antialiasing,air-imageblocks,air-tessellation,air-commands,air-mesh,air-layers,air-handles,air-numbers,air-tables,air-slots}.patch)
+air_patches=("$wf"/radeonsi/{air,air-textures,air-compare,air-levels,air-depth,air-swizzle,air-copies,air-results,air-aspects,air-provoking,air-clip,air-functions,air-constants,air-raster-order,air-bicubic,air-texture-buffers,air-tiles,air-thread-order,air-tensors,air-streams,air-rays,air-reflection,air-features,air-antialiasing,air-imageblocks,air-tessellation,air-commands,air-mesh,air-layers,air-handles,air-numbers,air-tables,air-corners,air-slots}.patch)
 air_sum() { { echo "$air_commit"; cat "${air_patches[@]}"; } | sha256sum; }
 mesa_sum() { { echo "$mesa_commit"; cat "$wf/radeonsi/mesa.patch"; } | sha256sum; }
 # patch_mesa DIR: Mesa's own files as at mesa_commit, with mesa.patch applied. Rewrites only the files that change,
