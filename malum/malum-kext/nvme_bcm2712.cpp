@@ -14,16 +14,23 @@
 #include "nvme_io_slots.hpp"
 #include "nvme_msix.hpp"
 #include "nvme_smart_uc.hpp"
+#ifndef TARGET_ALTRA
 #include "led_bcm2712.hpp"
+#endif
 #include "malum_platform.hpp"
 #include "partition_map.hpp"
+#ifndef TARGET_ALTRA
 #include "pcie_bcm2712.hpp"
 #include "pcie_link_wait.hpp"
+#endif
 #include "quiesce_policy.hpp"
 #include "request_memory.hpp"
 #include "rp1_msi.hpp"
 #include "storage_props.hpp"
 #include "vma2_kpi.hpp"
+#ifdef TARGET_ALTRA
+#include "altra_machine.hpp"
+#endif
 
 namespace malum::nvme {
 
@@ -34,7 +41,9 @@ inline constexpr uint32_t kRegCapLo = 0x0000u;
 inline constexpr uint32_t kRegCapHi = 0x0004u;
 inline constexpr uint32_t kRegVs = 0x0008u;
 inline constexpr uint32_t kRegIntms = 0x000Cu;
+#ifndef TARGET_ALTRA
 inline constexpr uint32_t kRegIntmc = 0x0010u;
+#endif
 inline constexpr uint32_t kRegCc = 0x0014u;
 inline constexpr uint32_t kRegCsts = 0x001Cu;
 inline constexpr uint32_t kRegAqa = 0x0024u;
@@ -69,12 +78,26 @@ inline constexpr uint32_t kIoSlots = kIoQDepth - 1u;
 inline constexpr uint32_t kBlkInstanceSize = 0x400u;
 inline constexpr uint32_t kProvInstanceSize = 0x200u;
 
+#ifdef TARGET_ALTRA
+/* From machines/NAME.conf (altra_machine.hpp): the only drive this driver may touch, by serial; its segment's ECAM
+ * and SMMUv3 (MCFG, IORT); its root port's and its own config space offsets there; the root port's IDs. */
+char g_allowed_serial[21];
+bool g_snooped; /* No Snoop is off, so the controller's DMA is coherent with the CPU's caches */
+uint64_t g_ecam, g_smmu, g_root_port_cfg, g_endpoint_cfg, g_root_port_id;
+/* Arm SMMUv3 architecture specification (IHI 0070). */
+inline constexpr uint32_t kSmmuCr0 = 0x20u; /* bit 0: SMMUEN */
+inline constexpr uint32_t kSmmuGbpa = 0x44u;
+inline constexpr uint32_t kSmmuGbpaAbort = 1u << 20;
+inline constexpr uint32_t kBar0Bytes = 0x4000u;
+#else
+inline constexpr bool g_snooped = false;
 inline constexpr uint32_t kPcieStatusPhylinkup = (1u << 4);
 inline constexpr uint32_t kPcieStatusDlActive = (1u << 5);
-inline constexpr uint32_t kPciBusMaster = 1u << 2; /* PCI Command register */
 inline constexpr uint32_t kPciIntxDisable = 1u << 10;
 inline constexpr uint32_t kBar0Bytes = 0x10000u;
 inline constexpr uint32_t kPcieCapLinkStatusOff = 0xBCu;
+#endif
+inline constexpr uint32_t kPciBusMaster = 1u << 2; /* PCI Command register */
 
 struct alignas(64) NvmeSqe {
     uint8_t opc;
@@ -340,13 +363,20 @@ bool wait_csts_ready(NvmeDriver &d, bool expect_ready) noexcept {
  * CC.EN, so the endpoint loses Bus Master as well. The read back completes only after the writes the drive
  * had already sent. With the link down the drive cannot reach memory, and there is nothing to access. */
 DeviceDone stop_controller_dma(NvmeDriver &d) noexcept {
+#ifdef TARGET_ALTRA
+    d.bar0.wr32(kRegCc, 0u); /* d.rc is the drive's own config space in ECAM */
+    d.rc.wr32(0x04u, d.rc.rd32(0x04u) & 0xFFFFu & ~kPciBusMaster);
+    return DeviceDone::when((d.rc.rd32(0x04u) & kPciBusMaster) == 0u);
+#else
     constexpr uint32_t kUp = kPcieStatusPhylinkup | kPcieStatusDlActive;
     if ((d.rc.rd32(platform::kPcieMiscPcieStatus) & kUp) != kUp) return DeviceDone::when(true);
     d.bar0.wr32(kRegCc, 0u);
     pcie::ep_wr32(d.rc, 0x04u, pcie::ep_rd32(d.rc, 0x04u) & 0xFFFFu & ~kPciBusMaster);
     return DeviceDone::when((pcie::ep_rd32(d.rc, 0x04u) & kPciBusMaster) == 0u);
+#endif
 }
 
+#ifndef TARGET_ALTRA /* the Altra polls for completions */
 /* The drive's configuration space, for nvme_msix.hpp. */
 struct DriveConfig {
     MmioRegion &rc;
@@ -365,9 +395,12 @@ bool check_interrupt(NvmeDriver &d, uint32_t ticket) noexcept {
     klog("[PI5-NVME] no interrupt arrived, polling for completions\n");
     return false;
 }
+#endif
 
 bool enable_controller_and_create_ioq(NvmeDriver &d) noexcept {
+#ifndef TARGET_ALTRA
     const uint32_t ticket = g_irq.ticket();
+#endif
     /* With MSI-X on, the mask registers must be left alone. */
     if (!d.msix) d.bar0.wr32(kRegIntms, 0xFFFFFFFFu);
     d.bar0.wr32(kRegCc, 0u);
@@ -405,7 +438,9 @@ bool enable_controller_and_create_ioq(NvmeDriver &d) noexcept {
     mk_sq.cdw10 = 1u | ((kIoQDepth - 1u) << 16);
     mk_sq.cdw11 = 1u | (1u << 16);
     if (!submit_sync_cmd(d, d.admin_q, mk_sq, 1000000ULL)) return false;
+#ifndef TARGET_ALTRA
     if (d.msix) (void)check_interrupt(d, ticket);
+#endif
     d.needs_reset = false;
     return true;
 }
@@ -713,6 +748,7 @@ template <typename Fill> bool run_io(NvmeDriver &d, NvmeSqe cmd, uint64_t timeou
     return ok;
 }
 
+#ifndef TARGET_ALTRA
 /* Waits until no I/O command is in flight, as before a shutdown notification. */
 void drain_io(NvmeDriver &d, uint64_t timeout_us) noexcept {
     const uint64_t start = now_usec();
@@ -725,6 +761,7 @@ void drain_io(NvmeDriver &d, uint64_t timeout_us) noexcept {
         pause_io();
     }
 }
+#endif
 
 bool submit_admin_cmd_locked(NvmeDriver &d, const NvmeSqe &cmd, uint64_t timeout_us,
                              uint32_t *dw0_out = nullptr) noexcept {
@@ -845,6 +882,9 @@ struct BufferMapping {
     uint64_t length = 0ULL;
 
     explicit BufferMapping(IOMemoryDescriptor *md) noexcept {
+#ifdef TARGET_ALTRA
+        if (g_snooped) return; /* coherent DMA: nothing to maintain */
+#endif
         if (!md || !(map = kpi_IOMemoryDescriptor_map(md, 0u))) return;
         va = kpi_IOMemoryMap_getVirtualAddress(map);
         length = va ? kpi_IOMemoryDescriptor_getLength(md) : 0ULL;
@@ -979,7 +1019,11 @@ const char *blk_getRevision(void *) noexcept {
     return (g_nvme && g_nvme->info.firmware[0]) ? g_nvme->info.firmware : "1.4";
 }
 const char *blk_getInfo(void *) noexcept {
+#ifdef TARGET_ALTRA
+    return "Altra PCIe NVMe";
+#else
     return "BCM2712 PCIe1 NVMe";
+#endif
 }
 IOReturn blk_reportBlockSize(void *, uint64_t *bs) noexcept {
     if (!bs || !g_nvme) return kIOReturnBadArgument;
@@ -1147,12 +1191,17 @@ IOReturn direct_rw(NvmeDriver &d, IOMemoryDescriptor *buffer, uint64_t block, ui
     BufferMapping mapping(buffer);
     /* Without a mapping there is no cache maintenance: a write would store stale memory, and a read would be
      * overwritten by dirty lines later. */
-    if (nblks != 0u && !mapping.va) return kIOReturnNoMemory;
+    if (nblks != 0u && !mapping.va && !g_snooped) return kIOReturnNoMemory;
     /* If other data shares a cache line with the buffer, writing that data brings the line back into the cache
      * and later into RAM, over what the drive put there. Every length is a multiple of 512 bytes, so only the
      * start matters. The drive wants every address on a 4-byte boundary, and may ignore the lowest bits of one
      * that isn't. */
     if ((mapping.va & (is_write ? 3u : 63u)) != 0u) return kIOReturnNoMemory;
+#ifdef TARGET_ALTRA
+    /* Coherent DMA has no mapping to look at, so the drive's own rule is checked on the physical address. */
+    uint64_t first = 0ULL;
+    if (g_snooped && nblks != 0u && (request_memory::segment(buffer, 0u, &first) & 3u) != 0u) return kIOReturnNoMemory;
+#endif
 
     int win_slot[kWindow];
     uint64_t win_blk[kWindow], win_cnt[kWindow];
@@ -1254,7 +1303,9 @@ IOReturn blk_doAsyncReadWrite(void *, IOMemoryDescriptor *buffer, uint64_t block
     const bool is_write = kpi_IOMemoryDescriptor_getDirection(buffer) == kIODirectionOut;
     if (d.info.max_transfer_bytes < d.info.sector_bytes) return kIOReturnIOError;
 
+#ifndef TARGET_ALTRA
     led::activity();
+#endif
     uint64_t moved = 0ULL;
     IOReturn st = request_memory::has_segments(buffer) ? direct_rw(d, buffer, block, nblks, is_write, moved)
                                                        : kIOReturnNoMemory;
@@ -1287,6 +1338,7 @@ storage::gpt::Partitions probe_nvme_partitions(NvmeDriver &d) noexcept {
 
 } // namespace
 
+#ifndef TARGET_ALTRA
 /* The message is an edge, so there is nothing to silence. */
 void nvme_interrupt(OSObject *, void *, IOService *, int) noexcept {
     g_irq.signal();
@@ -1341,6 +1393,8 @@ bool enable_interrupt() noexcept {
     return why == nullptr;
 }
 
+#endif
+
 WaitStats wait_stats() noexcept {
     return g_irq.stats();
 }
@@ -1357,6 +1411,61 @@ void query_info(ControllerInfo &out) noexcept {
     mem_copy(&out, &g_nvme->info, sizeof(out));
 }
 
+#ifdef TARGET_ALTRA
+bool trim_range(uint64_t, uint32_t) noexcept {
+    return false; /* not supported yet */
+}
+
+/* Finds the macOS drive where firmware left it. Refuses if its DMA would be translated or blocked. */
+static bool find_endpoint(MmioRegion &cfg, uint64_t &bar0_pa) noexcept {
+    MmioRegion smmu{};
+    MmioRegion port{};
+    using machine::number;
+    if (!machine::text("malum-nvme-serial", g_allowed_serial, sizeof(g_allowed_serial)) ||
+        !number("malum-nvme-ecam", &g_ecam) || !number("malum-nvme-smmu", &g_smmu) ||
+        !number("malum-nvme-root-port", &g_root_port_cfg) || !number("malum-nvme-endpoint", &g_endpoint_cfg) ||
+        !number("malum-nvme-root-port-id", &g_root_port_id)) {
+        g_allowed_serial[0] = '\0';
+        klog("[ALTRA-NVME] no macOS drive in the device tree's /chosen (%d); not starting\n", machine::g_failure);
+        return false;
+    }
+    klog("[ALTRA-NVME] machine from /chosen via %s (SecureDT %d)\n", machine::g_registry ? "IORegistry" : "SecureDT",
+         machine::g_failure);
+    if (!smmu.map(g_smmu, 0x1000u) || !port.map(g_ecam + g_root_port_cfg, 0x1000u)) return false;
+    const uint32_t cr0 = smmu.rd32(kSmmuCr0);
+    const uint32_t gbpa = smmu.rd32(kSmmuGbpa);
+    klog("[ALTRA-NVME] SMMU CR0=0x%08x GBPA=0x%08x\n", cr0, gbpa);
+    if ((cr0 & 1u) != 0u || (gbpa & kSmmuGbpaAbort) != 0u) {
+        klog("[ALTRA-NVME] SMMU would translate or block DMA; not starting\n");
+        return false;
+    }
+    const uint32_t port_id = port.rd32(0x00u);
+    const uint32_t buses = port.rd32(0x18u);
+    if (port_id != g_root_port_id || ((buses >> 8) & 0xFFu) != ((g_endpoint_cfg >> 20) & 0xFFu)) {
+        klog("[ALTRA-NVME] unexpected root port id=0x%08x buses=0x%08x\n", port_id, buses);
+        return false;
+    }
+    if (!cfg.map(g_ecam + g_endpoint_cfg, 0x1000u)) return false;
+    const uint32_t id = cfg.rd32(0x00u);
+    const uint32_t cls = cfg.rd32(0x08u) >> 8;
+    bar0_pa = (static_cast<uint64_t>(cfg.rd32(0x14u)) << 32) | (cfg.rd32(0x10u) & ~0xFu);
+    klog("[ALTRA-NVME] endpoint id=0x%08x class=0x%06x BAR0=0x%llx\n", id, cls, bar0_pa);
+    if (cls != 0x010802u || bar0_pa == 0ULL) return false;
+    /* The upper half of this register is write-1-to-clear status: write zeros there. */
+    cfg.wr32(0x04u, (cfg.rd32(0x04u) & 0xFFFFu) | 0x0006u);
+    return true;
+}
+
+static bool is_allowed_drive(const char *serial) noexcept {
+    if (g_allowed_serial[0] == '\0') return false;
+    for (size_t i = 0; i < sizeof(g_allowed_serial); ++i) {
+        if (serial[i] != g_allowed_serial[i]) return false;
+        if (serial[i] == '\0') return true;
+    }
+    klog("[ALTRA-NVME] serial '%s' is not the macOS drive; leaving it alone\n", serial);
+    return false;
+}
+#else
 bool read_temperature_millic(uint32_t *out_millic) noexcept {
     if (!out_millic || !g_nvme || !g_nvme->online) return false;
     SmartHealth s{};
@@ -1412,10 +1521,15 @@ bool shutdown_notify() noexcept {
          done ? "complete" : "TIMED OUT", took_ms, d.bar0.rd32(kRegCsts), rtd3e, timeout_ms);
     return done;
 }
+#endif
 
 /* Starts the controller. On failure the driver is freed, after the controller has lost access to it. */
 bool start_controller(NvmeDriver *drv) noexcept {
-    if (enable_controller_and_create_ioq(*drv) && nvme_identify_and_smart(*drv) && setup_host_memory(*drv))
+    if (enable_controller_and_create_ioq(*drv) && nvme_identify_and_smart(*drv) &&
+#ifdef TARGET_ALTRA
+        is_allowed_drive(drv->info.serial) && /* before Set Features */
+#endif
+        setup_host_memory(*drv))
         return true;
     klog("[PI5-NVME] NVMe controller init/Identify failed\n");
     cleanup_driver(drv, stop_controller_dma(*drv));
@@ -1425,14 +1539,34 @@ bool start_controller(NvmeDriver *drv) noexcept {
 bool register_nvme() noexcept {
     if (g_nvme && g_nvme->online) return true;
 
+#ifndef TARGET_ALTRA
     uint32_t nvme_arg = 1u;
     const bool has_nvme_arg = kpi_PE_parse_boot_argn("malum_nvme", &nvme_arg, sizeof(nvme_arg));
     if (!pcie::nvme_enabled(has_nvme_arg, nvme_arg)) {
         klog("[PI5-NVME] skipped (malum_nvme=0)\n");
         return false;
     }
+#endif
 
     MmioRegion rc{};
+#ifdef TARGET_ALTRA
+    uint64_t bar0_pa = 0ULL;
+    if (!find_endpoint(rc, bar0_pa)) return false;
+    /* The Altra's PCIe snoops the CPU's caches (boot 23), but not for No-Snoop requests (boots 35-37, the RX 460):
+     * with No Snoop off, DMA needs no cache maintenance. */
+    for (uint32_t cap = rc.rd16(0x34u) & 0xFCu, n = 0; cap >= 0x40u && n < 48u; cap = (rc.rd16(cap) >> 8) & 0xFCu, ++n) {
+        if ((rc.rd16(cap) & 0xFFu) != 0x10u) continue;
+        const uint16_t devctl = rc.rd16(cap + 8u);
+        rc.wr16(cap + 8u, static_cast<uint16_t>(devctl & ~(1u << 11)));
+        g_snooped = (rc.rd16(cap + 8u) & (1u << 11)) == 0u;
+        klog("[ALTRA-NVME] PCIe DevCtl %#x -> %#x\n", devctl, rc.rd16(cap + 8u));
+        break;
+    }
+    const uint32_t id = rc.rd32(0x00u);
+    const uint32_t lnksta = rc.rd32(0x50u) >> 16; /* PCIe capability at 0x40 on this drive */
+    const uint8_t link_gen = static_cast<uint8_t>(lnksta & 0xFu);
+    const uint8_t link_width = static_cast<uint8_t>((lnksta >> 4) & 0x3Fu);
+#else
     if (!rc.map(platform::kPcie1RcBase, 0x10000u)) return false;
 
     const uint32_t pcie_st = rc.rd32(platform::kPcieMiscPcieStatus);
@@ -1479,13 +1613,16 @@ bool register_nvme() noexcept {
     const uint32_t bar0_hi = pcie::ep_rd32(rc, 0x14u);
     uint64_t bar0_pa = (static_cast<uint64_t>(bar0_hi) << 32) | bar0_lo;
     if (bar0_pa < platform::kPcie1MemBase) bar0_pa = platform::kPcie1MemBase | (bar0_pa & 0xFFFFFFFu);
+#endif
 
     auto *drv = static_cast<NvmeDriver *>(kpi_IOMallocData(sizeof(NvmeDriver)));
     if (!drv) return false;
     mem_zero(drv, sizeof(NvmeDriver));
     drv->lock = kpi_IOLockAlloc();
     drv->rc = rc;
+#ifndef TARGET_ALTRA
     drv->irq_wanted = irq != 0;
+#endif
     drv->info.pcie_gen = link_gen;
     drv->info.pcie_width = link_width;
     drv->info.vendor_id = static_cast<uint16_t>(id & 0xFFFFu);
@@ -1513,6 +1650,9 @@ bool register_nvme() noexcept {
     if (drv->io_poller_max != 1u) klog("[PI5-NVME] %u I/O waiters poll the CQ\n", drv->io_poller_max);
 
     if (!start_controller(drv)) return false;
+#ifdef TARGET_ALTRA
+    klog("[ALTRA-NVME] serial %s matches the macOS drive\n", drv->info.serial);
+#endif
 
     drv->online = true;
     drv->info.online = true;

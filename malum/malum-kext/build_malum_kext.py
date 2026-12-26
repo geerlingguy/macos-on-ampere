@@ -556,6 +556,7 @@ def inject_kext_regions(
 
 
 LINK_ROOTS = ("malum_hv_vmm_present_hook", "malum_halt_hook")  # called only through patched kernel code
+ALTRA_LINK_ROOTS = LINK_ROOTS[:1]  # the shutdown quiesce is the Pi 5's
 
 
 def lld_link(build: Path, ld_path: Path, objs: list[Path], args) -> tuple[bytes, bytes, bytes, bytes, dict[str, int]]:
@@ -564,7 +565,7 @@ def lld_link(build: Path, ld_path: Path, objs: list[Path], args) -> tuple[bytes,
     elf_path = build / elf_name
     subprocess.run(
         ["ld.lld", "-T", str(ld_path), "--gc-sections", "--icf=safe", "-z", "max-page-size=16384",
-         *(x for root in LINK_ROOTS for x in ("-u", root)), *[str(o) for o in objs], "-o", str(elf_path)],
+         *(x for root in (ALTRA_LINK_ROOTS if args.altra else LINK_ROOTS) for x in ("-u", root)), *[str(o) for o in objs], "-o", str(elf_path)],
         check=True,
     )
 
@@ -637,11 +638,15 @@ def main() -> None:
     ap.add_argument("--apple-usb", action="store_true",
                     help="Hand the RP1 xHCI controllers to Apple's USB stack (docs/APPLE-USB-STACK.md); "
                          "the boot image also needs apple_usb_dt.py")
+    ap.add_argument("--altra", action="store_true", help="Ampere Altra: the NVMe driver, Apple's USB stack and the display")
     ap.add_argument("--brk-test-ro", action="store_true",
                     help="Keep .rodata in RX and fill the FairPlayIOKit RO slot with BRK #0x4d4c "
                          "to prove the RO slot is dead on hardware")
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 1, help="compilers to run at once")
     args = ap.parse_args()
+    sources = ["nvme_bcm2712.cpp", "usb_altra.cpp", "gpu_pci_altra.cpp", "i210_pci_altra.cpp", "../windfall/kernel/windfall_accel.cpp", "iomfb_pi5.cpp", "graphics_altra.cpp",
+               "sysinfo_altra.cpp", "malum_pi5_entry.cpp", "nvme_smart_uc.cpp", "boot_device.cpp", "osmetaclass_lock.cpp",
+               "trap_census.cpp", "status_bcm2712.cpp"] if args.altra else SOURCES
 
     if args.synthetic_kpi and not args.compile_only:
         raise SystemExit(
@@ -706,11 +711,14 @@ def main() -> None:
         "-Werror",
         f"-I{here}",
         f"-I{build}",
+        *(["-DTARGET_ALTRA"] if args.altra else []),
+        # Windfall's accelerator, with the Altra's glue (windfall/hosts/malum).
+        *([f"-I{here.parent / 'windfall' / d}" for d in ("kernel", "include", "hosts/malum")] if args.altra else []),
     ]
     if os.environ.get("MALUM_BT_TEST") == "1":  # Bluetooth UART self-test at start-up, for test images
         cflags.append("-DMALUM_BT_TEST")
     commands = []
-    for src_name in SOURCES:
+    for src_name in sources:
         obj = build / (Path(src_name).stem + ".o")
         commands.append([*cflags, opt_flag_for_source(src_name), "-c", str(here / src_name), "-o", str(obj)])
         objs.append(obj)
@@ -722,7 +730,7 @@ def main() -> None:
 
     # 4. Get the RO, RX, and RW payloads and verify symbol & size invariants
     if own_linker:
-        linked = elflink.link([(str(o), o.read_bytes()) for o in objs], ld_path.read_text(), keep=LINK_ROOTS, gc=True)
+        linked = elflink.link([(str(o), o.read_bytes()) for o in objs], ld_path.read_text(), keep=ALTRA_LINK_ROOTS if args.altra else LINK_ROOTS, gc=True)
         ro_bytes = b"" if args.brk_test_ro else linked.data(".rodata")
         rx_bytes = linked.binary(".text", ".rodata") if args.brk_test_ro else linked.data(".text")
         rw_bytes, rx2_bytes, syms = linked.data(".data"), linked.data(".text_far"), linked.symbols
@@ -741,7 +749,7 @@ def main() -> None:
             f"ERROR: malum_trap_census_abi at {syms['malum_trap_census_abi']:#x}, "
             f"the EL1 shim expects it at {KEXT_RW_VA:#x}"
         )
-    vmm_hook_va = syms["malum_hv_vmm_present_hook"]
+    vmm_hook_va = syms.get("malum_hv_vmm_present_hook")
 
     validate_region_sizes(len(ro_bytes), ro_span, len(rx_bytes), rx_span, rw_span,
                           rx2_span=rx2_span, rw2_span=rw2_span)
@@ -789,7 +797,7 @@ def main() -> None:
     ref = args.kc_ref.read_bytes()
     kc_syms, _ = gen_vma2_kpi.load_symbols(args.kc_ref)
 
-    # Patch sysctl_hv_vmm_present -> malum_hv_vmm_present_hook (no-op unless malum_bt=1)
+    # Patch sysctl_hv_vmm_present -> malum_hv_vmm_present_hook (Pi 5: for bluetoothd; Altra: sysinfo_altra.cpp)
     vmm_target_va = gen_vma2_kpi.find_sysctl_hv_vmm_present(ref, kc_syms)
     vmm_off = vmm_target_va - VIRT_BASE
     cur_vmm = struct.unpack_from("<I", kc, vmm_off)[0]
@@ -804,15 +812,15 @@ def main() -> None:
     if cur_vmm not in (0xD503237F, 0xD503245F, new_vmm) and not cur_is_kext_b:
         raise RuntimeError(f"Unexpected instruction at sysctl_hv_vmm_present {vmm_target_va:#x}: {cur_vmm:#010x}")
     struct.pack_into("<I", kc, vmm_off, new_vmm)
+    if not args.altra:
+        halt_va = hook_halt(kc, syms["malum_halt_hook"])
+        print(f"[PI5-KEXT] halt hook: {f'{halt_va:#x}' if halt_va else 'none, halt_all_cpus is not the shim version'}")
 
-    halt_va = hook_halt(kc, syms["malum_halt_hook"])
-    print(f"[PI5-KEXT] halt hook: {f'{halt_va:#x}' if halt_va else 'none, halt_all_cpus is not the shim version'}")
-
-    if args.apple_usb:
+    if args.apple_usb or args.altra:
         import apple_usb_patches
         set_spec = gen_vma2_kpi.find_iodmacommand_set_specification(ref, kc_syms)
         for line in apple_usb_patches.apply(kc, ref, kc_syms, set_spec, syms,
-                                            KEXT_RX_VA, KEXT_RX_VA + KEXT_RX_MAX):
+                                            KEXT_RX_VA, KEXT_RX_VA + KEXT_RX_MAX, args.altra):
             print(f"[PI5-KEXT] apple-usb {line}")
         layout = {"msi_frame_va": hex(syms["malum_apple_usb_msi_frame"])}
         (build / "apple_usb.json").write_text(json.dumps(layout, indent=2) + "\n")
@@ -821,7 +829,7 @@ def main() -> None:
     args.kc_out.write_bytes(kc)
     print(
         f"[PI5-KEXT] Injected into {args.kc_out} | hook {HOOK_BL_VA:#x} -> {entry_va:#x} | "
-        f"vmm_hook {vmm_target_va:#x} -> {vmm_hook_va:#x}"
+        + (f"vmm_hook {vmm_target_va:#x} -> {vmm_hook_va:#x}" if vmm_hook_va else "")
     )
 
 

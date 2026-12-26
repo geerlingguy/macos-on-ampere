@@ -59,7 +59,11 @@ inline constexpr uint32_t kPcieExtCfgIndex = 0x9000u;
 inline constexpr uint32_t kPcieExtCfgData = 0x8000u;
 
 inline constexpr dma_addr_t phys_to_bcm2712_dma(phys_addr_t phys) noexcept {
+#ifdef TARGET_ALTRA
+    return phys; /* DMA addresses are physical while the SMMU is off; find_endpoint() checks that */
+#else
     return phys | kRp1DmaWindowBase;
+#endif
 }
 
 inline constexpr dma_addr_t phys_to_rp1_dma(phys_addr_t phys) noexcept {

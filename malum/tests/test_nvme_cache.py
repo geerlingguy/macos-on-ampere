@@ -29,7 +29,8 @@ class TestNvmeCache(unittest.TestCase):
             raise unittest.SkipTest("no host C++ compiler")
         source = (KEXT / "nvme_bcm2712.cpp").read_text()
         at = source.index("IOReturn direct_rw(")
-        cls.path = (cut(source, "struct BufferMapping {", "\n};\n") + cut(source, "bool start_rw(")
+        cls.path = ("inline constexpr bool g_snooped = false;\n"
+                    + cut(source, "struct BufferMapping {", "\n};\n") + cut(source, "bool start_rw(")
                     + source[at:source.index("IOReturn blk_doAsyncReadWrite(")]
                     + cut(source, "IOReturn blk_doAsyncReadWrite("))
 
