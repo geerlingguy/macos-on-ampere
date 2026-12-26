@@ -51,6 +51,24 @@ class TestMachine(unittest.TestCase):
                           number("malum-usb-id"), number("malum-usb-bar"), number("malum-usb-intid")),
                          (0x27FFF0000000, 0x27FFE0000000, 4 << 20, 0x30421B21, 0x11300000, 148))
 
+    def test_names_for_about_this_mac(self) -> None:
+        self.assertEqual(dict(pa.product_properties()), {
+            "product-name": b"Thelio Astra\0", "product-description": b"Thelio Astra\0",
+            "product-soc-name": b"Ampere Altra Max\0"})
+        bare = {k: v for k, v in pa.MACHINE.items() if k not in ("MODEL", "CHIP")}  # written before these existed
+        with mock.patch.dict(pa.MACHINE, bare, clear=True):
+            self.assertEqual(pa.product_properties(), [])
+
+    def test_processor_name_from_smbios(self) -> None:
+        import machine_conf as mc
+        entry = lambda kind, body, *strings: (bytes([kind, 4 + len(body), 0, 0]) + body +
+                                              (b"".join(s + b"\0" for s in strings) or b"\0") + b"\0")
+        cpu = lambda version, *strings: entry(4, bytes(12) + bytes([version]) + bytes(31), *strings)
+        system = entry(1, b"\1\2", b"System76", b"Thelio Astra")
+        name = b"Ampere(R) Altra(R) Max Processor"
+        self.assertEqual(mc.processor_name(system + entry(32, bytes(7)) + cpu(2, b"Ampere(R)", name)), "Ampere Altra Max")
+        self.assertEqual(mc.processor_name(system + cpu(0)), "")
+        self.assertEqual(mc.processor_name(system), "")
 
     def test_default_cpus(self) -> None:
         for board, watch, cpus in ((128, False, 128), (128, True, 127), (96, False, 96), (32, True, 31), (1, True, 1)):
