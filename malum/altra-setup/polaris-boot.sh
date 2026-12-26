@@ -51,14 +51,14 @@ fallback() {
 
 [ -x $dir/windfall-amdgpu ] || fallback "no $dir/windfall-amdgpu"
 cd $dir || fallback "no $dir"
-for _ in $(seq 30); do ioreg -rc PectinPolarisAccelerator -d1 | grep -q PectinPolaris && break; sleep 1; done
+for _ in $(seq 30); do ioreg -rc WindfallAccelerator -d1 | grep -q WindfallMetal && break; sleep 1; done
 log "starting the card"
 ./windfall-amdgpu post > /var/log/malum_polaris_post.log 2>&1 || fallback "post failed"
 # DPM picks the memory clock; modeset's urgency watermarks keep HDMI fed at the lowest one
 # gpu.card: what radeonsi has to know about a Navi card, in place of a recording from Linux
 # GFX_INIT_ARGS (Navi: GFX10_INIT_ARGS) in boot.env: options for this card, e.g. --power-limit 110
 gfx_args=() navi=0
-ioreg -rc PectinPolarisAccelerator -d1 | grep -Eq 'RX 6700 XT|PRO W7700|RX 9070 XT' && navi=1
+ioreg -rc WindfallAccelerator -d1 | grep -Eq 'RX 6700 XT|PRO W7700|RX 9070 XT' && navi=1
 key=GFX_INIT_ARGS
 [ $navi = 0 ] || key=GFX10_INIT_ARGS # its own, so that no Polaris option reaches a Navi card
 read -ra gfx_args < <(sed -n "s/^$key=//p" $dir/boot.env 2>/dev/null)

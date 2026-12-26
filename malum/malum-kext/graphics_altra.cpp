@@ -7,6 +7,7 @@
 #include "iomfb_pi5.hpp"
 #include "kext_lock_altra.hpp"
 #include "display_altra.hpp"
+#include "gl_surfaces_altra.hpp"
 #include "windfall_abi.h"
 #include "windfall_accel.hpp"
 #include "vma2_kpi.hpp"
@@ -398,6 +399,8 @@ IOReturn client_method(void *, uint32_t, IOExternalMethodArguments *, IOExternal
 IOReturn accel_newUserClient5(void *self, task_t task, void *security, uint32_t type, OSDictionary *props,
                               IOUserClient **handler) noexcept {
     if (!handler) return kIOReturnBadArgument;
+    IOReturn result;
+    if (altra::gl::open(static_cast<IOService *>(self), task, security, type, handler, &result)) return result;
     void *mem = kpi_IOMallocData(kObjectSize);
     if (!mem) return kIOReturnNoMemory;
     mem_zero(mem, kObjectSize);
@@ -460,7 +463,9 @@ bool start_accelerator() noexcept {
     kpi_IORegistryEntry_setPropStr(svc, "IOUserClientClass", "AltraAcceleratorUserClient");
     kpi_IORegistryEntry_setPropStr(svc, "MetalPluginName", "RavynV3DMetal");
     kpi_IORegistryEntry_setPropStr(svc, "MetalPluginClassName", "RavynV3DMTLDevice");
-    // No IOGLBundleName: AppleMetalOpenGLRenderer aborts ("Unknown GPU!!") on our device, so OpenGL uses GLRendererFloat.
+    // Without IOGLBundleName OpenGL uses GLRendererFloat, on the CPU. AppleMetalOpenGLRenderer aborts ("Unknown GPU!!")
+    // with an older plug-in, so pack_altra.py only sets the boot argument for a payload that trusts one that can.
+    if (altra::gl::enable(svc, vptr)) kpi_IORegistryEntry_setPropStr(svc, "IOGLBundleName", "AppleMetalOpenGLRenderer");
     kpi_IORegistryEntry_setPropStr(svc, "IOGLESBundleName", "AppleMetalGLRenderer");
     kpi_IORegistryEntry_setPropStr(svc, "model", "Software rendering on Ampere Altra");
     kpi_IORegistryEntry_setPropU64(svc, "IOAccelRevision", 2u, 32u);

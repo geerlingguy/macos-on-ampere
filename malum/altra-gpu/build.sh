@@ -32,8 +32,10 @@ options="-Dbuildtype=release -Dgallium-drivers=llvmpipe,softpipe -Dvulkan-driver
 
 cd "$W"
 # Each patched tree keeps a sum of what it was made from, written last: without it, the tree isn't done
-air_sum() { { echo "$air_commit"; cat "$wf"/radeonsi/air{,-textures}.patch; } | sha256sum; }
-mesa_sum() { { echo "$mesa_commit"; cat "$wf/radeonsi/mesa.patch"; } | sha256sum; }
+# Windfall's patches for the AIR front end, in the order and choice of its renderer/test/test_app_copies.sh (llvmpipe too)
+air_patches=("$wf"/radeonsi/{air,air-textures,air-compare,air-levels,air-depth,air-swizzle,air-copies,air-results,air-aspects,air-provoking,air-clip,air-functions,air-constants,air-raster-order,air-bicubic,air-texture-buffers,air-tiles,air-thread-order,air-tensors,air-streams,air-rays,air-reflection,air-features,air-antialiasing,air-imageblocks,air-tessellation,air-commands,air-mesh,air-layers,air-handles,air-numbers,air-tables,air-corners,air-slots}.patch)
+air_sum() { { echo "$air_commit"; cat "${air_patches[@]}"; } | sha256sum; }
+mesa_sum() { { echo "$mesa_commit loop-entries-1"; cat "$wf/radeonsi/mesa.patch"; } | sha256sum; }
 # patch_mesa DIR: Mesa's own files as at mesa_commit, with mesa.patch applied. Rewrites only the files that change,
 # so ninja rebuilds only those
 patch_mesa() {
@@ -41,16 +43,18 @@ patch_mesa() {
   git -C "$1" checkout -q -f "$mesa_commit"
   git -C "$1" clean -fdq -e /src/compiler/air # files that the old patch added
   git -C "$1" apply "$wf/radeonsi/mesa.patch"
+  # A loop with several entries needs its path variable, as in Windfall's radeonsi/build.sh
+  perl -0pi -e 's/bool need_var = !\(is_domminated/bool need_var = level->irreducible || !(is_domminated/ or die "nir_lower_goto_ifs.c: need_var not found\n"' "$1/src/compiler/nir/nir_lower_goto_ifs.c"
   mesa_sum > "$1/.mesa.patch.sha"
 }
-# fetch_air DIR: DarwinTV's AIR front end into DIR, with air.patch and air-textures.patch applied
+# fetch_air DIR: DarwinTV's AIR front end into DIR, with air_patches applied
 fetch_air() {
   mkdir -p "$1"
   for f in air2nir.c air_bitcode.c air_bitcode.h air_intrinsics.c air_layout.c air_metal.c air_metal.h air_metallib.c \
            air_module.c air_module.h air_print.c air_private.h air_to_nir.c meson.build nir_air.h; do
     curl -fsS -o "$1/$f" "https://raw.githubusercontent.com/elkir0/darwintv/$air_commit/tools/gpu/air/$f"
   done
-  (cd "$1" && patch -s -p1 < "$wf/radeonsi/air.patch" && patch -s -p1 < "$wf/radeonsi/air-textures.patch")
+  for p in "${air_patches[@]}"; do patch -s -d "$1" -p1 < "$p"; done
   air_sum > "$1/.air.patch.sha"
 }
 if [ ! -d mesa ]; then
@@ -111,7 +115,7 @@ if [ "$mode" = si ]; then
   # shellcheck disable=SC2086
   ninja -C $b $libs > $b-build.log || { grep -m20 -E "error|FAILED" $b-build.log; exit 1; }
   mkdir -p ${b}obj
-  # si_probe.linux: tests radeonsi, and with AC_DRM_RECORD=FILE records amdgpu's replies for ac_pectin_drm.c
+  # si_probe.linux: tests radeonsi, and with AC_DRM_RECORD=FILE records amdgpu's replies for ac_windfall_drm.c
   si_defs=$(ninja -C $b -t commands src/gallium/drivers/radeonsi/libradeonsi.a | awk '/si_pipe.c.o/ && !n++' |
             grep -oE "'-D[^']*'|-D[^ ']+" | grep -v PACKAGE_VERSION | sort -u | tr '\n' ' ')
   eval "clang $si_defs -DSI_RECORD -Imesa/include -Imesa/src -Imesa/src/gallium/include -Imesa/src/gallium/auxiliary \

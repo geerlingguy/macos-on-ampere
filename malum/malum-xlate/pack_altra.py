@@ -48,16 +48,35 @@ MACHINE = read_machine(Path(os.environ.get("MALUM_MACHINE", "build/machine.conf"
 UART_PA = int(MACHINE["UART_PA"], 0)
 GICD_PA = int(MACHINE["GICD_PA"], 0)
 GICR_FRAME_SIZE = 0x20000
-BOARD_CPUS = int(MACHINE["CPUS"])
 GICR_PA, GICR_SIZE = int(MACHINE["GICR_PA"], 0), int(MACHINE["GICR_SIZE"], 0)
 BOOT_MPIDR = int(MACHINE["BOOT_MPIDR"], 0)
 BOOT_FRAME = int(MACHINE["BOOT_FRAME"])  # index of the boot CPU's redistributor
+MAX_FRAMES = 128  # MAX_CPUS in malum_el2.c
+
+
+def cpu_frames(machine: dict[str, str]) -> list[int]:
+    """Redistributor indices of the machine's CPUs. Altras with fewer cores have gaps in them."""
+    count, size = int(machine["CPUS"]), int(machine["GICR_SIZE"], 0)
+    if "CPU_FRAMES" in machine:
+        spans = [[int(n) for n in span.split("-")] for span in machine["CPU_FRAMES"].split(",")]
+        frames = [f for span in spans for f in range(span[0], span[-1] + 1)]
+    elif size == count * GICR_FRAME_SIZE:
+        frames = list(range(count))
+    else:
+        raise SystemExit("the machine config does not say which redistributors have a CPU: run astra-machine again")
+    if len(frames) != count or frames != sorted(set(frames)) or int(machine["BOOT_FRAME"]) not in frames:
+        raise SystemExit("the machine config's CPU_FRAMES, CPUS and BOOT_FRAME do not agree")
+    if frames[-1] >= min(size // GICR_FRAME_SIZE, MAX_FRAMES):
+        raise SystemExit(f"a CPU's redistributor is outside the GICR range or past the first {MAX_FRAMES}")
+    return frames
+
+
+CPU_FRAMES = cpu_frames(MACHINE)
+BOARD_CPUS = len(CPU_FRAMES)
 CNTFRQ_HZ = int(MACHINE["CNTFRQ_HZ"])
 # One 64 GiB device window for the UART and the GIC, from the aligned block that holds the lowest of them.
 ARM_IO_SIZE = 0x1000000000
 ARM_IO_BASE = min(UART_PA, GICD_PA, GICR_PA) // ARM_IO_SIZE * ARM_IO_SIZE
-if GICR_SIZE != BOARD_CPUS * GICR_FRAME_SIZE or not BOOT_FRAME < BOARD_CPUS:
-    raise SystemExit("the machine's GICR range does not have one frame per CPU")
 if max(UART_PA + 0x1000, GICD_PA + 0x10000, GICR_PA + GICR_SIZE) > ARM_IO_BASE + ARM_IO_SIZE:
     raise SystemExit("the machine's UART and GIC are not in one 64 GiB window")
 
@@ -199,19 +218,22 @@ SCREEN_PATCHES = (
 )
 KERNEL_PATCHES = PA48_PATCHES + UART_PATCHES + PLATFORM_PATCHES + GICR_PATCHES + SCREEN_PATCHES
 STOCK_CPUS = 32  # the kernel's MAX_CPUS; more need xnu_cpus.patch_cpus
-XNU_MAX_CPUS = 64  # the scheduler's CPU masks are 64 bits; docs/KERNEL.md. More need a second processor set
+MASK_BITS = xnu_psets.MASK_BITS  # 64: one processor set's cpumap_t; more need a second set
+XNU_MAX_CPUS = xnu_psets.MAX_CPUS  # 128; above 127 needs the non-PV ticket-lock kernelcache patch
 
 
 def pset_split(cpus: int, split: int | None = None) -> int | None:
     """First CPU of the second processor set, or None for one set."""
-    return xnu_psets.MASK_BITS if split is None and cpus > XNU_MAX_CPUS else split
+    return MASK_BITS if split is None and cpus > MASK_BITS else split
 
 
-def patch_kernel(kc: bytes, cpus: int = STOCK_CPUS, split: int | None = None) -> bytes:
+def patch_kernel(kc: bytes, cpus: int = STOCK_CPUS, split: int | None = None, tickets: bool = False) -> bytes:
     """Return kc with KERNEL_PATCHES applied, and room for cpus. Raises without a partial result on a mismatch."""
     split = pset_split(cpus, split)
     if split is not None:
-        out = bytearray(xnu_psets.patch_psets(kc, cpus, split))
+        out = bytearray(xnu_psets.patch_psets(kc, cpus, split, tickets))
+    elif tickets:
+        raise ValueError(f"the ticket patch needs the second processor set: more than {MASK_BITS} CPUs or a split")
     else:
         out = bytearray(kc if cpus <= STOCK_CPUS else xnu_cpus.patch_cpus(kc, cpus))
     for va, fmt, old, new in KERNEL_PATCHES:
@@ -229,9 +251,9 @@ def build_stub(work: Path, watch: bool = False, cpus: int = 1, split: int | None
     elf, binf = work / "malum_el2_altra.elf", work / "malum_el2_altra.bin"
     defs = ["-DMALUM_EL2_WATCH"] if watch else []
     if watch and cpus > 1:  # sample from a spare CPU, because interrupts or timers on XNU's CPUs can hide a hang
-        if BOARD_CPUS - 1 in cpu_ids(cpus):
-            raise ValueError("--watch needs the board's last CPU, which XNU uses with this many")
-        defs += ["-DMALUM_EL2_WATCHDOG"]
+        if len(set(cpu_ids(cpus))) >= BOARD_CPUS:
+            raise ValueError("--watch needs a spare CPU, which XNU uses when all board CPUs are enabled")
+        defs += ["-DMALUM_EL2_WATCHDOG", f"-DWATCHDOG_CPU={cpu_ids(BOARD_CPUS)[-1]}u"]
     if pset_split(cpus, split) is not None:
         defs += [f"-DXNU_CPU_SLOTS={xnu_psets.CAPACITY}u"]
     # Rosetta 2's exec gate (Malum's malum_pack.py has it on). Off here: x86_64 execs hang on the Altra (sync2-1..3).
@@ -319,12 +341,18 @@ def ram_size(gib: int) -> int:
     return REGION_PA + (gib << 30) - PHYS_BASE
 
 
+def default_cpus(board: int, watch: bool = False) -> int:
+    """CPUs macOS starts without --cpus: all of them. --watch keeps one back."""
+    return min(XNU_MAX_CPUS, max(board - watch, 1))
+
+
 def cpu_ids(cpus: int) -> list[int]:
     """Redistributor indices of the CPUs XNU may start, boot CPU first."""
     most = min(xnu_psets.MAX_CPUS, BOARD_CPUS)
     if not 1 <= cpus <= most:
         raise ValueError(f"cpus must be 1 to {most}")
-    return [(BOOT_FRAME + i) % BOARD_CPUS for i in range(cpus)]
+    boot = CPU_FRAMES.index(BOOT_FRAME)
+    return (CPU_FRAMES[boot:] + CPU_FRAMES[:boot])[:cpus]
 
 
 def add_cpu_nodes(dt: DeviceTree, cpus: int) -> None:
@@ -467,6 +495,15 @@ def build_boot_args(dt_size: int, extra_args: str, rd_size: int = 0, root_uuid: 
     return bytes(ba)
 
 
+def opengl_args(binaries: list[bytes], extra_args: str) -> str:
+    """The boot argument for OpenGL windows (gl_surfaces_altra.hpp), when every desktop Metal plug-in the payload trusts
+    can open one. With an older plug-in Apple's OpenGL layer would abort each app that uses OpenGL."""
+    plugins = [b for b in binaries if b"RavynV3DMTLDevice" in b]
+    if "malum_opengl=" in extra_args or not plugins or not all(b"newGLDrawable" in b for b in plugins):
+        return ""
+    return " malum_opengl=1"
+
+
 def pack_payload(segments: list[tuple[int, bytes]], rd_size: int = 0, mem_size: int = MEM_SIZE) -> bytes:
     """Serialize header and segments. segments holds (physical address, data)."""
     region_size = PHYS_BASE + mem_size - REGION_PA
@@ -515,12 +552,14 @@ def main() -> None:
     root.add_argument("--macos", action="store_true",
                       help="boot the full system on the NVMe (harness/astra-install-macos)")
     ap.add_argument("--single-user", action="store_true", help="with --macos: stop at a root shell")
-    ap.add_argument("--cpus", type=int, default=min(XNU_MAX_CPUS, BOARD_CPUS),
-                    help=f"1 to {min(xnu_psets.MAX_CPUS, BOARD_CPUS)}; default %(default)s. Above {XNU_MAX_CPUS} is "
-                         "an experiment, slower for some work")
+    ap.add_argument("--cpus", type=int,
+                    help=f"1 to {min(XNU_MAX_CPUS, BOARD_CPUS)}; default all. "
+                         f"Above {MASK_BITS} uses a second processor set, slower for some work")
     ap.add_argument("--pset-split", type=int, metavar="N",
-                    help=f"debug: put CPUs from N on in a second processor set, as above {XNU_MAX_CPUS} CPUs")
-    ap.add_argument("--ram", type=int, metavar="GIB", default=256, help=f"8 to {MAX_RAM_GIB}; default %(default)s")
+                    help=f"debug: put CPUs from N on in a second processor set, as above {MASK_BITS} CPUs")
+    ap.add_argument("--ticket-patch", action="store_true",
+                    help="debug: change the kernel's ticket locks as for 128 CPUs, with fewer")
+    ap.add_argument("--ram", type=int, metavar="GIB", default=min(256, MAX_RAM_GIB), help=f"8 to {MAX_RAM_GIB}; default %(default)s")
     ap.add_argument("--screen", action="store_true",
                     help="console on the UEFI screen; typing still comes from serial")
     ap.add_argument("--no-usb", action="store_true", help="leave the USB controller alone")
@@ -529,14 +568,16 @@ def main() -> None:
     ap.add_argument("--desktop", action="store_true", help="a display for WindowServer on the UEFI screen")
     ap.add_argument("--extra-args", default="", help="extra XNU boot-args")
     ap.add_argument("--watch", action="store_true",
-                    help="debug: the stub prints XNU's PC, fault registers and backtrace; with several CPUs, "
-                         "only after 200 seconds")
+                    help=f"debug: the stub prints XNU's PC, fault registers and backtrace; with several CPUs, "
+                         f"only after 200 seconds (not usable at {min(XNU_MAX_CPUS, BOARD_CPUS)} CPUs: no spare)")
     ap.add_argument("--out", type=Path, default=WORK / "payload.bin")
     args = ap.parse_args()
     mem_size = ram_size(args.ram)
+    if args.cpus is None:
+        args.cpus = default_cpus(BOARD_CPUS, args.watch)
 
-    tc = external_trustcache([p.read_bytes() for p in args.trustcache],
-                             [cdhash(s) for p in args.trust_binary for s in slices(p.read_bytes())])
+    trusted = [p.read_bytes() for p in args.trust_binary]
+    tc = external_trustcache([p.read_bytes() for p in args.trustcache], [cdhash(s) for b in trusted for s in slices(b)])
     if len(tc) > KC_PA - PHYS_BASE:
         raise SystemExit(f"TrustCache is {len(tc):,} B; only {KC_PA - PHYS_BASE:,} B fit below the kernel")
     rd = (WORK / "ramdisk_gpt.raw").read_bytes() if args.with_ramdisk else b""
@@ -546,13 +587,14 @@ def main() -> None:
     dt = build_devicetree(args.devicetree.read_bytes(), len(tc), len(rd), root_uuid, args.cpus, mem_size,
                           0 if args.no_usb else KC_PA + frame_va - VMA2_VIRT_BASE, args.desktop)
     extra_args = args.extra_args + (" altra_desktop=1" if args.desktop else "")
+    extra_args += opengl_args(trusted, extra_args) if args.desktop else ""
     extra_args += I210_ARGS if "ETH" in MACHINE and not args.no_usb else ""
     segments = [
         (RTC_PA, bytes(RTC_SIZE)),
         (HANDOFF_PA, build_handoff()),
         (EL2_PA, build_stub(args.out.parent, args.watch, args.cpus, args.pset_split)),
         (PHYS_BASE, tc),
-        (KC_PA, patch_kernel(args.kernelcache.read_bytes(), args.cpus, args.pset_split)),
+        (KC_PA, patch_kernel(args.kernelcache.read_bytes(), args.cpus, args.pset_split, args.ticket_patch)),
         (DT_PA, dt),
         (BA_PA, build_boot_args(len(dt), extra_args, len(rd), root_uuid, args.cpus,
                                 mem_size, args.screen, args.single_user or not args.macos)),

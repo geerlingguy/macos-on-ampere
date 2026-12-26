@@ -4,7 +4,7 @@ Each milestone lands as one or more PRs. A milestone is done when its acceptance
 
 ## Where we are (2026-12-24)
 
-M0 to M20 are done, except M15's last speedup for prompts (M12 became [Upstream](#upstream-to-project-malum-and-pectin-was-m12)). macOS runs on 64 cores, and on 126 as an [experiment](#m11--more-than-32-cores-after-the-desktop). An RX 9070 XT (RDNA4), a Radeon PRO W7700 (RDNA3) or an RX 6700 XT (RDNA2) draws the desktop and apps' windows on its own output, copies the desktop to VGA at up to 60 Hz, and runs llama.cpp and Geekbench 7 Metal.
+M0 to M20 are done, except M15's last speedup for prompts (M12 became [Upstream](#upstream-to-project-malum-and-pectin-was-m12)). macOS runs on 64 cores, and on 128 as an [experiment](#m11--more-than-32-cores-after-the-desktop). An RX 9070 XT (RDNA4), a Radeon PRO W7700 (RDNA3) or an RX 6700 XT (RDNA2) draws the desktop and apps' windows on its own output, copies the desktop to VGA at up to 60 Hz, and runs llama.cpp and Geekbench 7 Metal.
 
 - **In progress:** [DisplayPort monitors](#gpu-after-m13), in a draft that has not set a new signal on a real card yet, and a verified [HPL run that fills the RAM](#m11--more-than-32-cores-after-the-desktop) on 126 cores.
 - **Next:** the board's two [25 Gb/s SFP28 ports](#the-boards-own-network-ports).
@@ -117,9 +117,10 @@ The goal is at least 33 active cores, one more than the largest Apple Silicon ch
 - [x] ~~Try our own XNU build with Apple's closed kexts and our patches redone.~~ No matching source; not needed.
 - [x] Patch Apple's kernel: move the 32-entry CPU table and every other per-CPU array, and review the bounds checks. Done with the 26B131 Kernel Debug Kit's symbols: 64 CPUs pass the M6 memory test (`m11-m6-64`).
 - [ ] ~~Path 2: find a creative way for the other 96 cores to serve macOS, such as running the app renderers there, and measure the gain.~~ Dropped: path 1 met the goal.
-- [x] Experiment: more than 64, with a second processor set ([#132](https://github.com/geerlingguy/macos-on-ampere/pull/132), [KERNEL.md](docs/KERNEL.md)). 96 and 126 CPUs boot, and the desktop runs on 126 (`cores126-desk-20261224-020401`). The limit is 127, and we stop at 126. HPL with OpenBLAS gets 1,394 Gflops against 1,018 on 64 at N = 80000, and 1,518 at N = 160000 ([HPL.md](docs/HPL.md)). Work inside the kernel gets slower, so 64 stays the default.
+- [x] Experiment: more than 64, with a second processor set ([#132](https://github.com/geerlingguy/macos-on-ampere/pull/132), [KERNEL.md](docs/KERNEL.md)). 96 and 126 CPUs boot, and the desktop runs on 126 (`cores126-desk-20261224-020401`). The limit is 127, and we stop at 126. HPL with OpenBLAS gets 1,394 Gflops against 1,018 on 64 at N = 80000, and 1,518 at N = 160000 ([HPL.md](docs/HPL.md)). Work inside the kernel gets slower, so 64 stayed the default until all 128 worked.
 - [x] A verified HPL run that fills the RAM, N = 232000 on 126 CPUs: 1,658.2 Gflops, PASSED (`cores126-ram500c-desk-20261224-084355`).
-- [ ] Before 126 could be the default: sleep, most apps and more than about 2 hours of uptime are untested, and first touches of new memory are slow (3.1 to 3.3 GB/s with 126 threads, 7 to 10 with 64).
+- [x] All 128: the kernel's ticket locks changed to count past 127 ([#150](https://github.com/geerlingguy/macos-on-ampere/pull/150)). The desktop runs on 128, and 128 checksum jobs, a 200 GiB memory test and 20 minutes of mixed load pass (`c128-128-20261225-031635`).
+- [ ] All cores are the default. Still open above 64: sleep, most apps and more than about 2 hours of uptime are untested, and first touches of new memory are slow (3.1 to 3.3 GB/s with 126 threads, 7 to 10 with 64).
 
 **Done when:** `sysctl hw.activecpu` prints 33 or more and the M6 tests pass, or macOS measurably uses the other 96 cores. Met with 64 (`m11-m6-64-20261218-095935`; 48 in `m11-m6-48-20261218-090339`).
 
@@ -172,7 +173,7 @@ llama.cpp runs on the RX 580 through Metal (`PectinPolaris`). On Llama 3.2 3B Q4
 - [x] Confirm what caused `test-backend-ops`' rare "sentinel mismatch": stale reads from the card's HDP cache; a second read is right. Windfall invalidates it now (`m15-11`, `m15-16`).
 - [x] A variant of Qwen4's mixture-of-experts model with about 3B active parameters (A3B): Qwen4 35B A3B, UD-Q4_K_M, with 33 of 40 layers' experts in RAM: pp512 79.1 t/s and tg128 14.6, against the CPU's 5.0 and 8.3 (`m15-17-20261222-024027`).
 - [x] Port the pectin fork's llama.cpp work: polling the fence instead of 1 ms sleeps, readback over several cores, `newBufferWithBytesNoCopy` without hashing every token, memory held at its top clock level. Most was in Windfall already; the polling never switched on for the RX 6700 XT. Waiting on a word in host memory instead gives 7 to 11% more tokens/s, and 30% on Qwen4 35B (`navi-si-24`, `navi-si-25`).
-- [ ] Profile per kernel (`PECTIN_POLARIS_PROFILE=gpu`) and fix the slowest. Done for generation on the RX 6700 XT: the matrix-vector kernels read about 320 of the memory's 384 GB/s. Left: the matrix kernels for prompts, 83% of the time there. Grouped threadgroup memory reads and 256-row tiles made those 10 to 12% faster (`navi-si-28`). They now run into the card's power limit, so more needs fewer reads per multiply-add.
+- [ ] Profile per kernel (`WINDFALL_PROFILE=gpu`) and fix the slowest. Done for generation on the RX 6700 XT: the matrix-vector kernels read about 320 of the memory's 384 GB/s. Left: the matrix kernels for prompts, 83% of the time there. Grouped threadgroup memory reads and 256-row tiles made those 10 to 12% faster (`navi-si-28`). They now run into the card's power limit, so more needs fewer reads per multiply-add.
 
 **Done when:** both models run on the RX 580 with the same output as the CPU, and the table in METRICS.md shows the GPU and CPU side by side.
 
@@ -335,14 +336,14 @@ Not scheduled.
   - [x] Check whether macOS 27 has a driver for this chip, as it had for the I210. It has none, so we wrote one: Linux's is GPL and off limits, but [FreeBSD's `bnxt`](https://github.com/freebsd/freebsd-src/tree/main/sys/dev/bnxt/bnxt_en) is Broadcom's own under a BSD license and lists this chip.
   - [x] Find a way without PCIe interrupts, which don't reach XNU (HARDWARE.md question 8): the driver polls.
   - [x] First boot without a cable (`sfp28-1`).
-  - [ ] Get the chip's PCIe link back from 5 to 8 GT/s ([docs/SFP28.md](docs/SFP28.md#limits)).
+  - [x] Get the chip's PCIe link back from 5 to 8 GT/s: a wall power cut did it ([docs/SFP28.md](docs/SFP28.md#limits)).
   - [ ] Speed and checksums with a cable (steps in [docs/SFP28.md](docs/SFP28.md#to-check-on-the-astra)).
   - [ ] List the ports as network services in System Settings.
   - **Done when:** macOS lists both ports, and the speed of each is measured against Linux's with checksums equal.
 
-### Metal heaps and textures in PectinPolaris (for MPSGraph)
+### Metal heaps and textures in WindfallMetal (for MPSGraph)
 
-`PectinPolaris` is compute-only. Geekbench 7's Metal test, which uses MPSGraph, gives a valid score on the RX 580 since [Windfall PR 30](https://github.com/geerlingguy/windfall/pull/30) (`shared-1`; [BENCHMARKS.md](docs/BENCHMARKS.md#notes)).
+`WindfallMetal` is compute-only. Geekbench 7's Metal test, which uses MPSGraph, gives a valid score on the RX 580 since [Windfall PR 30](https://github.com/geerlingguy/windfall/pull/30) (`shared-1`; [BENCHMARKS.md](docs/BENCHMARKS.md#notes)).
 
 - [x] Heaps: Windfall's `metal/device.m` has `newHeapWithDescriptor:` and `heapBufferSizeAndAlignWithLength:options:`, and Geekbench gets past them (`tex580-2`).
 - [x] Linked visible functions (`MTLLinkedFunctions`), which MPS's convolutions call. Done in [Windfall PR 29](https://github.com/geerlingguy/windfall/pull/29) (`tex580-3`).
@@ -351,6 +352,22 @@ Not scheduled.
 - [ ] Buffers backed by an IOSurface, if an app needs them. Geekbench finishes without them.
 - [x] Geekbench 7's Metal test passes on the RX 580: 4682 (`shared-1`).
 - [ ] Cinebench's window draws on HDMI, for video: it takes the RX 460's Metal device for its UI, and the window stays blank because `newTextureWithDescriptor:iosurface:plane:` is missing (`bench-cb-cpux64-*`). Not retried since the card draws apps' windows ([#116](https://github.com/geerlingguy/macos-on-ampere/pull/116)), so try that first. Otherwise, either implement IOSurface-backed textures and enough of the render path for its UI, or give Cinebench Malum's device as WindowServer's apps get it. The render itself is CPU-only and unaffected.
+
+### The 96-core Altra Max
+
+macOS on the owner's 96-core machine, an ADLINK Ampere Altra Developer Platform. The packer can build for it, but only the 128-core Astra has booted. When the machine is next on:
+
+- [ ] Under Linux there, run these and send the output. They only read:
+
+  ```bash
+  sudo journalctl -k -b --no-pager | grep -E "found redistributor|SPCR|DMI:"
+  lspci -nn; lsblk -d -o NAME,MODEL,SIZE,TRAN; free -g
+  ```
+
+- [ ] Settle the unknowns in [HARDWARE.md](docs/HARDWARE.md#other-altra-chips): above all, whether its Renesas USB controller works with Apple's driver; also the network port, the console and power control.
+- [ ] A second NVMe that macOS may erase, 500 GB or more. Whether the machine has one, and which graphics card, is not known.
+- [ ] Run `astra-machine` for it, then boot with `--cpus 64`, then with all 96.
+- **Done when:** the desktop comes up there with 96 CPUs.
 
 ### Two GPUs at once
 
@@ -367,8 +384,8 @@ Each step below is ready to pick up; the files, reasons and checks are in docs/U
 - [ ] `VTTBR_EL2` set to 0 on every CPU, for both, as a precaution. Boot on a Pi 5 first.
 - [ ] Mesa: the two llvmpipe changes, rebased on its `main`.
 - [ ] DarwinTV: imageblock size and 16-bit images, split out of Windfall's `air.patch`.
-- [x] Tidy the owner's pectin PRs: all of them are on pectin's `main` or replaced there, except #53, which is new ([list](docs/UPSTREAM.md#our-pectin-pull-requests)).
-- [x] Take in a newer Malum: `0befe54` ([#99](https://github.com/geerlingguy/macos-on-ampere/pull/99)), running since `navi-si-29`.
+- [x] Tidy the owner's pectin PRs: all of them are on pectin's `main` or replaced there ([list](docs/UPSTREAM.md#our-pectin-pull-requests)).
+- [x] Take in a newer Malum: `0befe54` ([#99](https://github.com/geerlingguy/macos-on-ampere/pull/99)), running since `navi-si-29`. Then `9e7ee66`, running since `malum-sync5-1`.
 - [ ] Drop the copies Malum now carries.
 - [ ] Ask Malum whether it wants the Altra target at all, before preparing that series.
 
@@ -376,4 +393,5 @@ Each step below is ready to pick up; the files, reasons and checks are in docs/U
 
 ### Video engines
 
-- [ ] Furthest out: the cards' hardware video decoders and encoders ([Windfall issue 53](https://github.com/geerlingguy/windfall/issues/53)). Polaris has H.264 and HEVC both ways (UVD 6.3, VCE 3.4); the RX 6700 XT (VCN 3.0) also decodes VP9 and AV1. Linux drives them with downloaded firmware and Mesa's VA-API. On macOS they would have to sit behind VideoToolbox, which apps use for hardware video; first find out whether a third-party decoder can plug in there at all.
+- [x] H.264 and HEVC on the RX 9070 XT, behind VideoToolbox, in ffmpeg, OBS and HandBrakeCLI: `harness/astra-polaris video`.
+- [ ] The older cards' hardware video decoders and encoders ([Windfall issue 53](https://github.com/geerlingguy/windfall/issues/53)). Polaris has H.264 and HEVC both ways (UVD 6.3, VCE 3.4); the RX 6700 XT (VCN 3.0) also decodes VP9 and AV1. Linux drives them with downloaded firmware and Mesa's VA-API. A third-party decoder can plug into VideoToolbox, as Windfall's does for the newer cards.

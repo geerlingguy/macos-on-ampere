@@ -63,7 +63,7 @@ prepare() {
 }
 tool() {
   say "windfall-amdgpu $*"
-  sudo -n env PECTIN_PCI="$gpu" PECTIN_ROM="$vbios" timeout 180 "$work/windfall-amdgpu" --fw "$work/fw" "$@"
+  sudo -n env WINDFALL_PCI="$gpu" WINDFALL_ROM="$vbios" timeout 180 "$work/windfall-amdgpu" --fw "$work/fw" "$@"
 }
 link() { sudo -n lspci -vv -s "$bridge" | grep -o 'DLActive[+-]' || echo "no DLActive"; }
 # Takes the card's functions off Linux, resets the bus below its bridge and finds them again, with no driver bound.
@@ -223,7 +223,7 @@ PY
     fi
     # The same compiler build that astra-polaris uses.
     WINDFALL_ACO_BUILD=$HOME/polaris-build/aco LLVM_CONFIG=llvm-config-21 "$HOME/malum/windfall/aco/build.sh" 2>&1 | grep -E 'error|built'
-    "$HOME/polaris-build/aco/pectin-aco" --builtin fill_buffer --gfx $gfx -o "$work/fill$gfx.paco"
+    "$HOME/polaris-build/aco/windfall-aco" --builtin fill_buffer --gfx $gfx -o "$work/fill$gfx.paco"
     mkdir -p "$work/fw"
     for f in "${fw[@]}"; do
       zstd -q -d -f "/lib/firmware/amdgpu/$f.bin.zst" -o "$work/fw/$f.bin"

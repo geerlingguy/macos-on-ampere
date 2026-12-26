@@ -14,7 +14,7 @@ for t in $tc; do trust+=" --trustcache build/macos27-rootfs/$t.trustcache"; done
 [[ " $* " == *" --with-ramdisk "* ]] || trust+=" --trust-binary build/work/apfs_grow --trust-binary build/work/usb_ethernet"
 [[ " $* " != *" --desktop "* ]] || trust+=" --trust-binary build/work/RavynV3DMetal.bundle/Contents/MacOS/RavynV3DMetal --trust-binary ../malum-gpu/malum_gpud"
 # The RX 460's Metal bundle, once astra-polaris build has made it: rebuild the payload after rebuilding the bundle.
-polaris=../polaris-build/PectinPolaris.bundle/Contents/MacOS/PectinPolaris
+polaris=../polaris-build/WindfallMetal.bundle/Contents/MacOS/WindfallMetal
 ! ssh "$ASTRA" test -f "malum/$polaris" || trust+=" --trust-binary $polaris"
 rsync -a --delete --exclude build "$REPO_DIR/malum/" "$ASTRA:malum/"
 ssh "$ASTRA" "mkdir -p malum/build && cat > malum/build/machine.conf" < "$MACHINE_CONF"

@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # GPUs for macOS on the Astra
 
-macOS on the Astra drives AMD Polaris cards (GCN 4, gfx8, display engine DCE 11.2) through pectin: `windfall-amdgpu` posts the card and starts it, the kext's `PectinPolarisAccelerator` owns its ring, radeonsi draws WindowServer's frames, and `PectinPolaris.bundle` gives apps a Metal compute device. The RX 6700 XT (RDNA2), the Radeon PRO W7700 (RDNA3) and the RX 9070 XT (RDNA4) work the same way. Nothing else (Vega, other RDNA cards, NVIDIA, Intel) has a driver here.
+macOS on the Astra drives AMD Polaris cards (GCN 4, gfx8, display engine DCE 11.2) through pectin: `windfall-amdgpu` posts the card and starts it, the kext's `WindfallAccelerator` owns its ring, radeonsi draws WindowServer's frames, and `WindfallMetal.bundle` gives apps a Metal compute device. The RX 6700 XT (RDNA2), the Radeon PRO W7700 (RDNA3) and the RX 9070 XT (RDNA4) work the same way. Nothing else (Vega, other RDNA cards, NVIDIA, Intel) has a driver here.
 
 ## Status
 
@@ -35,7 +35,7 @@ What could still differ from the RX 460, by card:
 - **Memory clock.** Left to power management since Windfall 840e0e5, which sets the display's urgency watermarks and tells the SMC a display is attached. The RX 580's HDMI stays clean at 300 MHz even without them (`m14-580-17`, `-18`), so it doesn't prove the fix; the RX 460, which broke at 300 MHz on the Astra (`m13-check2`), passed with it on the Pi 5 only. If HDMI breaks up on another card, try `windfall-amdgpu clocks --mclk-level max`.
 - **Outputs.** pectin drives HDMI and DVI (single-link TMDS), read from the card's own VBIOS. DisplayPort needs link training and does not work yet, so a card needs an HDMI or DVI port.
 - **Power management needs the trained PCIe width.** pectin asks the SMC for the width the link trained at (x16 for the RX 580 here, x8 for the RX 460, x1 on the Pi). Before M14 it always asked for x8, and the RX 580 fell off the bus (Surprise Down) at its first clock change.
-- **2 GB cards.** radeonsi takes 1 GiB of VRAM per process (`AC_PECTIN_HEAP_MB`), so two renderers fill one.
+- **2 GB cards.** radeonsi takes 1 GiB of VRAM per process (`AC_WINDFALL_HEAP_MB`), so two renderers fill one.
 - **Power limit.** Before it was repasted, the RX 580 here fell off the PCIe bus under sustained compute without one, 3 of 3 times (120–156 W, `m15-13` to `m15-15`). After, it finished the same test 2 of 2 times at up to 157 W (`m15-20`). For a card that drops, `GFX_INIT_ARGS="--power-limit 110"` with `astra-polaris boot` is the fallback; it kept this one on (`m15-17`).
 - **Firmware.** Some RX 470/480/570/580 and RX 560 revisions run a different SMC image (`k_smc`, `k2_smc`), picked by revision as amdgpu does; the RX 460 and the RX 580 (`k_smc`) have run here.
 
@@ -49,7 +49,7 @@ What could still differ from the RX 460, by card:
 
 ## RX 6700 XT (Navi 22): bring-up
 
-In the Astra since 2026-12-22 ([M17](../ROADMAP.md)). `polaris-metal-test` passes all its checks, textures included, and Geekbench 7 Metal runs to the end (`navi-si-17`). radeonsi draws the desktop on its HDMI port and copies it to the VGA: Safari scrolls at 60 fps and window moves run at 57 to 59 (`navi-si-14`, `navi-si-18`).
+In the Astra since 2026-12-22 ([M17](../ROADMAP.md)). `windfall-metal-test` passes all its checks, textures included, and Geekbench 7 Metal runs to the end (`navi-si-17`). radeonsi draws the desktop on its HDMI port and copies it to the VGA: Safari scrolls at 60 fps and window moves run at 57 to 59 (`navi-si-14`, `navi-si-18`).
 
 **HDMI** starts at 1920x1080 at 60 Hz: the mode UEFI set or, if it set none, the same one by `windfall-amdgpu modeset` through AMD's display firmware. So the monitor doesn't have to be there at power-on (`navi-si-30`). macOS then offers the connected monitor's modes and switches between them while it runs, also after a monitor swap (`navi-si-40` to `-43`). Seen on a screen: 1920x1080 at 60 Hz, 1280x720 at 120 Hz, and smaller sizes the card enlarges. Checked only by the card's registers and the VGA copy, with an EDID emulator: 1920x1080 at 120 Hz, 3440x1440 at 60 Hz and 3840x2160 at 30 Hz. 3840x2160 at 60 Hz is untested. Dragging windows is slow above 1080p60 ([Windfall issue 84](https://github.com/geerlingguy/windfall/issues/84)). `windfall-amdgpu display-edid` prints the monitor's EDID.
 
@@ -57,7 +57,7 @@ In the Astra since 2026-12-22 ([M17](../ROADMAP.md)). `polaris-metal-test` passe
 
 The desktop on the card: `harness/astra-polaris build`, `install`, then `harness/astra-polaris boot MALUM_GPU_SCANOUT=16` (HDMI and VGA; with `MALUM_GPU_SCANOUT_ONLY=1` VGA stops changing) or `harness/astra-polaris boot` (VGA only), and a reboot of macOS; `boot-off` goes back to the CPU. Don't switch renderers under a running desktop on this card: WindowServer and the renderer then wait for each other.
 
-With `machines/astra.conf` as committed and `astra-polaris build` run, on macOS: `harness/astra-polaris install`, `harness/astra-polaris start`, then `cd /usr/local/malum-gpu/polaris && ./polaris-metal-test`. No recording is needed.
+With `machines/astra.conf` as committed and `astra-polaris build` run, on macOS: `harness/astra-polaris install`, `harness/astra-polaris start`, then `cd /usr/local/malum-gpu/polaris && ./windfall-metal-test`. No recording is needed.
 
 Under Linux, Windfall's `windfall-amdgpu` (`amdgpu/gfx10.cpp`) posts it, loads its signed firmware and runs a compute shader with 4096 right results of 4096 (`navi22-10`, `-11`, `-12`: seven of seven, each from a bus reset). Nothing made for the RX 580 fits this card: not its tiling recording, its `boot.env`, nor the `GPU_*` values in `machines/astra.conf`.
 
@@ -116,7 +116,7 @@ Facts and ideas from them can be used with credit. Check each file's notice befo
 
 ## Radeon PRO W7700 (Navi 32): bring-up
 
-In the Astra since 2026-12-23. It passes `polaris-metal-test` and every check of `si_probe`, draws the desktop and apps, and copies the desktop to the VGA (`navi32-mac-1` to `-5`). Set it up like the RX 6700 XT, with firmware that `astra-polaris build` downloads.
+In the Astra since 2026-12-23. It passes `windfall-metal-test` and every check of `si_probe`, draws the desktop and apps, and copies the desktop to the VGA (`navi32-mac-1` to `-5`). Set it up like the RX 6700 XT, with firmware that `astra-polaris build` downloads.
 
 **Display:** the card has only DisplayPort connectors. With a passive DisplayPort to HDMI adapter it sends plain HDMI, which the driver detects. A DisplayPort monitor works too, up to 3840x2160 at 60 Hz ([Windfall PR 104](https://github.com/geerlingguy/windfall/pull/104)). The driver uses the first connector with a monitor. 1920x1080 at 60 Hz, 1280x720 at 120 and 60 Hz, and an enlarged 1600x900 have run on the JetKVM, switched while macOS ran. That monitor's modes end at 165 MHz.
 
@@ -126,10 +126,12 @@ A plain reboot from Linux to macOS leaves the card ready to start (`navi32-mac-1
 
 ## RX 9070 XT (Navi 48): bring-up
 
-In the Astra since 2026-12-24. It passes all 135 checks of `polaris-metal-test` and every check of `si_probe`, draws the desktop and apps from boot, and copies the desktop to the VGA (`navi48-mac-1` to `-4`). Set it up like the RX 6700 XT, with firmware that `astra-polaris build` downloads. It also starts after a power-off (`navi48-mac-4`).
+In the Astra since 2026-12-24. It passes all 135 checks of `windfall-metal-test` and every check of `si_probe`, draws the desktop and apps from boot, and copies the desktop to the VGA (`navi48-mac-1` to `-4`). Set it up like the RX 6700 XT, with firmware that `astra-polaris build` downloads. It also starts after a power-off (`navi48-mac-4`).
 
 **Display:** 1920x1080 at 60 Hz and 1280x720 at 120 Hz over HDMI, switched while macOS runs, on the JetKVM, whose modes end at 165 MHz. DisplayPort monitors are untested on this card.
 
 **Power management** runs from the start. The desktop idles at 14 to 15 W, or at 42 W with the memory clock held high (`sudo ./windfall-amdgpu clocks --mclk-level max`). Llama takes up to 304 W, the card's own limit, at up to 88 °C on the hotspot.
+
+**Video:** H.264 and HEVC encoding and decoding through VideoToolbox, in ffmpeg, OBS and HandBrakeCLI, after `harness/astra-polaris video` ([Windfall PR 170](https://github.com/geerlingguy/windfall/pull/170) has the measurements). 1080p encodes at about 115 fps, 4K at 61 (H.264) and 47 (HEVC). The PRO W7700's side of that code has only run in Windfall's simulator on the Altra.
 
 **Resets:** don't reset the bus after the card's own reset (`gfx-reset`): its link stays down until a power cycle (`navi48-2`). Never let a `windfall-amdgpu` from before Windfall PR 110 run `post` on it, because that starts the card's ASIC_Init before looking at the card's ID. When the Astra gets this card, run `boot-off` first, then build and install again.

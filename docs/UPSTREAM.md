@@ -8,7 +8,7 @@ Compared on 2026-12-22 by reading the code; nothing was built or booted for this
 | Tree | Commit |
 |---|---|
 | This repo | `8b0510a` |
-| [Project Malum](https://github.com/Cam396/ProjectMalum) `main` | `f67b762`; the NVMe row was checked again at `0befe54`, where our copies are from now (some from `e7290ca`) |
+| [Project Malum](https://github.com/Cam396/ProjectMalum) `main` | `f67b762`; the NVMe row was checked again at `0befe54`, where our copies came from then; they are at `9e7ee66` since 2026-12-26 (some at `e7290ca`) |
 | [pectin](https://github.com/Cosmo/pectin) | `fe76fc6` |
 | [DarwinTV](https://github.com/elkir0/darwintv) | `be9fb79` (`tools/gpu/air` unchanged since our pin, `14c2b48`) |
 | [Windfall](https://github.com/geerlingguy/windfall) `master` | `6200219` |
@@ -73,7 +73,7 @@ It would go as one series, not as small fixes. Each part builds only with `TARGE
 
 ## Our pectin pull requests
 
-Checked on 2026-12-24 against pectin `main` at `bb8805f`. Only #53 (map a page behind every V3D buffer) isn't on `main`. The rest are:
+Checked on 2026-12-25 against pectin `main` at `9eafbae`. All of them are on `main`:
 
 | PR | On `main` as |
 |---|---|
@@ -88,6 +88,7 @@ Checked on 2026-12-24 against pectin `main` at `bb8805f`. Only #53 (map a page b
 | #45 Desktop back on the GPU after failed jobs | `b47af63` |
 | #47 Argument buffers and what else Weather needs | `3a504ca`, `9c81f60`, `5584d00` |
 | #48 Desktop without a monitor on the Pi, at the size of the card's monitor | `c07baac` to `e84cba8` |
+| #53 A mapped page behind every V3D buffer | `bd2f237` |
 
 These fixes are for the Pi 5's display driver, NVMe driver, GPU driver and Metal plug-in. Nothing in `malum/` changes with them.
 

@@ -13,6 +13,7 @@ import argparse
 import os
 import struct
 import subprocess
+import sys
 from pathlib import Path
 
 VIRT_BASE = 0xfffffe0007004000
@@ -496,11 +497,24 @@ REQUIRED_KPIS: list[tuple[str, str]] = [
     ("kpi_SecureDTGetProperty", "_SecureDTGetProperty"),
     ("kpi_IORegistryEntry_getProperty", "__ZNK15IORegistryEntry11getPropertyEPKc"),
     ("kpi_IOSurface_getUnlockSeed", "__ZNK9IOSurface13getUnlockSeedEv"),
+    ("kpi_version", "_version"),
+    ("kpi_vtable_IOGPUSurfaceMTL", "__ZTV15IOGPUSurfaceMTL"),
+    ("kpi_vtable_IOGPUGLDrawable", "__ZTV25IOGPUGLDrawableUserClient"),
+    ("kpi_IOGPU_newUserClient", "__ZN5IOGPU13newUserClientEP4taskPvjPP12IOUserClient"),
+    ("kpi_IOGPU_isIdle", "__ZN5IOGPU6isIdleEv"),
+    ("kpi_IOGPU_surfaceLock", "__ZN5IOGPU11surfaceLockEv"),
+    ("kpi_IOGPUSurfaceMTLList_init", "__ZN19IOGPUSurfaceMTLList4initEv"),
+    ("kpi_IOGPUGLDrawableList_init", "__ZN29IOGPUGLDrawableUserClientList4initEv"),
+    ("kpi_IOGPUSurfaceMTL_surfaceStart", "__ZN15IOGPUSurfaceMTL12surfaceStartEv"),
+    ("kpi_IOGPUSurfaceMTL_isSurfaceSizeSupported", "__ZN15IOGPUSurfaceMTL22isSurfaceSizeSupportedEss"),
+    ("kpi_IOGPUGLDrawable_start", "__ZN25IOGPUGLDrawableUserClient5startEP9IOService"),
+    ("kpi_IOGPUGLDrawable_create_mach_port", "__ZN25IOGPUGLDrawableUserClient31create_mach_port_from_iosurfaceEyPj"),
 ]
 
 
 def load_symbols(kc_path: Path) -> tuple[dict[str, int], dict[int, list[str]]]:
-    out = subprocess.check_output(["llvm-nm", "-n", str(kc_path)], text=True)
+    nm = "nm" if sys.platform == "darwin" else "llvm-nm"  # the same tool; a Mac has llvm-nm outside PATH
+    out = subprocess.check_output([nm, "-n", str(kc_path)], text=True)
     syms: dict[str, int] = {}
     addr2sym: dict[int, list[str]] = {}
     for line in out.splitlines():

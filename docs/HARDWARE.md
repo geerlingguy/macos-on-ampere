@@ -22,7 +22,7 @@ Fill in from measurements (M0) and the EFI inventory (M1). Mark each value with 
 | macOS NVMe | KXG60ZNV1T02 TOSHIBA, serial `51IF300SFQH1`; free to erase. Holds the Base System (`harness/astra-install`). Link trains at x1 of x4 | Owner, `lsblk`, `lspci` |
 | GPU | AMD RX 460 (Polaris11, `1002:67ef`, XFX `1682:9460`) at `0004:01:00.0`, with HDMI audio at `.1`. BAR0 4 GiB and BAR2 2 MiB, 64-bit prefetchable, at `0x2800_0000_0000` and `0x2801_0000_0000`; BAR5 (registers) 256 KiB at `0x20000000`; ROM at `0x20040000`. Linux and firmware agree. Gen3 x8 | `lspci`, sysfs, `[ALTRA-GPU]` boot log |
 | USB | One controller, ASMedia ASM3042 (`1b21:3042`) at `0003:04:00.0`, BAR 0 `0x11300000`; its INTA is GIC INTID 148, as is every INTA of segment 3, the I210's too. ACPI's `_PRT` also gives the segment 149 to 151, which nothing uses | `lspci`, `/proc/interrupts`, DSDT |
-| Network | In use: USB adapter, ASIX AX88179 (`0b95:1790`), and the built-in Intel I210 port (`0003:05:00.0`, 1 Gb/s, [driver](I210.md)). UEFI puts the I210's BAR 0 at `0x11200000`; Linux moves it to `0x11500000`. No cable: two SFP28 ports, Broadcom BCM57414 (`14e4:16d7`, `0002:03:00.0` and `.1`, [driver](SFP28.md)), behind root port `0002:00:03.0` on a PCIe 3.0 x4 link (31.5 Gb/s, the chip can do x8), but only 5 GT/s since 2026-12-24 ([why it matters](SFP28.md#limits)). Firmware 224.0.158.0. UEFI puts their BAR 0 at `0x200000210000` and `0x200000200000` and BAR 2 at `0x200000100000` and `0x200000000000`; Linux moves them (`m0-run1-20261216-170843`). A virtual USB adapter (`26ce:00a0`) leads only to the BMC | `lsusb`, `ip link` |
+| Network | In use: USB adapter, ASIX AX88179 (`0b95:1790`), and the built-in Intel I210 port (`0003:05:00.0`, 1 Gb/s, [driver](I210.md)). UEFI puts the I210's BAR 0 at `0x11200000`; Linux moves it to `0x11500000`. No cable: two SFP28 ports, Broadcom BCM57414 (`14e4:16d7`, `0002:03:00.0` and `.1`, [driver](SFP28.md)), behind root port `0002:00:03.0` on a PCIe 3.0 x4 link (31.5 Gb/s, the chip can do x8), which got stuck at 5 GT/s once ([SFP28.md](SFP28.md#limits)). Firmware 224.0.158.0. UEFI puts their BAR 0 at `0x200000210000` and `0x200000200000` and BAR 2 at `0x200000100000` and `0x200000000000`; Linux moves them (`m0-run1-20261216-170843`). A virtual USB adapter (`26ce:00a0`) leads only to the BMC | `lsusb`, `ip link` |
 | UEFI boot entries | `Boot0000` Ubuntu, `Boot0003` built-in EFI Shell | `efibootmgr` |
 
 NVMe device names (`nvme0n1`, `nvme1n1`) are not stable identifiers; use serials.
@@ -76,13 +76,13 @@ For M2:
 
 ## Another Ampere system (M10)
 
-`harness/astra-machine` reads each machine's values from its own Linux into `machines/NAME.conf`: UART (SPCR), GIC distributor and redistributors (MADT), boot CPU and its redistributor index (MADT, kernel log), timer frequency (kernel log), RAM (`/proc/iomem`), ECAM and SMMU per PCI segment (MCFG, IORT), and the macOS NVMe and USB controller with their root port, IDs, BAR and interrupt (sysfs). The packer checks them and passes the drivers' share in the DeviceTree's `/chosen`. Nothing machine-specific is compiled in. The drive is still chosen by serial, and `machine_conf.py` refuses one that Linux uses.
+`harness/astra-machine` reads each machine's values from its own Linux into `machines/NAME.conf`: UART (SPCR), GIC distributor and redistributors (MADT), each CPU's redistributor and the boot CPU (MADT, kernel log), timer frequency (kernel log), RAM (`/proc/iomem`), ECAM and SMMU per PCI segment (MCFG, IORT), and the macOS NVMe and USB controller with their root port, IDs, BAR and interrupt (sysfs). The packer checks them and passes the drivers' share in the DeviceTree's `/chosen`. Nothing machine-specific is compiled in. The drive is still chosen by serial, and `machine_conf.py` refuses one that Linux uses.
 
 Another system needs Linux on its own drive, a second NVMe for macOS, and a USB controller macOS can have to itself, then `astra-machine`. It also needs what the code still assumes, which `machine_conf.py` or the packer checks and refuses otherwise:
 
 | Assumption | Where | Checked |
 |---|---|---|
-| GICv3 with one redistributor range, a frame per CPU | `pack_altra.py` | Yes |
+| One socket: GICv3 with one redistributor range, at most 128 frames. Frames without a CPU are skipped | `machine_conf.py`, `pack_altra.py` | Yes |
 | UART and GIC within one 64 GiB aligned window | `pack_altra.py` (`ARM_IO_SIZE`) | Yes |
 | Each PCI segment's ECAM starts at bus 0 | `machine_conf.py` | Yes |
 | The NVMe's and USB controller's DMA passes their SMMUv3 untranslated | NVMe and USB drivers | Yes, at start |
@@ -93,6 +93,28 @@ Another system needs Linux on its own drive, a second NVMe for macOS, and a USB 
 | A UEFI GOP framebuffer in 32-bit BGRX, for the screen | `loader/boot.c` | At boot |
 
 What stays specific to the kernel, not the machine: every `*_PATCHES` entry in `pack_altra.py` is an address in the 26B131 kernelcache, and the 32-CPU limit is its CPU table. A newer macOS needs these found again; another Ampere machine does not.
+
+### Other Altra chips
+
+Only the 128-core Altra Max has booted macOS. The packer takes any one-socket Altra or Altra Max with these limits:
+
+| Chip | Cores | State |
+|---|---|---|
+| Altra Max M128 | 128 | Works on the Astra, with up to all 128 CPUs |
+| Altra Max M96 | 96 | Packs in host tests with made-up gaps; not booted |
+| Altra Q80, Q64, Q32 | 80, 64, 32 | Same, and Linux logs of three 80-core machines parse; not booted |
+| Two sockets | up to 256 | Refused by `astra-machine`: a second redistributor range, and more CPUs than the kernel can have |
+
+The two families look alike to this code. Ampere's open firmware ([edk2-platforms](https://github.com/tianocore/edk2-platforms), `Silicon/Ampere/AmpereAltraPkg`) serves both, with the UART, GIC distributor and redistributors at the Astra's addresses. Linux logs of three 80-core Gigabyte boards ([linuxhw/Dmesg](https://github.com/linuxhw/Dmesg)) show the same UART, CPU type (`0x413fd0c1`), boot CPU (`0x120000`, frame 36) and frame numbering (Aff2 × 2 + Aff1). The differences that matter:
+
+- **Fewer cores leave gaps.** Firmware turns cores off in pairs and lists only the others in the MADT, but always gives a redistributor range of 128 frames, on 80-core chips too. `astra-machine` therefore records which frames have a CPU (`CPU_FRAMES`), from Linux's log. Which ones a 96-core chip lacks is not known.
+- **Less RAM.** `--ram` defaults to 256 GiB or all of the machine's largest range, if that is smaller.
+
+The ADLINK Ampere Altra Developer Platform (32 to 128 cores) is the next one to try. From its [datasheet](https://mouser.com/datasheet/2/452/Ampere_Altra_Developer_Platform_datasheet_20230816-3532634.pdf) and the [module's manual](https://mouser.com/datasheet/2/452/COM_HPC_ALT_50M_00115_1000_01_manual_20230110-3561134.pdf), not measured: two M.2 slots, VGA from an AST2500, an Intel I210, and a Renesas uPD720201 USB controller. To find out there:
+
+- Does the USB controller work with Apple's driver? Only the Astra's ASM3042 has been tried. Some uPD720201 boards need the operating system to load its firmware, which we don't do.
+- Is the I210's BAR next to the USB controller's? If not, `astra-pack` refuses it: run `astra-machine` without the port and use the AX88179 adapter.
+- Which console does the SPCR name, and how is the machine power-cycled? The harness expects the Astra's BMC ([README](../README.md#without-this-bmc)).
 
 ## Open questions
 
@@ -113,4 +135,4 @@ What stays specific to the kernel, not the machine: every `*_PATCHES` entry in `
 Answered: unsigned EFI apps boot (`m1-inventory1-20261216-174226`).
 
 13. Why does the USB 3 hub with the AX88179 drop off the bus during a long full-speed transfer into macOS? In `sync2-1`, about two minutes into streaming 6.4 GB from the Pi, XNU logged `AppleUSBHub::hardwareException … 0xe00002d6`, then tore down the hub, the AX88179 and the USB7206 hub behind it. Nothing re-enumerated until a power cycle. Linux's ax88179 driver has timed out on the same adapter (`app10`). Large copies are limited to 20 MB/s (`curl --limit-rate`) until this is understood. It happened again after about 7 GB at full speed (`m15-10-20261221-224958`) and after 5.6 GB at 60 MB/s (`m15-11-20261221-231812`), both starting with `hub did not complete control request 0xa3 00 0000 0002 0004 in 500 ms`. Under Linux the same adapter and hub took 30 GB at line rate without an error (`m15-linux-ax88179-20261221-230843`), so it is not simply bad hardware. At 20 MB/s macOS took 22 GB without a drop (`m15-12-20261222-003919`). The built-in I210 port has no such limit: 30 GB each way in `i210-apple-2` ([I210.md](I210.md)).
-14. Do the SFP28 ports work in macOS, and how fast? They start (`sfp28-1-20261224-201111`), but no cable has been connected. Not measured: whether one CPU per port can receive at 25 Gb/s by polling. And why does the chip offer only 5 GT/s of PCIe since 17:35 UTC on 2026-12-24? Steps in [SFP28.md](SFP28.md#to-check-on-the-astra).
+14. Do the SFP28 ports work in macOS, and how fast? They start (`sfp28-1-20261224-201111`), but no cable has been connected. Not measured: whether one CPU per port can receive at 25 Gb/s by polling. And why did the chip offer only 5 GT/s of PCIe from 2026-12-24 until a wall power cut on 2026-12-26? Steps in [SFP28.md](SFP28.md#to-check-on-the-astra).

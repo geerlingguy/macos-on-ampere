@@ -399,6 +399,18 @@ bool kpi_IOUserClient_initWithTask4(void *self, malum::task_t task, void *securi
                                     malum::OSDictionary *properties);
 void kpi_IOAccelerator_ctor(void *self, const malum::OSMetaClass *mc);
 void kpi_IOGPU_ctor(void *self, const malum::OSMetaClass *mc);
+/* For OpenGL windows (gl_surfaces_altra.hpp). Those declared (void) are only compared or read as code, never called. */
+extern const char kpi_version[];
+malum::IOReturn kpi_IOGPU_newUserClient(void *self, malum::task_t task, void *security, uint32_t type,
+                                        malum::IOUserClient **handler);
+void kpi_IOGPUSurfaceMTLList_init(void *list);
+void kpi_IOGPUGLDrawableList_init(void *list);
+void kpi_IOGPU_isIdle(void);
+void kpi_IOGPU_surfaceLock(void);
+void kpi_IOGPUSurfaceMTL_surfaceStart(void);
+void kpi_IOGPUSurfaceMTL_isSurfaceSizeSupported(void);
+void kpi_IOGPUGLDrawable_start(void);
+void kpi_IOGPUGLDrawable_create_mach_port(void);
 void kpi_IOMobileFramebuffer_ctor(void *self, const malum::OSMetaClass *mc);
 void kpi_IOMobileFramebufferLegacy_ctor(void *self, const malum::OSMetaClass *mc);
 void kpi_IOEthernetInterface_ctor(void *self, const malum::OSMetaClass *mc);
@@ -770,6 +782,8 @@ extern const uint64_t kpi_vtable_IOBlockStorageDevice[];
 extern const uint64_t kpi_vtable_IOUserClient[];
 extern const uint64_t kpi_vtable_IOAccelerator[];
 extern const uint64_t kpi_vtable_IOGPU[];
+extern const uint64_t kpi_vtable_IOGPUSurfaceMTL[];
+extern const uint64_t kpi_vtable_IOGPUGLDrawable[];
 extern const uint64_t kpi_vtable_IOMobileFramebuffer[];
 extern const uint64_t kpi_vtable_IOMobileFramebufferLegacy[];
 extern const uint64_t kpi_vtable_IOEthernetInterface[];

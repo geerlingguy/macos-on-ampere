@@ -45,6 +45,7 @@ struct ScopedIoLock {
     ~ScopedIoLock() {}
 };
 void dsb_st() {}
+void dsb_sy() {}
 uint64_t phys_to_bcm2712_dma(uint64_t pa) {
     return pa + 0x1000000000ULL;
 }
@@ -117,6 +118,24 @@ int main() {
             direct = !g_own_buffer;
             return g_moved;
         });
+#ifdef TARGET_ALTRA
+    /* Without a mapping, the physical address says that the drive can't take this buffer. */
+    for (const uint64_t odd : {1u, 2u, 3u, 4u}) {
+        for (const IODirection dir : {kIODirectionIn, kIODirectionOut}) {
+            g_case = "odd address";
+            const uint64_t pa = fake::kPhysBase + odd;
+            fake::Descriptor d = fake::general(dir, 8192u, pa, 8192u);
+            for (uint32_t i = 0u; i < 8192u; ++i)
+                (dir == kIODirectionIn ? g_disk[i] : *fake::at(pa + i)) = fake::pattern(i, 0x5Au);
+            IOStorageCompletion done{};
+            done.action = completed;
+            g_own_buffer = false;
+            CHECK(blk_doAsyncReadWrite(nullptr, d.md(), 0u, 16u, nullptr, &done) == kIOReturnSuccess);
+            CHECK(g_own_buffer == (odd != 4u));
+            CHECK(g_moved == 8192u && !std::memcmp(g_disk, fake::at(pa), 8192u));
+        }
+    }
+#endif
     if (g_failures) return 1;
     std::puts("nvme request memory: OK");
     return 0;

@@ -50,10 +50,13 @@ static uint32_t mx_to_fpsr(uint32_t m) {
            (((m >> 5) & 1u) << 4);
 }
 
+/* MXCSR's FTZ and DAZ, FPCR.FZ on the other side. */
+static int flush_to_zero;
+
 #define X86_OP(name, text)                                                                                   \
     static v128 x86_##name(v128 d, v128 s, uint32_t rc, uint32_t *fl) {                                      \
         __attribute__((aligned(16))) v128 dd = d, ss = s;                                                    \
-        mxcsr_set(0x1f80u | (rc << 13));                                                                     \
+        mxcsr_set(0x1f80u | (rc << 13) | (flush_to_zero ? 0x8040u : 0u));                                    \
         __asm__ volatile("movdqa %0, %%xmm0\n\tmovdqa %1, %%xmm1\n\t" text "\n\tmovdqa %%xmm0, %0"           \
                          : "+m"(dd)                                                                          \
                          : "m"(ss)                                                                           \
@@ -101,7 +104,7 @@ X86_OP(roundss_i, "roundss $12, %%xmm0, %%xmm0")
 
 typedef v128 (*x86_fn)(v128, v128, uint32_t, uint32_t *);
 
-/* ---------------- the hook's marking rule (rosetta_nep_patch.py mark_word) ---------------- */
+/* ---------------- how the hook marks (rosetta_hook.c) ---------------- */
 
 static uint32_t mark(uint32_t w) {
     if ((w & 0xffa00c00u) == 0x1e200800u) return ((w >> 12) & 15u) <= 5u ? w | 0x80000000u : w;
@@ -115,6 +118,8 @@ static uint32_t mark(uint32_t w) {
         if (w & (1u << 29)) return (w & ~(1u << 29)) | 0x800u;
         return (w & (1u << 23)) ? w : w | 0x800000u;
     }
+    if ((w & 0xdffffc00u) == 0x4ea1d800u) return w ^ 0x40400000u;
+    if ((w & 0xdffffc00u) == 0x5ea1d800u) return w ^ 0x3000u;
     return w;
 }
 
@@ -145,7 +150,7 @@ static void check3(const char *what, uint32_t insn, v128 d, v128 s, uint32_t rd,
     const v128 want = ref(d, s, arm_to_x86_rc[fpcr_rmode], &xfl);
     set_ctx(rd, rs, d, s);
     if (out != NONE_REG) rd = out;
-    *(uint32_t *)((uint8_t *)ctx_mem + CTX_FPCR_OFF) = fpcr_rmode << 22;
+    *(uint32_t *)((uint8_t *)ctx_mem + CTX_FPCR_OFF) = fpcr_rmode << 22 | (flush_to_zero ? NEP_FPCR_FZ : 0u);
     const uint32_t m = mark(insn);
     if (m == insn || nep_decode(m) == NEP_NONE || nep_decode(insn) != NEP_NONE) {
         printf("FAIL %s: %08x not marked (%08x)\n", what, insn, m);
@@ -308,6 +313,11 @@ static void section_unary(void) {
     }
 }
 
+static int is_marker(uint32_t w) {
+    uint64_t v[2] = {0, 0};
+    return nep_decode(w) != NEP_NONE || nep_estimate_regs(w, v);
+}
+
 static void section_decode(void) {
     int before = failures;
     /* What the hook must leave alone. */
@@ -341,17 +351,17 @@ static void section_decode(void) {
     }
     /* Every word the hook changes decodes as a marker (except FCVT to its own precision, which Rosetta never
      * emits), and a marker is never changed again. Words are drawn near the FP encodings so most hit a rule. */
-    static const uint32_t bases[] = {0x1e200800u, 0x1e204000u, 0x5e20e400u, 0x00000000u};
-    static const uint32_t spread[] = {0x0040f3ffu, 0x005f83ffu, 0x20df03ffu, 0xffffffffu};
+    static const uint32_t bases[] = {0x1e200800u, 0x1e204000u, 0x5e20e400u, 0x4ea1d800u, 0x00000000u};
+    static const uint32_t spread[] = {0x0040f3ffu, 0x005f83ffu, 0x20df03ffu, 0x304133ffu, 0xffffffffu};
     for (int i = 0; i < 2000000; i++) {
-        const unsigned k = (unsigned)(rnd() & 3u);
+        const unsigned k = (unsigned)(rnd() % 5u);
         const uint32_t w = bases[k] | ((uint32_t)rnd() & spread[k]);
         const uint32_t m = mark(w);
         const int own_precision =
             (w & 0xffa07c00u) == 0x1e204000u &&
             ((((w >> 15) & 63u) == 4u && !(w & 0x400000u)) || (((w >> 15) & 63u) == 5u && (w & 0x400000u)));
-        if ((m != w && nep_decode(m) == NEP_NONE && !own_precision) || (m != w && mark(m) != m) ||
-            (m != w && nep_decode(w) != NEP_NONE)) {
+        if ((m != w && !is_marker(m) && !own_precision) || (m != w && mark(m) != m) ||
+            (m != w && is_marker(w))) {
             printf("FAIL decode: %08x -> %08x\n", w, m);
             failures++;
             break;
@@ -528,10 +538,115 @@ static void section_ucomisd(void) {
     if (failures == before) printf("ucomisd PF: ok\n");
 }
 
+static uint64_t fnv(uint64_t h, uint32_t v) {
+    return (h ^ v) * 0x100000001b3ULL;
+}
+
+/* rcpps and rsqrtps. Every CPU maker has its own estimates, so the reference is an M1 under Rosetta: a hash of its
+ * results for every fraction (two exponents for the square root), and its results at the edges. */
+static void section_estimates(void) {
+    int before = failures;
+    uint64_t h = 0xcbf29ce484222325ULL;
+    for (uint32_t v = 0x3f800000u; v < 0x40000000u; v++)
+        h = fnv(h, nep_rcp_estimate(v));
+    for (uint32_t v = 0x3f800000u; v < 0x40800000u; v++)
+        h = fnv(h, nep_rsqrt_estimate(v));
+    if (h != 0x8672a20d7be2a325ULL) {
+        printf("FAIL estimates: hash %016llx\n", (unsigned long long)h);
+        failures++;
+    }
+    static const uint32_t edges[][3] = {
+        /* input, rcpps, rsqrtps */
+        {0x00000000u, 0x7f800000u, 0x7f800000u}, {0x80000000u, 0xff800000u, 0xff800000u},
+        {0x007fffffu, 0x7f800000u, 0x7f800000u}, {0x807fffffu, 0xff800000u, 0xff800000u},
+        {0x00800000u, 0x7e7ff800u, 0x5f000000u}, {0x80800000u, 0xfe7ff800u, 0xffc00000u},
+        {0x7e800000u, 0x00000000u, 0x20000000u}, {0xfe800000u, 0x80000000u, 0xffc00000u},
+        {0x7f800000u, 0x00000000u, 0x00000000u}, {0xff800000u, 0x80000000u, 0xffc00000u},
+        {0x7f800001u, 0x7fc00001u, 0x7fc00001u}, {0xffc12345u, 0xffc12345u, 0xffc12345u},
+    };
+    const unsigned n = sizeof edges / sizeof edges[0];
+    for (unsigned i = 0; i < n; i++) {
+        for (uint32_t form = 0; form < 4; form++) { /* FRECPE, FRSQRTE; Vd.4S, Sd */
+            const uint32_t rd = (uint32_t)(rnd() & 31u), rn = (uint32_t)(rnd() & 31u), root = form & 1u;
+            const uint32_t w = ((form & 2u) ? 0x5ea1d800u : 0x4ea1d800u) | root << 29 | rn << 5 | rd;
+            uint32_t in[4], want[4] = {0, 0, 0, 0};
+            v128 v;
+            for (unsigned k = 0; k < 4; k++) {
+                in[k] = edges[(i + k) % n][0];
+                if (k == 0 || !(form & 2u)) want[k] = edges[(i + k) % n][1 + root];
+            }
+            memcpy(&v, in, 16);
+            set_ctx(rd, rn, v, v);
+            uint64_t got[2];
+            if (mark(w) == w || nep_emulate(CTX, w) != SHIM_UNHANDLED ||
+                nep_emulate(CTX, mark(w)) != SHIM_HANDLED) {
+                printf("FAIL estimates: %08x not marked or not handled\n", w);
+                failures++;
+                continue;
+            }
+            read_qreg(CTX, rd, got);
+            if (memcmp(got, want, 16) != 0 || CTX->pc != 0x100000004ULL ||
+                *(uint32_t *)((uint8_t *)ctx_mem + CTX_FPSR_OFF) != 0u) {
+                printf("FAIL estimates: %08x of %08x gives %016llx_%016llx\n", w, in[0],
+                       (unsigned long long)got[1], (unsigned long long)got[0]);
+                failures++;
+            }
+        }
+    }
+    if (failures == before) printf("estimates: ok\n");
+}
+
+/* AFPCR_EL0 as ldmxcsr and stmxcsr use it. */
+static void section_afpcr(void) {
+    static const struct {
+        uint64_t afpcr, fpcr;
+        uint32_t old, next, want;
+        uint64_t pc;
+    } writes[] = {
+        {3, 0x00400000u, 0, 0xd51b4402u, 0x01400000u, 8},           /* both on, and MSR FPCR, X2 */
+        {3, 0x00400000u, 0x01800000u, 0xd51b4402u, 0x01400000u, 8}, /* only the rounding mode changes */
+        {1, 0, 0x01000000u, 0xd51b4402u, 0, 8},                     /* DAZ alone */
+        {2, 0, 0x01000000u, 0xd51b4402u, 0, 8},                     /* FTZ alone */
+        {0, 0x00c00000u, 0x01000000u, 0xd51b4402u, 0x00c00000u, 8}, /* off */
+        {3, 0x00400000u, 0x00800000u, 0xd65f03c0u, 0x01800000u, 4}, /* followed by RET */
+        {0, 0x00400000u, 0x01800000u, 0, 0x00800000u, 4},           /* at the end of a page */
+    };
+    int before = failures;
+    volatile uint32_t *fpcr = (volatile uint32_t *)((uint8_t *)ctx_mem + CTX_FPCR_OFF);
+    for (unsigned i = 0; i < sizeof writes / sizeof writes[0]; i++) {
+        set_ctx(0, 1, vec_d(0), vec_d(0));
+        CTX->pc = 0;
+        *fpcr = writes[i].old;
+        set_reg(CTX, 1, writes[i].afpcr);
+        set_reg(CTX, 2, writes[i].fpcr);
+        const int done = nep_afpcr(CTX, 0xd51ef2a1u, writes[i].next); /* MSR AFPCR_EL0, X1 */
+        if (done != SHIM_HANDLED || *fpcr != writes[i].want || CTX->pc != writes[i].pc) {
+            printf("FAIL afpcr write %u: fpcr %08x pc %llx\n", i, *fpcr, (unsigned long long)CTX->pc);
+            failures++;
+        }
+        const uint64_t bits = (writes[i].want & NEP_FPCR_FZ) ? 3u : 0u;
+        if (nep_afpcr(CTX, 0xd53ef2a3u, 0) != SHIM_HANDLED ||
+            get_reg(CTX, 3) != bits) { /* MRS X3, AFPCR_EL0 */
+            printf("FAIL afpcr read %u\n", i);
+            failures++;
+        }
+    }
+    if (nep_afpcr(CTX, 0xd51b4402u, 0) != SHIM_UNHANDLED) failures++;
+    if (failures == before) printf("afpcr: ok\n");
+}
+
 int main(int argc, char **argv) {
     const long n = argc > 1 ? strtol(argv[1], NULL, 0) : 100000;
     section_ucomisd();
     section_decode();
+    section_binary();
+    section_compare();
+    section_unary();
+    section_estimates();
+    section_random(n);
+    section_afpcr();
+    printf("flush to zero:\n");
+    flush_to_zero = 1;
     section_binary();
     section_compare();
     section_unary();

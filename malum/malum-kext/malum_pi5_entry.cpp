@@ -146,6 +146,10 @@ static void addon_release(uintptr_t owner) {
     malum::display::scanout_release(owner);
 }
 
+static void addon_monitor(const uint8_t *edid) {
+    malum::display::addon_monitor(edid);
+}
+
 static const addon_host kAddonHost = {
     .bytes = sizeof(addon_host),
     .reserved = 0,
@@ -155,6 +159,7 @@ static const addon_host kAddonHost = {
     .scanout_target = addon_target,
     .scanout_flip = addon_flip,
     .scanout_release = addon_release,
+    .monitor = addon_monitor,
 };
 
 static void start_addon() noexcept {
@@ -225,6 +230,7 @@ extern "C" int malum_pi5_before_find_bsd_root(char *rootName, unsigned int rootN
             if (stages.v3d) stages.accelerator = malum::v3d_svc::register_service();
             const uint32_t ms_v3d = elapsed_ms(t0);
             (void)malum::sdhci::enable_interrupt();
+            (void)malum::nvme::enable_interrupt();
 
             t0 = malum::now_usec();
             malum::klog("[MALUM-PI5] Stage 4: BCM2712 HDMI Display (IOBootFramebuffer)...\n");
