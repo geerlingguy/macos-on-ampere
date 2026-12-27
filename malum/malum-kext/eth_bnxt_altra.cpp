@@ -59,8 +59,8 @@ constexpr uint32_t kGatherUs = 12u; /* between polls when frames come in numbers
 static_assert(tcp_join::kFrames >= bnxt::kRxHeld);
 
 uint32_t g_join = 1u, g_stats = 0u;
-/* TEST. For one-segment TCP packets: set PSH; let the ring empty and 50 us pass first. For all: a thread sends. */
-constexpr uint32_t kPush = 1u, kThread = 2u, kDrain = 4u;
+/* TEST: gather received frames for 30 us, or 60; a thread sends */
+constexpr uint32_t kGather30 = 1u, kThread = 2u, kGather60 = 4u;
 constexpr uint32_t kQueue = 1024u, kQueueBytes = 4u << 20;
 
 /* XNU: sys/sockio.h, net/if.h, net/if_media.h, net/kpi_interface.h, net/kpi_mbuf.h, net/net_kev.h, sys/kern_event.h */
@@ -166,18 +166,6 @@ errno_t transmit(Port *p, mbuf_t m, size_t length, uint32_t large, uint32_t mss,
             if (!bad) packets = (bytes - how.header + mss - 1u) / mss;
         } else {
             how.flags = sums_for(buf, bytes);
-            if (bytes >= 1500u && buf[12] == 0x08u && buf[13] == 0x00u && buf[23] == 6u &&
-                (how.flags & bnxt::kTxSumL4) != 0u) {
-                ++p->singles;
-                const uint32_t trial = p->trial;
-                if ((trial & kDrain) != 0u) {
-                    uint32_t waited = 0;
-                    while (!p->nic.idle() && ++waited < 2000u) udelay(1u);
-                    if (waited == 2000u) ++p->not_idle;
-                    udelay(50u);
-                }
-                if ((trial & kPush) != 0u) buf[14u + (buf[14] & 0xFu) * 4u + 13u] |= 8u;
-            }
         }
         if (!bad) p->nic.send(bytes, how), p->given += packets;
     }
@@ -380,7 +368,9 @@ void poll(void *arg) {
         if (n != 0u) last_frame = now;
         if (n == kRxBudget) continue;
         /* Joining needs frames to join; a single one, as in a request and its answer, doesn't wait. */
-        if (now - last_frame < kBusyUs) udelay(n > 1u && g_join != 0u ? kGatherUs : 2u);
+        const uint32_t trial = p->trial;
+        const uint32_t gather = (trial & kGather60) != 0u ? 60u : (trial & kGather30) != 0u ? 30u : kGatherUs;
+        if (now - last_frame < kBusyUs) udelay(n > 1u && g_join != 0u ? gather : 2u);
         else kpi_IOSleep(p->link.up ? 1u : 20u);
     }
 }
