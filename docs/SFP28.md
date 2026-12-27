@@ -74,7 +74,6 @@ Cable from one port to the other, both links at 25 Gb/s (`bnxt-loop.sh`). The As
 | Linux, one channel, no GRO | 9.26 Gb/s | 5.32 Gb/s | 42 / 4,916 |
 | macOS (`sfp28-3`) | 2.12 Gb/s | 5.26 Gb/s | 1 / 478 |
 | macOS, `rcvq_burst_limit` 32768 | 2.14 Gb/s | 4.02 Gb/s | 1 / 61 |
-
 | macOS with joined frames (`sfp28-4`) | 6.25 Gb/s | 9.27 Gb/s | 4 / 499 |
 | macOS with joined frames, again | 6.61 Gb/s | 9.37 Gb/s | 5 / 75 |
 
