@@ -100,13 +100,16 @@ void start_driver(IOService *nub) {
         klog("[ALTRA-GPU] no BARs in the machine config: no driver\n");
         return;
     }
+    const bool nvidia = (g_real[0] & 0xFFFFu) == 0x10DEu; /* no driver yet: windfall-nvidia starts it by hand */
     const int vramBar = bar_at(vram), regsBar = bar_at(regs);
-    if (vramBar < 0 || regsBar < 0 || (g_real[12] & ~0x7FFu) != rom || romSize > (1u << 20) || regsSize > (1u << 20)) {
+    if (vramBar < 0 || regsBar < 0 || (g_real[12] & ~0x7FFu) != rom || romSize > (1u << 20) ||
+        regsSize > (nvidia ? 16u << 20 : 1u << 20)) {
         klog("[ALTRA-GPU] BARs %#llx/%#llx/%#llx not at the config's addresses: no driver\n",
              static_cast<unsigned long long>(vram), static_cast<unsigned long long>(regs),
              static_cast<unsigned long long>(rom));
         return;
     }
+    if (nvidia) g_ecam.wr16(4u, static_cast<uint16_t>(g_ecam.rd16(4u) | 0x400u)); /* nothing takes its interrupt line */
     const uint16_t cmd = g_ecam.rd16(4u);
     /* Navi 22 (RX 6700 XT), Navi 32 (Radeon PRO W7700) and Navi 48 (RX 9070 XT): UEFI starts the card and leaves
      * bus mastering on (m17-1). Off until Windfall's page table is in place (start_dma at HANDOFF). */
@@ -114,9 +117,9 @@ void start_driver(IOService *nub) {
     const bool navi = id == 0x73DFu || id == 0x7470u || id == 0x7550u;
     g_ecam.wr16(4u, static_cast<uint16_t>((navi ? cmd & ~4u : cmd) | 2u)); /* memory decode */
     MmioRegion mmio{};
-    const bool regsMapped = mmio.map(regs, 0x8000u);
+    const bool regsMapped = !nvidia && mmio.map(regs, 0x8000u);
     /* CONFIG_MEMSIZE (dword 0x150a; Navi, nbio_2_3_offset.h: 0xd20 + 0xc3): 0 before the card is posted, all ones if
-     * the registers don't answer */
+     * the registers don't answer. AMD only */
     const uint32_t memsizeReg = (navi ? 0xDE3u : 0x150Au) * 4u;
     const uint32_t memsize = regsMapped ? mmio.rd32(memsizeReg) : ~0u;
     /* Host memory for the GPU: the loader checked the window is free RAM, and its bus addresses are its physical
