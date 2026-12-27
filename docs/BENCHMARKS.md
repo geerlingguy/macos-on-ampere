@@ -143,7 +143,7 @@ The RX 460 on the owner's Pi 5 (8 GB, macOS 27.2.1 on pectin, PCIe x1), 2026-12-
 
 In a 24-token test the 3B model's text was sensible with either kernel but not identical; the cause isn't confirmed. The 1B text was identical.
 
-The cards on the Pi 5, from the same project (card in an eGPU dock at PCIe Gen 3 x1, llama.cpp 0e66caddc, the desktop drawn by the Pi's own GPU during the compute tests). The PRO W7700 (16 GB) ran on 2026-12-24 with its own power limit, on Windfall 37db9f0 ([PR 106](https://github.com/geerlingguy/windfall/pull/106)) and most likely Pectin 55d831e, with the memory clock on automatic unless noted. The RX 6700 XT (AMD's own, 12 GB) ran on 2026-12-24 without an added limit, on Windfall d675560; its own limits are 186 W and 2854 MHz, and Windfall holds its memory at 1000 MHz. The RX 580 ran on 2026-12-23 without an added limit, on Windfall 6746943, and on 2026-12-22 capped at 110 W and 1100 MHz, on 0f03db4. Its own limit is 145 W and 1200 MHz. The RX 460 ran on 2026-12-22 without an added limit:
+The cards on the Pi 5, from the same project (card in an eGPU dock at PCIe Gen 3 x1, llama.cpp 0e66caddc, the desktop drawn by the Pi's own GPU during the compute tests). The PRO W7700 (16 GB) ran on 2026-12-24 with its own power limit, on Windfall 37db9f0 ([PR 106](https://github.com/geerlingguy/windfall/pull/106)) and most likely Pectin 55d831e, with the memory clock on automatic unless noted; it is faster [since 2026-12-27](#pro-w7700-on-the-pi-5-with-matrix-instructions). The RX 6700 XT (AMD's own, 12 GB) ran on 2026-12-24 without an added limit, on Windfall d675560; its own limits are 186 W and 2854 MHz, and Windfall holds its memory at 1000 MHz. The RX 580 ran on 2026-12-23 without an added limit, on Windfall 6746943, and on 2026-12-22 capped at 110 W and 1100 MHz, on 0f03db4. Its own limit is 145 W and 1200 MHz. The RX 460 ran on 2026-12-22 without an added limit:
 
 | Test | PRO W7700 | RX 6700 XT | RX 580 | RX 580, 110 W | RX 460 |
 |---|---|---|---|---|---|
@@ -172,7 +172,7 @@ The cards on the Pi 5, from the same project (card in an eGPU dock at PCIe Gen 3
 - **PRO W7700, settings:** as above, with `-r 3` for both Llama models and `-fa 0 -r 1 -lm mmap` for Qwen4. The fastest prompt kernel differs by model, as in the Astra: pp512 with the stock one, `GCN=1` and `GCN=2` is 1225.2, 1360.3 and 1245.2 at 3B, 3850.8, 3579.4 and 3130.1 at 1B. The table has `GCN=1` for 3B and the stock kernel for 1B. pp4096 + tg128 varied more than the rest (± 29.5).
 - **PRO W7700, memory clock:** holding it high helps Geekbench, but not Llama (3B: 1324.9 at pp512, 109.7 at tg128), Qwen4 (IQ1_M: 8.03 at tg128) or the VRAM tests.
 - **PRO W7700 against the same card in the Astra**, where the memory clock was held high: 3B pp512 is 2% slower on the Pi, tg128 15% and Geekbench Metal 20%; 1B pp512 is 5% slower and tg128 22%.
-- **PRO W7700, Qwen4:** IQ1_M and IQ2_XXS generate more slowly than on the RX 6700 XT, and than the larger IQ3_XXS on the same card. Repeats gave nearly the same; the cause is unknown. IQ3_XXS runs out of memory with 3 or 4 layers' experts on the CPU.
+- **PRO W7700, Qwen4:** IQ1_M and IQ2_XXS generate more slowly than on the RX 6700 XT, and than the larger IQ3_XXS on the same card. Repeats gave nearly the same. IQ2_XXS is about six times as fast on newer Windfall (below). IQ3_XXS runs out of memory with 3 or 4 layers' experts on the CPU.
 - **PRO W7700, output:** at temperature 0 the text matches the CPU's, over 64 tokens at 3B and a few words at 1B. Qwen4's was not compared.
 - **PRO W7700, window drag:** 233.2–234.9 moves/s at 2560x1440 (range of 5). The longest gap was 41 ms at 1080p and 77 ms at 1440p, where gaps over 50 ms came only in the first 0.1 s of a run.
 - **RX 6700 XT, the same day on Windfall 77df03e:** 3B 1143.8 / 790.4 / 109.3 / 643.2 t/s in the table's order, 1B 2889.1 and 163.6.
@@ -185,7 +185,26 @@ The cards on the Pi 5, from the same project (card in an eGPU dock at PCIe Gen 3
 - **Peaks, by the card's own sensor:** PRO W7700 150 W (140 W on average) and 96 °C at the hotspot in 3B, 54–58 W on average in Geekbench, 19–22 W with an idle desktop; RX 6700 XT 231 W in single readings and 96 °C at the hotspot in llama.cpp (2.5–2.65 GHz, at its power limit for most of it), 190 W in Qwen4 without reaching a limit, 159 W and 77 °C at the hotspot in Geekbench (mostly 106–115 W); RX 580 157 W and 69 °C in 3B (138 W on average), 104 W and 53 °C in Qwen4; at 110 W, 111 W and 70 °C (llama.cpp), 84 W and 59 °C (Geekbench); RX 460 51 W and 62 °C (llama.cpp).
 - **Qwen4:** IQ1_M is much smaller than the Astra's Q4_K_M below, so the two don't compare directly.
 
-Power at the wall with the PRO W7700 on the Pi 5: the eGPU dock's outlet plus 9 W for the Pi, read off the outlet's graph to about ±1 W. The memory clock was on automatic unless noted:
+#### PRO W7700 on the Pi 5 with matrix instructions
+
+The same card on 2026-12-27 with [Windfall PR 237](https://github.com/geerlingguy/windfall/pull/237) (a839898), which uses RDNA3's matrix instructions for prompts and lets independent work overlap on the card. llama.cpp 0e66caddc with that PR's patch (82d133a) and `GGML_METAL_MUL_MM_WMMA=1` instead of `GGML_METAL_MUL_MM_GCN=1`. The 2026-12-24 column is from the table above. Tokens per second; the charts use the new column:
+
+| Test | 2026-12-24 | 2026-12-27 |
+|---|---|---|
+| Llama 3.2 3B Instruct Q4_K_M, pp512 | 1360.6 | **2153.90 ± 11.29** |
+| Same, pp4096 | 916.3 | **1989.46 ± 15.51** |
+| Same, tg128 | 109.8 | **115.58 ± 0.14** |
+| Llama 3.2 1B Q8_0, pp512 | 3791.1 | **6429.85 ± 86.11** |
+| Same, tg128 | 160.1 | **165.39 ± 0.09** |
+| Qwen4 35B A3B UD-IQ2_XXS, all expert layers on the card, pp512 | 56.01 | **534.01 ± 48.18** |
+| Same, tg128 on 2026-12-24, tg32 on 2026-12-27 | 8.22 | **50.83 ± 0.30** |
+
+- **Settings:** `-ngl 99 -lm none -fa on -r 2` for both Llama models; `-ngl 99 -lm mmap -fa 0 -ot per_layer_token_embd=CPU -nopo 1 -r 3` for Qwen4; `GGML_METAL_BF16=1` for all. The memory clock was on automatic. The card also drew the desktop, unlike on 2026-12-24.
+- **Prompts:** the matrix instructions do most of it. With the GCN kernel in the same round, 3B pp4096 is 926.64.
+- **Qwen4:** the second of two runs; the first gave 526.30 and 47.73. One run before them was discarded (204.09 / 37.09), because the model is larger than the Pi's memory and the first run reads it from the drive. The gain has several sources: faster lookup tables and bfloat support ([PR 226](https://github.com/geerlingguy/windfall/pull/226)) had already brought 177.41 and 34.70, and without the matrix instructions the newest Windfall reads prompts at about 487.
+- **The PRO W7700 in the Astra** hasn't run these kernels yet, so its results below are from before them.
+
+Power at the wall with the PRO W7700 on the Pi 5, on 2026-12-24: the eGPU dock's outlet plus 9 W for the Pi, read off the outlet's graph to about ±1 W. The memory clock was on automatic unless noted:
 
 | Test | Power |
 |---|---|
