@@ -1,0 +1,368 @@
+diff --git a/radeonsi/air-views.patch b/radeonsi/air-views.patch
+index 8f7f101..7ae6385 100644
+--- a/radeonsi/air-views.patch
++++ b/radeonsi/air-views.patch
+@@ -48,7 +48,7 @@ diff --git a/air_metal.c b/air_metal.c
+  #define RWA_SLOTS .texture_slots = texture_slots, .image_slots = image_slots, .handles = takes_handles
+  
+  struct stage_cache_entry {
+-@@ -192,9 +196,10 @@
++@@ -193,9 +197,10 @@
+     /* what has a name, by it, for shaders that follow pointers; and what buffer_names made last */
+     struct rwa_named *named;
+     uint32_t num_named;
+@@ -61,7 +61,7 @@ diff --git a/air_metal.c b/air_metal.c
+  
+     /* Whether this is the rasterizer in plain C rather than the Adreno. Kept because one
+      * refusal has to name it: a software screen HAS a resource_from_handle, and it is the
+-@@ -296,6 +301,7 @@
++@@ -298,6 +303,7 @@
+      * is encoded, so a buffer that is only ever a buffer costs nothing.
+      */
+     struct rwa_argbuf_encoding *encodings;
+@@ -69,15 +69,15 @@ diff --git a/air_metal.c b/air_metal.c
+     struct rwa_buffer *next_encoded;
+     bool listed;
+  };
+-@@ -314,6 +320,7 @@
+-    uint32_t name;                   /* rwa_texture_name */
++@@ -317,6 +323,7 @@
+     struct pipe_resource *res;
+     struct pipe_sampler_view *view;  /* made when a dispatch first samples it, then kept */
++    struct pipe_sampler_view *faces;  /* Zink: a cube as an array (faces_view) */
+ +   struct pipe_sampler_view *fit;   /* ... as another type (fit_view) */
+     enum pipe_format format;         /* a VIEW's format (rwa_texture_view); NONE: the resource's */
+     struct rwa_texture_shape shape;
+     const char *format_name;         /* the MTLPixelFormat, spelled out */
+-@@ -441,6 +448,8 @@
++@@ -444,6 +451,8 @@
+      * count the groups do not divide is run by the variant that guards its body on it, which
+      * reads the count from the constant buffer at grid_slot */
+     unsigned grid_threads[3];
+@@ -86,7 +86,7 @@ diff --git a/air_metal.c b/air_metal.c
+     unsigned region[6];            /* rwa_stage_in_region */
+     unsigned grid_words[56];       /* both and the strides (AIR_STAGE_IN_REGION_INPUT from word 4 on), as the constant buffer that hands them over;
+                                     * from RWA_FAR_WORD on, a part's first group and the groups of all parts */
+-@@ -3104,7 +3113,8 @@
++@@ -3139,7 +3148,8 @@
+     if (device->round_cso)
+        delete_compute_state(device, device->round_cso);
+     pipe_resource_reference(&device->names_res, NULL);
+@@ -96,7 +96,7 @@ diff --git a/air_metal.c b/air_metal.c
+     free(device->named);
+     device->pipe->destroy(device->pipe);
+     device->screen->destroy(device->screen);
+-@@ -3375,6 +3385,7 @@
++@@ -3410,6 +3420,7 @@
+     if (!buffer->copied)
+        return 0;
+     if (!buffer->res) {
+@@ -104,7 +104,7 @@ diff --git a/air_metal.c b/air_metal.c
+        buffer->last = malloc(buffer->size);
+        if (buffer->last)
+           /* only copies reach it: never in the part of VRAM that the CPU sees, which is small on some hosts */
+-@@ -3752,6 +3763,8 @@
++@@ -3787,6 +3798,8 @@
+  static void
+  give_name(struct rwa_device *d, uint32_t *old, uint32_t name, struct rwa_named thing)
+  {
+@@ -113,7 +113,7 @@ diff --git a/air_metal.c b/air_metal.c
+     if (*old && *old < d->num_named)
+        d->named[*old] = (struct rwa_named){ 0 };
+     *old = 0;
+-@@ -4831,7 +4844,9 @@
++@@ -4866,7 +4879,9 @@
+     if (!t)
+        return NULL;
+     *t = *of;
+@@ -121,28 +121,28 @@ diff --git a/air_metal.c b/air_metal.c
+ +   t->name = 0;           /* of's own: naming the view would take it from the table */
+ +   t->handles = NULL;     /* ... and it frees these */
+ +   t->view = t->fit = NULL;
++    t->faces = NULL;
+     t->res = NULL;
+     pipe_resource_reference(&t->res, of->res);
+-    t->format = fmt->pipe;
+-@@ -4907,6 +4922,8 @@
+-    t->swizzle = all | SWIZZLED;
+-    if (t->view)
++@@ -4945,6 +4960,8 @@
+        pipe_sampler_view_reference(&t->view, NULL);
++    if (t->faces)
++       pipe_sampler_view_reference(&t->faces, NULL);
+ +   if (t->fit)
+ +      pipe_sampler_view_reference(&t->fit, NULL);
+     return 0;
+  }
+  
+-@@ -4942,6 +4959,8 @@
+-    }
+-    if (texture->view)
++@@ -4982,6 +4999,8 @@
+        pipe_sampler_view_reference(&texture->view, NULL);
++    if (texture->faces)
++       pipe_sampler_view_reference(&texture->faces, NULL);
+ +   if (texture->fit)
+ +      pipe_sampler_view_reference(&texture->fit, NULL);
+     pipe_resource_reference(&texture->scanout, NULL);
+     let_go(texture->device, &texture->res);
+     free(texture);
+-@@ -5806,11 +5825,7 @@
++@@ -5846,11 +5865,7 @@
+  static struct rwa_argbuf_encoding *
+  argbuf_find(const struct rwa_buffer *dest, size_t offset)
+  {
+@@ -155,7 +155,7 @@ diff --git a/air_metal.c b/air_metal.c
+  }
+  
+  /* The encoding at `offset`, made if it is not there, with room for `id`.
+-@@ -5828,7 +5843,9 @@
++@@ -5868,7 +5883,9 @@
+     struct rwa_argbuf_encoding *e = argbuf_find(dest, offset);
+  
+     if (!e) {
+@@ -166,7 +166,7 @@ diff --git a/air_metal.c b/air_metal.c
+        if (!e) {
+           say(why, why_size, "out of memory recording an argument buffer");
+           return NULL;
+-@@ -5836,6 +5853,7 @@
++@@ -5876,6 +5893,7 @@
+        e->offset = offset;
+        e->next = dest->encodings;
+        dest->encodings = e;
+@@ -174,7 +174,7 @@ diff --git a/air_metal.c b/air_metal.c
+        /* and the buffer joins the device's list of buffers that hold records, once, so
+         * that destroying a resource can scrub itself out of them */
+        if (!dest->listed) {
+-@@ -6032,6 +6050,9 @@
++@@ -6072,6 +6090,9 @@
+        e = next;
+     }
+     dest->encodings = NULL;
+@@ -184,7 +184,7 @@ diff --git a/air_metal.c b/air_metal.c
+     if (dest->listed) {
+        struct rwa_buffer **link = &dest->device->encoded;
+  
+-@@ -6190,14 +6211,14 @@
++@@ -6230,14 +6251,14 @@
+        /* Metal's own offset:, honoured, by the rule a direct argument's offset follows:
+         * see buffer_offset_ok, which is where both sentences live.
+         */
+@@ -206,7 +206,7 @@ diff --git a/air_metal.c b/air_metal.c
+        if (buffer)
+           *buffer = sl->buffer;
+        if (offset)
+-@@ -6416,8 +6437,9 @@
++@@ -6456,8 +6477,9 @@
+        RWA_SLOTS,
+     };
+     const char *error;
+@@ -218,7 +218,7 @@ diff --git a/air_metal.c b/air_metal.c
+     if (!compute->nir) {
+        /* The sentence the translator wrote, which is the one that matters: it begins
+         * with its own category (reader, stage, interface, instruction, intrinsic) and
+-@@ -6802,6 +6824,8 @@
++@@ -6843,6 +6865,8 @@
+                           "dispatch in it is vacuous too", what);
+        return -1;
+     }
+@@ -227,7 +227,7 @@ diff --git a/air_metal.c b/air_metal.c
+     return 0;
+  }
+  
+-@@ -6998,6 +7022,22 @@
++@@ -7039,6 +7063,22 @@
+        return false;
+     }
+     return true;
+@@ -250,7 +250,7 @@ diff --git a/air_metal.c b/air_metal.c
+  }
+  
+  /* The state for a texture slot no sampler reaches: nearest, clamped, in pixels.
+-@@ -7193,14 +7233,15 @@
++@@ -7234,14 +7274,15 @@
+               * into one allocation and moves the offset per draw is the ordinary case,
+               * and the window server of this port does it 55 times a boot.
+               */
+@@ -271,7 +271,7 @@ diff --git a/air_metal.c b/air_metal.c
+           }
+           /* (a buffer shorter than the type it is declared as is Metal's to accept: past its end are zeros) */
+           break;
+-@@ -7242,6 +7283,10 @@
++@@ -7283,6 +7324,10 @@
+                                 "MTLTextureUsageShaderRead", name, r->index);
+              return -1;
+           }
+@@ -282,7 +282,7 @@ diff --git a/air_metal.c b/air_metal.c
+           if (!texture_fits(t, &slots[r->index], name, r->index, why, why_size))
+              return -1;
+           break;
+-@@ -7278,17 +7323,64 @@
++@@ -7319,17 +7364,64 @@
+  static void name_texture(struct rwa_device *device, struct rwa_texture *t, uint32_t *entry);
+  static void name_sampler(struct rwa_device *device, struct rwa_sampler *s, uint32_t *entry);
+  
+@@ -352,7 +352,7 @@ diff --git a/air_metal.c b/air_metal.c
+     for (unsigned i = 0; table && i < MIN2(table_count, AIR_NAMES_BUFFER); i++)
+        if (table[i].buffer) {
+           const uint64_t offset = table[i].offset;
+-@@ -7299,52 +7391,29 @@
++@@ -7340,52 +7432,29 @@
+        struct rwa_buffer *b = NULL;
+        size_t at = 0;
+        char gone[8];
+@@ -422,7 +422,7 @@ diff --git a/air_metal.c b/air_metal.c
+     return res;
+  }
+  
+-@@ -7484,6 +7553,27 @@
++@@ -7525,6 +7594,27 @@
+     }
+     simple_mtx_unlock(&view_lock);
+     return t->view;
+@@ -449,8 +449,8 @@ diff --git a/air_metal.c b/air_metal.c
+ +   return t->fit ? t->fit : null_view(device);
+  }
+  
+- static bool
+-@@ -7619,7 +7709,7 @@
++ /* a cube's view as the array of its faces, made once too */
++@@ -7675,7 +7765,7 @@
+  
+  static int
+  bind_stage(struct rwa_device *device, mesa_shader_stage stage,
+@@ -459,7 +459,7 @@ diff --git a/air_metal.c b/air_metal.c
+             const bool *compare_sampler, const uint8_t *sw_pair,
+             const struct rwa_bindings *bindings, const struct rwa_buffer_bind *table,
+             unsigned table_count, const char *name, struct rwa_bound *bound, char *why,
+-@@ -7877,6 +7967,11 @@
++@@ -7946,6 +8036,11 @@
+              num_views = MAX2(num_views, r->slot + 1);
+              break;
+           }
+@@ -471,7 +471,7 @@ diff --git a/air_metal.c b/air_metal.c
+           views[r->slot] = texture_view(device, t, r->index, why, why_size);
+           if (!views[r->slot])
+              return -1;
+-@@ -8868,6 +8963,19 @@
++@@ -8946,6 +9041,19 @@
+        compute->grid_threads[i] = threads ? threads[i] : 0;
+  }
+  
+@@ -491,7 +491,7 @@ diff --git a/air_metal.c b/air_metal.c
+  void
+  rwa_stage_in_region(struct rwa_compute *compute, const unsigned region[4])
+  {
+-@@ -8911,6 +9019,8 @@
++@@ -8989,6 +9097,8 @@
+     struct rwa_device *device = compute->device;
+     struct pipe_context *pipe = device->pipe;
+     const char *name = compute->info.entry_point ? compute->info.entry_point : "the shader";
+@@ -500,7 +500,7 @@ diff --git a/air_metal.c b/air_metal.c
+  
+     /* A caller with nothing to bind may say so with NULL rather than with a zeroed
+      * struct. A shader that declares anything is then refused by the counts below,
+-@@ -9039,7 +9149,7 @@
++@@ -9117,7 +9227,7 @@
+      * the next dispatch or dropped at delete, as before.
+      */
+     struct rwa_bound bound = { 0 };
+@@ -509,7 +509,7 @@ diff --git a/air_metal.c b/air_metal.c
+                    compute->compare_sampler, device->paired ? compute->pair : NULL,
+                    bindings, table, table_count, name, &bound, why, why_size) != 0)
+        return -1;
+-@@ -9069,6 +9179,8 @@
++@@ -9147,6 +9257,8 @@
+        .work_dim = 3,
+        .block = { group_size[0], group_size[1], group_size[2] },
+        .grid = { groups[0], groups[1], groups[2] },
+@@ -518,7 +518,7 @@ diff --git a/air_metal.c b/air_metal.c
+        .variable_shared_mem = compute->dynamic_threadgroup || compute->info.imageblock_pixel_bytes
+                                  ? variable_shared : 0,
+     };
+-@@ -9636,6 +9748,37 @@
++@@ -9715,6 +9827,37 @@
+  texture_decls(const struct air_shader_info *info, const struct rwa_slot *slots, struct rwa_texture_decl *out,
+                unsigned max, unsigned *count, char *why, size_t why_size);
+  
+@@ -556,7 +556,7 @@ diff --git a/air_metal.c b/air_metal.c
+  /*
+   * What textures a module declares (air_metal.h). Here rather than beside the texture
+   * calls because it is count_resources and slot_shapes that answer it, and those are the
+-@@ -9699,6 +9842,19 @@
++@@ -9778,6 +9921,19 @@
+        .num_linked = num_linked,
+        RWA_SLOTS,
+     };
+@@ -576,7 +576,7 @@ diff --git a/air_metal.c b/air_metal.c
+     struct air_shader_info info = { 0 };
+     const char *error;
+     nir_shader *nir = air_to_nir(mem_ctx, bitcode, size, entry, &options,
+-@@ -9714,6 +9870,8 @@
++@@ -9793,6 +9949,8 @@
+     slot_shapes(nir, &info, slots, NULL);
+  
+     int result = texture_decls(&info, slots, out, max, count, why, why_size);
+@@ -585,7 +585,7 @@ diff --git a/air_metal.c b/air_metal.c
+     ralloc_free(mem_ctx);
+     return result;
+  }
+-@@ -10755,11 +10913,14 @@
++@@ -10834,11 +10992,14 @@
+        _mesa_blake3_update(&h, l->name ? l->name : "", l->name ? strlen(l->name) + 1 : 1);
+        _mesa_blake3_update(&h, l->entry ? l->entry : "", l->entry ? strlen(l->entry) + 1 : 1);
+        _mesa_blake3_update(&h, &l->size, sizeof(l->size));
+@@ -600,7 +600,7 @@ diff --git a/air_metal.c b/air_metal.c
+     /* and the layout a [[stage_in]] is read out of: one kernel or post-tessellation vertex function
+      * under two layouts is two translations */
+     _mesa_blake3_update(&h, &opts->sample_count, sizeof(opts->sample_count));
+-@@ -10770,54 +10931,131 @@
++@@ -10849,54 +11010,131 @@
+     _mesa_blake3_final(&h, key);
+  }
+  
+@@ -766,7 +766,7 @@ diff --git a/air_metal.c b/air_metal.c
+                  const struct air_to_nir_options *opts, const nir_shader_compiler_options *nir_options,
+                  struct air_shader_info *info, const char **error)
+  {
+-@@ -10835,9 +11073,16 @@
++@@ -10914,9 +11152,16 @@
+     }
+     simple_mtx_unlock(&translation_lock);
+  
+@@ -786,7 +786,7 @@ diff --git a/air_metal.c b/air_metal.c
+     void *mem = ralloc_context(NULL);
+     nir_shader *kept = nir_shader_clone(mem, nir);
+     simple_mtx_lock(&translation_lock);
+-@@ -12767,7 +13012,7 @@
++@@ -12846,7 +13091,7 @@
+        render->finfo.stage = MESA_SHADER_FRAGMENT;
+        error = NULL;
+     } else {
+@@ -795,7 +795,7 @@ diff --git a/air_metal.c b/air_metal.c
+                             fragment_entry, &fopts, device->nir_options, &render->finfo,
+                             &error);
+     }
+-@@ -12839,7 +13084,7 @@
++@@ -12918,7 +13163,7 @@
+                                                  .linked = vlinked, .num_linked = num_vlinked,
+                                                  .stage_in = vsi, .mesh_vertex = true, RWA_SLOTS };
+        double t_vs = cost_now_ms();
+@@ -804,7 +804,7 @@ diff --git a/air_metal.c b/air_metal.c
+                             device->nir_options, &render->vinfo, &error);
+        render->times_ms[1] = cost_now_ms() - t_vs;
+        if (!vs) {
+-@@ -14010,7 +14255,7 @@
++@@ -14089,7 +14334,7 @@
+     }
+  
+     memcpy(device->sw_fetch, fetch_views, sizeof(fetch_views));
+@@ -813,7 +813,7 @@ diff --git a/air_metal.c b/air_metal.c
+                                     render->frag_compare_sampler, render->frag_sw_pair,
+                                     &draw->fragment, draw->fragment_buffer_table,
+                                     draw->fragment_buffer_table_count, fname, &fbound, why, why_size);
+-@@ -14023,7 +14268,7 @@
++@@ -14102,7 +14347,7 @@
+                       &(struct pipe_constant_buffer){ .user_buffer = reference, .buffer_size = sizeof(reference) });
+     }
+     if (!render->generated_vertex &&
