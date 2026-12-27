@@ -2,7 +2,7 @@
 
 The board has a Broadcom BCM57414 (`14e4:16d7`) with two 25 Gb/s SFP28 ports. macOS 27.2.1 has no driver for it, so the kext has one: `malum-kext/eth_bnxt_altra.cpp`, `malum-kext/bnxt.hpp` and `malum-kext/eth_list_altra.cpp`. It gives macOS the interfaces `bnxt0` and `bnxt1`.
 
-**State: it works (`sfp28-2`, 2026-12-26).** 9.2 Gb/s each way, one at a time, to another machine over a 10 Gb/s switch, and up to 17.9 Gb/s between the two ports with 25 Gb/s links. Sending and receiving at once is slow ([issue 174](https://github.com/geerlingguy/macos-on-ampere/issues/174)). [Results](#results).
+**State: it works (`sfp28-4`, 2026-12-26).** 9.4 Gb/s each way, one at a time, to another machine over a 10 Gb/s switch, and up to 17.9 Gb/s between the two ports with 25 Gb/s links. Both ways at once it sends about 6.4 and receives 9.3 Gb/s over the switch; Linux gets about 9 each way ([issue 174](https://github.com/geerlingguy/macos-on-ampere/issues/174)). [Results](#results).
 
 It runs only if `machines/NAME.conf` names the ports (`harness/astra-machine`, sixth argument). `altra_sfp=0` in the boot arguments turns it off.
 
@@ -15,7 +15,7 @@ It runs only if `machines/NAME.conf` names the ports (`harness/astra-machine`, s
 
 - **The PCIe link can get stuck at 5 GT/s x4,** 16 Gb/s before overhead, too slow for even one port. It did from 17:35 UTC on 2026-12-24, the first boot with the RX 9070 XT; the chip itself offered no more (`LnkCap` 5GT/s). Cutting the wall power for 2 minutes brought back 8 GT/s x4 (2026-12-26, log `sfp28-smartplug-2-20261226-115033`), with the card still in. Starts through the BMC, which leave standby power on, didn't help. The cut also wiped the BMC's accounts. Cause unknown. **Don't reset the bus** (`reset_subordinate` on `0002:00:03.0`): the chip was gone until a power cycle. Check the speed before a test, in Linux: `sudo lspci -vvs 0002:03:00.0 | grep LnkSta:`.
 - **Both ports together: about 31.5 Gb/s at best,** with the link at 8 GT/s x4. The chip could do x8. That is enough for one port at full speed, not for both at once.
-- One receive queue per port, handled by one CPU, which copies every frame. It hasn't filled a 25 Gb/s link yet. Both directions together are no faster than one, very likely because XNU's one input thread for the port is full ([below](#both-directions-at-once), [issue 174](https://github.com/geerlingguy/macos-on-ampere/issues/174)).
+- One receive queue per port, handled by one CPU, which copies every frame. It hasn't filled a 25 Gb/s link yet. Both directions at once don't reach Linux's speed ([below](#both-directions-at-once), [issue 174](https://github.com/geerlingguy/macos-on-ampere/issues/174)).
 - The driver doesn't change link settings. The firmware brings the link up by what the card's flash says, so a cable or module it doesn't like stays down, and the log shows `module status`.
 - If the firmware stops answering, the port stays off until the next boot.
 
@@ -25,7 +25,7 @@ It runs only if `machines/NAME.conf` names the ports (`harness/astra-machine`, s
 - **Setup is by commands to the card's firmware:** reset, rings, address filter. Requests go to BAR 0, answers come by DMA; doorbells are in BAR 2.
 - **Fixed buffers.** 2048 receive buffers of 10 KB and 4 MB for sending, per port. Frames are copied, so no mbuf waits for the card.
 - **The card does checksums** and cuts large TCP sends (up to 64 KB) into frames. MTU up to 9000.
-- **Joined TCP frames.** Frames of a connection that follow each other reach XNU as one packet of up to 16 KB, 11 full ones at MTU 1500 (`malum-kext/tcp_join.hpp`), because XNU's one input thread per port is the limit. While frames come in numbers, the polling thread waits 12 µs between looks, so there is something to join. **Not tested on the Astra yet.** `altra_sfp_join=0` in the boot arguments turns it off.
+- **Joined TCP frames.** Frames of a connection that follow each other reach XNU as one packet of up to 16 KB, 11 full ones at MTU 1500 (`malum-kext/tcp_join.hpp`), because XNU's one input thread per port was the limit. While frames come in numbers, the polling thread waits 12 µs between looks, so there is something to join. It works (`sfp28-4`). `altra_sfp_join=0` in the boot arguments turns it off.
   - Only plain data frames are joined: checksums found right, nothing set but ACK and PSH, and the same acknowledgment, window and options.
   - Not at MTU 9000, where two frames don't fit in 16 KB, and not while a bridge or `tcpdump` listens to everything.
   - `netstat -I bnxt0` counts a joined packet as one.
@@ -61,7 +61,7 @@ Cable from one port to the other, both links at 25 Gb/s (`bnxt-loop.sh`). The As
 - The interfaces counted no errors or drops, macOS found no bad TCP checksums, and the driver logged no missed frames or full transmit ring. In the 17.9 Gb/s run, 2,501,431 packets left `bnxt0` and 2,501,433 arrived on `bnxt1`, so the 1,003 retransmits there weren't frames lost on the way.
 - `kernel_task` used about 2 CPUs to the switch, and 2 to 4 between the ports.
 - The link came back by itself each time the cable was moved.
-- **Not finished:** the SHA-256 comparison. The copies between the ports were too slow for the test's time limit; of one, 2.04 of 2.15 GB arrived, all of it right. Nor has the speed been compared with Linux's.
+- **Not finished:** the SHA-256 comparison. The copies between the ports were too slow for the test's time limit; of one, 2.04 of 2.15 GB arrived, all of it right.
 
 ### Both directions at once
 
@@ -75,9 +75,23 @@ Cable from one port to the other, both links at 25 Gb/s (`bnxt-loop.sh`). The As
 | macOS (`sfp28-3`) | 2.12 Gb/s | 5.26 Gb/s | 1 / 478 |
 | macOS, `rcvq_burst_limit` 32768 | 2.14 Gb/s | 4.02 Gb/s | 1 / 61 |
 
+| macOS with joined frames (`sfp28-4`) | 6.25 Gb/s | 9.27 Gb/s | 4 / 499 |
+| macOS with joined frames, again | 6.61 Gb/s | 9.37 Gb/s | 5 / 75 |
+
+Before joining (`sfp28-3`):
+
 - XNU has one input thread per interface. `dlil_input_bnxt0` used 2.99 s of CPU in a sample of about 3 s, so it was full. TCP's sending code ran on it in about 41 of 301 samples, our `output()` included.
 - The polling thread wasn't full: it was waiting or looking for frames in 182 of 301 samples.
 - XNU dropped nothing: `ifi_iqdrops` stayed 0, and there was no `burst limit` message. A longer queue (`net.link.generic.system.rcvq_burst_limit`) didn't help.
+
+With joined frames (`sfp28-4`):
+
+- `dlil_input_bnxt0` used 64% of a core. Received packets averaged about 11 KB, or 7.5 frames; 14 KB with `--reverse`.
+- One way: 9.40 Gb/s out and 9.38 in. 300 of 300 pings, 0.98 ms on average.
+- 11.8 GB received at 9.40 Gb/s had no wrong byte. The sender repeats one 128 KiB block, so this wouldn't show a whole block lost or repeated.
+- **Open:** why sending stops at about 6.4 Gb/s. Neither the input thread nor `iperf3`'s threads are full.
+- **Open:** `--bidir -P 4` gets only 6.04 Gb/s out and 5.86 in, with 3,508 retransmits by the other machine (2.92 and 3.04 before joining, Linux 9.18 and 9.33).
+- The driver missed 22 frames (`polled too late`), once, while `spindump` ran.
 
 ## Tested without the Astra
 
@@ -93,7 +107,7 @@ The model comes from the same FreeBSD source as the driver, so it can't show a m
 
 ## To check on the Astra
 
-Steps 1 to 4 and 7 passed in `sfp28-1` and `sfp28-2`, and step 8 in `sfp28-3`, except for the `listed` lines, which the CPUs' start messages overwrote, and an address after another restart or a cable pull. The speeds of step 5 are [above](#results), except for a second 25 Gb/s machine and 30 GB copies. Record each boot in [BRINGUP-LOG.md](BRINGUP-LOG.md).
+Steps 1 to 4 and 7 passed in `sfp28-1` and `sfp28-2`, and step 8 in `sfp28-3`, except for the `listed` lines, which the CPUs' start messages overwrote, and an address after a cable pull. Step 9 passed in `sfp28-4`, except for a SHA-256 copy. The speeds of step 5 are [above](#results), except for a second 25 Gb/s machine and 30 GB copies. Record each boot in [BRINGUP-LOG.md](BRINGUP-LOG.md).
 
 1. In Linux, describe the machine again with the ports, as in the [README](../README.md#sfp28-25-gbs-ports), and look at `git diff machines/astra.conf`. Expected, from `m0-run1`: `SFP_REGS_PA` `0x200000210000,0x200000200000` and `SFP_BELLS_PA` `0x200000100000,0x200000000000`.
 2. **Without a cable:** boot as usual and look for these lines. They show that the firmware answers, and takes the rings:
