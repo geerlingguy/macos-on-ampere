@@ -318,6 +318,9 @@ Geekbench 7.1.2 Metal on a stock M4 Mac mini (32 GB, macOS 27.2.1) with the card
 | Particle Physics | 244363 | 232186 | 43319 |
 | Fluid Simulation | 234176 | 194829 | 19006 |
 
+- **The card did the work.** Background Blur, Face Tracking and Super Resolution, the machine learning tests, are about twice as fast as in the Altra, and macOS can give such work to the M4's Neural Engine. A third run (224786, [548355](https://browser.geekbench.com/v7/gpu/548355)) recorded that: the Neural Engine did nothing, the M4's GPU used 0.05 W at most, Geekbench used about half a CPU core, and the card was busy in every test. Why those three gain most isn't known; the M4's faster CPU is a guess.
+- **The driver doesn't report work as done early.** A test with known answers, over output filled with junk first, found every value right as soon as the driver said it was done, and the times it reports match a clock.
+
 ### Charts
 
 [charts/index.html](charts/index.html) draws one bar chart per benchmark from these tables and published results for other machines (M4 Max, MacBook Neo, HPL from [top500-benchmark](https://github.com/geerlingguy/top500-benchmark), `llama-bench` from [ai-benchmarks](https://github.com/geerlingguy/ai-benchmarks)), each with its source. Its "Download PNG" buttons save 3840×2160 images in the style of sbc-reviews' charts. "Download all PNGs" saves every chart in one zip file.
