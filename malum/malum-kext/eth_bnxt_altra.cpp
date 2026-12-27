@@ -122,6 +122,15 @@ uint32_t large_send_header(uint8_t *f, uint32_t length, bool v6) {
     return header;
 }
 
+/* Makes large_send_header()'s checksum the pseudo-header's of a frame sent whole, which has TCP's length in it. */
+void add_tcp_length(uint8_t *f, uint32_t length, bool v6) {
+    const uint32_t tcp = v6 ? 54u : 14u + (f[14] & 0xFu) * 4u;
+    uint32_t sum = (static_cast<uint32_t>(f[tcp + 16u]) << 8 | f[tcp + 17u]) + length - tcp;
+    while (sum >> 16) sum = (sum & 0xFFFFu) + (sum >> 16);
+    f[tcp + 16u] = static_cast<uint8_t>(sum >> 8);
+    f[tcp + 17u] = static_cast<uint8_t>(sum);
+}
+
 errno_t output(ifnet_t ifp, mbuf_t m) {
     if (!m) return 0;
     auto *p = static_cast<Port *>(kpi_ifnet_softc(ifp));
@@ -161,7 +170,14 @@ errno_t output(ifnet_t ifp, mbuf_t m) {
             how.mss = mss;
             how.flags = bnxt::kTxLargeSend;
             bad = how.header == 0u || how.header + mss > bnxt::kRxFrameMax;
-            if (!bad) packets = (bytes - how.header + mss - 1u) / mss;
+            if (!bad && length - how.header <= mss) {
+                /* XNU also asks for large sends of one segment. The card sends those with the checksums left out. */
+                add_tcp_length(buf, static_cast<uint32_t>(length), (large & kLargeSend6) != 0u);
+                how = {};
+                how.flags = sums_for(buf, bytes);
+            } else if (!bad) {
+                packets = (bytes - how.header + mss - 1u) / mss;
+            }
         } else {
             how.flags = sums_for(buf, bytes);
         }
