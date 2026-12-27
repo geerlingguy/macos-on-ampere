@@ -5,6 +5,7 @@
  *
  * Usage: bnxt_model traffic | short | trouble | refuse COMMAND | silent COMMAND | missing | smmu | dies */
 #include "bnxt.hpp"
+#include "eth_list_altra.hpp"
 #include "vma2_kpi.hpp"
 
 #include <atomic>
@@ -821,6 +822,22 @@ errno_t kpi_ifnet_input_extended(ifnet_t i, mbuf_t first, mbuf_t last, const ifn
 
 } // extern "C"
 
+/* eth_list_altra.cpp */
+struct altra::ListedPort {
+    std::atomic<uint64_t> speed;
+    std::atomic<bool> up;
+};
+altra::ListedPort g_listed[2];
+altra::ListedPort *altra::list_port(void *i, const char *prefix, uint32_t unit, const uint8_t mac[6]) noexcept {
+    check(unit < 2u && i == g_if[unit] && g_if[unit]->attached && !strcmp(prefix, "bnxt") && !memcmp(mac, g_if[unit]->mac, 6u),
+          "listed port", unit);
+    return &g_listed[unit];
+}
+void altra::list_link(ListedPort *p, bool up, uint64_t bits_per_second) noexcept {
+    p->speed = bits_per_second;
+    p->up = up;
+}
+
 /* The driver's 32-bit register writes (bnxt_model_io.hpp) */
 void model_wr32(volatile uint8_t *at, uint32_t value) {
     for (Card &c : g_card)
@@ -868,6 +885,7 @@ int main(int argc, char **argv) {
     }
 
     wait_for([] { return g_if[0] && g_if[1] && g_if[0]->link && g_if[1]->link; }, "no link");
+    wait_for([] { return g_listed[0].up && g_listed[1].up && g_listed[0].speed == 25000000000ull; }, "link not listed");
     check((g_bridge_page[1] & 0xFFFFu) == 0x0107u, "bridge command", g_bridge_page[1]);
     for (uint32_t u = 0; u < 2u; ++u) {
         const uint8_t *f = g_card[0].cfg + 4096u * u;
