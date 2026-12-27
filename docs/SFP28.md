@@ -31,6 +31,7 @@ It runs only if `machines/NAME.conf` names the ports (`harness/astra-machine`, s
   - Not at MTU 9000, where two frames don't fit in 16 KB, and not while a bridge or `tcpdump` listens to everything.
   - `netstat -I bnxt0` counts a joined packet as one.
   - If macOS forwards packets (Internet Sharing from `bnxt0`), joined ones are probably too large for the other side. Not tested; turn joining off for that.
+- **A send thread per port.** XNU's one input thread per interface also sends, and with several streams both ways it is full. When 16 or more packets are sent in about 1 ms, a thread of the driver's takes over copying them for the card, from a queue of up to 1024 packets or 4 MB. It keeps one more core busy until nothing has been sent for 1 ms; then it sleeps, and the stack's threads send again. When the queue stays full for 1.5 ms, the stack is told so and the frame is dropped (`transmit ring full`). `altra_sfp_send=0` in the boot arguments turns it off.
 - **Listed for macOS.** configd makes a network service from an `IONetworkInterface` object only, so `eth_list_altra.cpp` publishes one per port, below an object for the controller with its MAC address and link. They only describe the port. The method is Malum's for the Pi's port (`eth_registry.cpp`). The names, "Ethernet SFP28 1" and "Ethernet SFP28 2", come from `IOLocation`. It works (`sfp28-3`). In that first boot the services appeared, and `bnxt0` got its address, only once a user had logged in; macOS has saved them since, and whether a later boot has them before login isn't tested. macOS puts the new ports first in its service order, so the default route goes over `bnxt0` when it's connected. If listing fails, the ports still work, and the log says `not listed as a network port`.
 - **DMA** goes past the SMMU, which must be off or in bypass; if it isn't, the driver says so and leaves the card alone. It turns No Snoop and relaxed ordering off, as for the NVMe drive and the GPU.
 
@@ -99,6 +100,16 @@ Why sending stopped at about 6.4 Gb/s (`sfp28-5` to `sfp28-8`):
 - A recording on the other machine had all 14, with an IP checksum of 0 and TCP's unfinished. They were large sends of one segment.
 - Not the cause: the route's remembered values, socket buffers, RACK, tail loss probes, NewReno, IP IDs, and LRO on the other machine.
 - With the fix (`sfp28-9`), ten captures of 1 s lost 1 of 521 such frames in the first 50 ms, in a burst of 475 lost segments. Three of the ten had a later loss with 4 MB in flight and were slower in that second (3.0, 3.0 and 6.8 Gb/s, else 8.8 to 9.2). Where those are lost isn't known.
+- Four streams each way, with the send thread and without, in Gb/s sent + received, 10 s each. Runs of one line are from one boot. LRO is a setting of the other machine's card.
+
+  | Run | Without | With |
+  |---|---|---|
+  | `sfp28-7`, LRO on (3 runs each) | 3.80 + 4.30 | 5.23 + 6.04 |
+  | `sfp28-8`, LRO on (3 runs each) | 5.75 + 5.82 | 7.08 + 7.08 |
+  | `sfp28-8`, LRO off (2 and 3 runs) | 6.61 + 6.31 | 8.29 + 8.26 |
+  | `sfp28-9`, LRO on, one-segment sends fixed (5 runs) | | 7.43 + 7.21 |
+
+  The input thread is full in both cases. Linux gets 9.18 + 9.33.
 - IPv6, one run each: 9.25 Gb/s out, and 6.38 out with 9.02 in at once.
 
 ## Tested without the Astra
