@@ -8,12 +8,6 @@ dir=/usr/local/malum-gpu
 stamp=$dir/iconwarm.stamp
 log() { echo "$(date '+%F %T') $*"; }
 
-# apps' renderer on the card, where there is one
-card=$dir/polaris/malum_gpud.macsi
-[ -f "$card" ] || card=
-build=$(cat "$dir/malum_gpud" ${card:+"$card"} | shasum -a 256 | cut -d' ' -f1)
-[ "$(cat "$stamp" 2>/dev/null)" = "$build" ] && { log "icons already drawn with this renderer"; exit 0; }
-
 # icon services and the Dock belong to the person logged in at the screen
 for _ in $(seq 120); do
   uid=$(stat -f %u /dev/console)
@@ -23,6 +17,11 @@ done
 [ "$uid" -ge 501 ] || { log "nobody logged in"; exit 1; }
 user=$(id -un "$uid")
 as() { launchctl asuser "$uid" sudo -u "$user" "$@"; }
+# apps' renderer on the card, where there is one (polaris-boot.sh sets the link; by now it has)
+card=$dir/app-card
+[ -f "$card" ] || card=
+build=$(cat "$dir/malum_gpud" ${card:+"$card"} | shasum -a 256 | cut -d' ' -f1)
+[ "$(cat "$stamp" 2>/dev/null)" = "$build" ] && { log "icons already drawn with this renderer"; exit 0; }
 sleep 20
 
 apps=()
