@@ -479,7 +479,7 @@ It received 30 GB at 117 MB/s without an error, where the USB adapter has to sta
 
 ## SFP28 25 Gb/s ports
 
-The Astra's two SFP28 ports (Broadcom BCM57414) have a driver of ours, because macOS has none. It reached 9.4 Gb/s each way over a 10 Gb/s switch, and 17.9 Gb/s from one port to the other with 25 Gb/s links. Both ways at once, it sends about 6.4 and receives 9.3 Gb/s over that switch ([issue 174](https://github.com/geerlingguy/macos-on-ampere/issues/174)). It is off until the machine config names the ports; `machines/astra.conf` in this repo does.
+The Astra's two SFP28 ports (Broadcom BCM57414) have a driver of ours, because macOS has none. It reached 9.4 Gb/s each way over a 10 Gb/s switch, and 17.9 Gb/s from one port to the other with 25 Gb/s links. Both ways at once, it sends 9.1 and receives 9.2 Gb/s over that switch. It is off until the machine config names the ports; `machines/astra.conf` in this repo does.
 
 1. In the Astra's Linux, find the ports. Ours are `0002:03:00.0` and `0002:03:00.1`:
 

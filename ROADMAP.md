@@ -339,7 +339,7 @@ Not scheduled.
   - [x] Get the chip's PCIe link back from 5 to 8 GT/s: a wall power cut did it ([docs/SFP28.md](docs/SFP28.md#limits)).
   - [x] Speed with a cable, at 10 and 25 Gb/s ([docs/SFP28.md](docs/SFP28.md#results)).
   - [ ] SHA-256 of large copies each way.
-  - [ ] Sending and receiving at once: 6.4 and 9.3 Gb/s with joined frames (`sfp28-4`), about 9 each way in Linux ([issue 174](https://github.com/geerlingguy/macos-on-ampere/issues/174)).
+  - [x] Sending and receiving at once: 9.1 and 9.2 Gb/s (`sfp28-9`), as fast as in Linux ([issue 174](https://github.com/geerlingguy/macos-on-ampere/issues/174)). Four streams each way are slower than in Linux.
   - [x] List the ports as network services in System Settings (`sfp28-3`).
   - **Done when:** macOS lists both ports, and the speed of each is measured against Linux's with checksums equal.
 
