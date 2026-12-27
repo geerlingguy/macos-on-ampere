@@ -110,7 +110,7 @@ log "starting the card"
 # DPM picks the memory clock; modeset's urgency watermarks keep HDMI fed at the lowest one
 # gpu.card: what radeonsi has to know about a Navi card, in place of a recording from Linux
 # GFX_INIT_ARGS (Navi: GFX10_INIT_ARGS) in boot.env: options for this card, e.g. --power-limit 110
-gfx_args=() navi=0
+gfx_args=() monitor=() navi=0
 ioreg -rc WindfallAccelerator -d1 | grep -Eq 'RX 6700 XT|PRO W7700|RX 9070 XT' && navi=1
 key=GFX_INIT_ARGS
 [ $navi = 0 ] || key=GFX10_INIT_ARGS # its own, so that no Polaris option reaches a Navi card
@@ -119,10 +119,12 @@ read -ra gfx_args < <(sed -n "s/^$key=//p" $dir/boot.env 2>/dev/null)
 ./windfall-amdgpu gfx-init --fw fw --card gpu.card ${gfx_args[@]+"${gfx_args[@]}"} > /var/log/malum_polaris_gfxinit.log 2>&1
 grep -q "kernel owns its ring" /var/log/malum_polaris_gfxinit.log || fallback "gfx-init failed"
 touch /var/run/malum-polaris.started
+# MODESET_ARGS in boot.env: options for the monitor, e.g. --connector 3 to keep the desktop on that port
+read -ra monitor < <(sed -n 's/^MODESET_ARGS=//p' $dir/boot.env 2>/dev/null)
 hdmi=1 own=()
 # UEFI may stretch a smaller picture to the monitor's 1080p; the desktop needs one at 1080p
 [ $navi = 0 ] || grep -q 'DCSURF_PRI_VIEWPORT_DIMENSION *04380780' /var/log/malum_polaris_display.log || own=(--own-mode)
-./windfall-amdgpu ${own[@]+"${own[@]}"} modeset --hdmi --fw fw > /var/log/malum_polaris_modeset.log 2>&1 || hdmi=0
+./windfall-amdgpu ${monitor[@]+"${monitor[@]}"} ${own[@]+"${own[@]}"} modeset --hdmi --fw fw > /var/log/malum_polaris_modeset.log 2>&1 || hdmi=0
 grep -i 'test pattern' /var/log/malum_polaris_modeset.log || log "no HDMI mode set"
 ./windfall-amdgpu mirror-off | tee /var/log/malum_polaris_mirror.log
 step=$(sed -n 's/.*buffers are \([0-9]*\) MiB apart/\1/p' /var/log/malum_polaris_mirror.log)
@@ -130,9 +132,9 @@ step=$(sed -n 's/.*buffers are \([0-9]*\) MiB apart/\1/p' /var/log/malum_polaris
 env=()
 while read -r kv; do
   [[ $hdmi = 0 && $kv = MALUM_GPU_SCANOUT* ]] || env+=("$kv") # without a mode, WindowServer's own copy is all there is
-done < <(grep -E '^[A-Z_][A-Z0-9_]*=' $dir/boot.env 2>/dev/null | grep -Ev '^GFX(10)?_INIT_ARGS=')
+done < <(grep -E '^[A-Z_][A-Z0-9_]*=' $dir/boot.env 2>/dev/null | grep -Ev '^(GFX(10)?_INIT|MODESET)_ARGS=')
 [ -z "$step" ] || env+=("MALUM_GPU_SCANOUT_STEP=$step")
 renderer ${env[@]+"${env[@]}"} || fallback "the card's renderer did not start"
 log "WindowServer's renderer runs on the card: ${env[*]-}"
 # From here on: macOS offers the monitor's own modes (System Settings > Displays), and the card shows the one it picks
-[ $navi = 0 ] || exec ./windfall-amdgpu --fw fw display-watch >> /var/log/malum_polaris_modes.log 2>&1
+[ $navi = 0 ] || exec ./windfall-amdgpu ${monitor[@]+"${monitor[@]}"} --fw fw display-watch >> /var/log/malum_polaris_modes.log 2>&1

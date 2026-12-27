@@ -6,7 +6,8 @@
 #            Needs astra-gpu's zig (run astra-gpu once first), rustc with the aarch64-apple-darwin target, bindgen and cbindgen.
 #   install  Copies build/nvidia to /usr/local/malum-gpu/nvidia on the running macOS (astra-macos), with KEY=VALUE pairs for
 #            the renderer. From the next boot on, macOS draws its desktop on an RTX 30 card if one is in the slot (after
-#            astra-polaris boot, whose job starts it; its polaris-boot.sh is replaced, the old one kept in the same folder).
+#            astra-polaris boot, whose job starts it; its polaris-boot.sh is replaced, the old one kept in the same folder;
+#            a --connector pinned in the old one goes to MODESET_ARGS in the polaris folder's boot.env).
 #            Any other card and the CPU renderer work as before. The payload must describe the card in the slot (astra-machine).
 #   remove   Undoes install: from the next boot on the CPU draws the desktop with such a card.
 source "$(dirname "$0")/lib.sh"
@@ -43,6 +44,9 @@ case "${1:-}" in
       [ -f $boot ] && [ -f /Library/LaunchDaemons/local.malum-polaris.plist ] || { echo 'run astra-polaris install and boot first' >&2; exit 1; }
       rm -rf $dir.new && mkdir -p $dir.new && tar x -C $dir.new && chown -R 0:0 $dir.new && chmod -R go-w $dir.new
       if [ -f $dir/polaris-boot.before ]; then cp -p $dir/polaris-boot.before $dir.new/; else cp -p $boot $dir.new/polaris-boot.before; fi
+      port=\$(grep -v '^ *#' $boot | sed -n 's/.*\(--connector [0-9][0-9]*\).*/\1/p' | head -1)
+      env=${boot%/*}/boot.env
+      if [ -n \"\$port\" ] && ! grep -q '^MODESET_ARGS=' \$env 2>/dev/null; then echo \"MODESET_ARGS=\$port\" >> \$env; echo \"kept \$port\"; fi
       rm -rf $dir && mv $dir.new $dir
       mv $dir/polaris-boot.sh $boot.new && mv $boot.new $boot"
     echo "installed in $dir: from the next boot on the desktop uses an RTX 30 card in the slot"
@@ -55,7 +59,7 @@ case "${1:-}" in
     echo "removed: from the next boot on the CPU draws the desktop with an RTX 30 card"
     ;;
   *)
-    sed -n 3,13p "$0" >&2
+    sed -n 3,14p "$0" >&2
     exit 1
     ;;
 esac
