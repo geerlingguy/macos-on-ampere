@@ -1,0 +1,374 @@
+diff --git a/radeonsi/air-views.patch b/radeonsi/air-views.patch
+index ecc9be2..3a93bfa 100644
+--- a/radeonsi/air-views.patch
++++ b/radeonsi/air-views.patch
+@@ -38,7 +38,20 @@ diff --git a/air_metal.c b/air_metal.c
+  #include "util/u_upload_mgr.h"
+  #include "util/u_upload_mgr.h"
+  #include "drm-uapi/drm_fourcc.h"
+-@@ -296,6 +297,7 @@
++@@ -192,9 +193,10 @@
++    /* what has a name, by it, for shaders that follow pointers; and what buffer_names made last */
++    struct rwa_named *named;
++    uint32_t num_named;
++-   uint32_t *names;
++-   unsigned names_bytes;
++    struct pipe_resource *names_res;
+++   bool names_same, names_handles; /* names_res is up to date; it has textures and samplers too */
+++   struct pipe_resource *names_old[64]; /* what the card may still read, until it is waited for */
+++   unsigned num_names_old;
++ 
++    /* Whether this is the rasterizer in plain C rather than the Adreno. Kept because one
++     * refusal has to name it: a software screen HAS a resource_from_handle, and it is the
++@@ -296,6 +298,7 @@
+      * is encoded, so a buffer that is only ever a buffer costs nothing.
+      */
+     struct rwa_argbuf_encoding *encodings;
+@@ -46,7 +59,7 @@ diff --git a/air_metal.c b/air_metal.c
+     struct rwa_buffer *next_encoded;
+     bool listed;
+  };
+-@@ -314,6 +316,7 @@
++@@ -314,6 +317,7 @@
+     uint32_t name;                   /* rwa_texture_name */
+     struct pipe_resource *res;
+     struct pipe_sampler_view *view;  /* made when a dispatch first samples it, then kept */
+@@ -54,7 +67,34 @@ diff --git a/air_metal.c b/air_metal.c
+     enum pipe_format format;         /* a VIEW's format (rwa_texture_view); NONE: the resource's */
+     struct rwa_texture_shape shape;
+     const char *format_name;         /* the MTLPixelFormat, spelled out */
+-@@ -4806,7 +4809,9 @@
++@@ -3079,7 +3083,8 @@
++    if (device->round_cso)
++       delete_compute_state(device, device->round_cso);
++    pipe_resource_reference(&device->names_res, NULL);
++-   free(device->names);
+++   for (unsigned i = 0; i < device->num_names_old; i++)
+++      pipe_resource_reference(&device->names_old[i], NULL);
++    free(device->named);
++    device->pipe->destroy(device->pipe);
++    device->screen->destroy(device->screen);
++@@ -3350,6 +3355,7 @@
++    if (!buffer->copied)
++       return 0;
++    if (!buffer->res) {
+++      buffer->device->names_same = false; /* it gets an address */
++       buffer->last = malloc(buffer->size);
++       if (buffer->last)
++          /* only copies reach it: never in the part of VRAM that the CPU sees, which is small on some hosts */
++@@ -3727,6 +3733,8 @@
++ static void
++ give_name(struct rwa_device *d, uint32_t *old, uint32_t name, struct rwa_named thing)
++ {
+++   if (*old || name)
+++      d->names_same = false;
++    if (*old && *old < d->num_named)
++       d->named[*old] = (struct rwa_named){ 0 };
++    *old = 0;
++@@ -4806,7 +4814,9 @@
+     if (!t)
+        return NULL;
+     *t = *of;
+@@ -65,7 +105,7 @@ diff --git a/air_metal.c b/air_metal.c
+     t->res = NULL;
+     pipe_resource_reference(&t->res, of->res);
+     t->format = fmt->pipe;
+-@@ -4882,6 +4887,8 @@
++@@ -4882,6 +4892,8 @@
+     t->swizzle = all | SWIZZLED;
+     if (t->view)
+        pipe_sampler_view_reference(&t->view, NULL);
+@@ -74,7 +114,7 @@ diff --git a/air_metal.c b/air_metal.c
+     return 0;
+  }
+  
+-@@ -4917,6 +4924,8 @@
++@@ -4917,6 +4929,8 @@
+     }
+     if (texture->view)
+        pipe_sampler_view_reference(&texture->view, NULL);
+@@ -83,7 +123,7 @@ diff --git a/air_metal.c b/air_metal.c
+     pipe_resource_reference(&texture->scanout, NULL);
+     let_go(texture->device, &texture->res);
+     free(texture);
+-@@ -5781,11 +5790,7 @@
++@@ -5781,11 +5795,7 @@
+  static struct rwa_argbuf_encoding *
+  argbuf_find(const struct rwa_buffer *dest, size_t offset)
+  {
+@@ -96,7 +136,7 @@ diff --git a/air_metal.c b/air_metal.c
+  }
+  
+  /* The encoding at `offset`, made if it is not there, with room for `id`.
+-@@ -5803,7 +5808,9 @@
++@@ -5803,7 +5813,9 @@
+     struct rwa_argbuf_encoding *e = argbuf_find(dest, offset);
+  
+     if (!e) {
+@@ -107,7 +147,7 @@ diff --git a/air_metal.c b/air_metal.c
+        if (!e) {
+           say(why, why_size, "out of memory recording an argument buffer");
+           return NULL;
+-@@ -5811,6 +5818,7 @@
++@@ -5811,6 +5823,7 @@
+        e->offset = offset;
+        e->next = dest->encodings;
+        dest->encodings = e;
+@@ -115,7 +155,7 @@ diff --git a/air_metal.c b/air_metal.c
+        /* and the buffer joins the device's list of buffers that hold records, once, so
+         * that destroying a resource can scrub itself out of them */
+        if (!dest->listed) {
+-@@ -6007,6 +6015,9 @@
++@@ -6007,6 +6020,9 @@
+        e = next;
+     }
+     dest->encodings = NULL;
+@@ -125,10 +165,21 @@ diff --git a/air_metal.c b/air_metal.c
+     if (dest->listed) {
+        struct rwa_buffer **link = &dest->device->encoded;
+  
+-@@ -6969,6 +6980,22 @@
+-    return true;
++@@ -6771,6 +6787,8 @@
++                          "dispatch in it is vacuous too", what);
++       return -1;
++    }
+++   while (device->num_names_old)
+++      let_go(device, &device->names_old[--device->num_names_old]);
++    return 0;
+  }
+  
++@@ -6967,6 +6985,22 @@
++       return false;
++    }
++    return true;
+++}
+++
+ +/* Whether a texture is of another type or element than the shader declares, which texture_fits would refuse */
+ +static bool
+ +other_type(const struct rwa_texture *t, const struct rwa_slot *s)
+@@ -143,12 +194,10 @@ diff --git a/air_metal.c b/air_metal.c
+ +   nir_alu_type want = util_format_is_pure_uint(shader_format(t)) ? nir_type_uint
+ +                     : util_format_is_pure_sint(TEXFMT(t)) ? nir_type_int : nir_type_float;
+ +   return slot_element(s, &have, &word, NULL) && want != have;
+-+}
+-+
++ }
++ 
+  /* The state for a texture slot no sampler reaches: nearest, clamped, in pixels.
+-  *
+-  * It is not a guess about what the shader wanted -- a slot gets this only when the
+-@@ -7211,6 +7238,10 @@
++@@ -7211,6 +7245,10 @@
+                                 "MTLTextureUsageShaderRead", name, r->index);
+              return -1;
+           }
+@@ -159,7 +208,147 @@ diff --git a/air_metal.c b/air_metal.c
+           if (!texture_fits(t, &slots[r->index], name, r->index, why, why_size))
+              return -1;
+           break;
+-@@ -7455,6 +7486,27 @@
++@@ -7247,36 +7285,22 @@
++ static void name_texture(struct rwa_device *device, struct rwa_texture *t, uint32_t *entry);
++ static void name_sampler(struct rwa_device *device, struct rwa_sampler *s, uint32_t *entry);
++ 
++-/* The buffer a shader finds the names of its buffers in (AIR_NAMES_BUFFER): the caller lets it go. A member of an argument
++- * buffer that has none, or whose buffer is gone, is named 0. */
+++/* The table of all that has a name, made again only once one of them came, went or got an address: an app may have thousands,
+++ * and thousands of draws a frame. The shaders find it by its address, so an old one stays until the card has been waited for. */
++ static struct pipe_resource *
++-buffer_names(struct rwa_device *device, const struct air_shader_info *info, const struct rwa_buffer_bind *table,
++-             unsigned table_count)
+++names_table(struct rwa_device *device, bool handles)
++ {
++-   uint32_t direct[PIPE_MAX_SHADER_BUFFERS][4] = { 0 }, (*names)[4] = direct;
++-   const uint32_t count = info->reads_pointers ? device->num_named : 0;
++-   const unsigned bytes = sizeof(direct) + (info->reads_pointers ? AIR_TABLE_HEAD + AIR_TABLE_ENTRY * MAX2(count, 1) : 0);
++-   if (info->reads_pointers && !(names = calloc(1, bytes)))
+++   if (device->names_res && device->names_same && (device->names_handles || !handles))
+++      return device->names_res;
+++   const uint32_t count = device->num_named;
+++   const unsigned bytes = AIR_TABLE_HEAD + AIR_TABLE_ENTRY * MAX2(count, 1);
+++   uint32_t *names = calloc(1, bytes);
+++   if (!names)
++       return NULL;
++-   for (unsigned i = 0; table && i < MIN2(table_count, AIR_NAMES_BUFFER); i++)
++-      if (table[i].buffer) {
++-         const uint64_t offset = table[i].offset;
++-         memcpy(names[i], (uint32_t[]){ table[i].buffer->name, (uint32_t)offset, (uint32_t)(offset >> 32) }, 12);
++-      }
++-   for (unsigned i = 0; i < info->num_resources; i++) {
++-      const struct air_resource *r = &info->resources[i];
++-      struct rwa_buffer *b = NULL;
++-      size_t at = 0;
++-      char gone[8];
++-      if (r->argbuf_set == ~0u || r->index >= ARRAY_SIZE(direct) ||
++-          (r->kind != AIR_RESOURCE_CONSTANT_BUFFER && r->kind != AIR_RESOURCE_DEVICE_BUFFER) ||
++-          argbuf_member(r, table, table_count, "", &b, &at, NULL, NULL, gone, sizeof(gone)) || !b)
++-         continue;
++-      memcpy(names[r->index], (uint32_t[]){ b->name, (uint32_t)at, (uint32_t)((uint64_t)at >> 32) }, 12);
++-   }
+++   device->names_handles |= handles;
++    for (uint32_t i = 1; i < count; i++) {
++       const struct rwa_named *what = &device->named[i];
++-      uint32_t *entry = names[ARRAY_SIZE(direct)] + (AIR_TABLE_HEAD + AIR_TABLE_ENTRY * i) / 4;
+++      uint32_t *entry = names + (AIR_TABLE_HEAD + AIR_TABLE_ENTRY * i) / 4;
++       if (what->buffer && what->buffer->res) {
++          uint64_t at = 0;
++          if (is_zink(device->screen)) {
++@@ -7289,34 +7313,72 @@
++          }
++          memcpy(entry, (uint32_t[]){ (uint32_t)at, (uint32_t)(at >> 32), (uint32_t)what->buffer->size }, 12);
++       }
++-      if (info->reads_handles && what->texture)
+++      if (device->names_handles && what->texture)
++          name_texture(device, what->texture, entry);
++-      if (info->reads_handles && what->sampler)
+++      if (device->names_handles && what->sampler)
++          name_sampler(device, what->sampler, entry);
++    }
++-   struct pipe_resource *res = NULL;
++-   if (names != direct && device->names_res && device->names_bytes == bytes && !memcmp(device->names, names, bytes)) {
++-      free(names);
++-      pipe_resource_reference(&res, device->names_res);
++-      return res;
+++   char why[256];
+++   if (device->num_names_old == ARRAY_SIZE(device->names_old) &&
+++       finish_or_say_why(device, true, "draws", why, sizeof(why))) {
+++      free(names);
+++      return NULL;
++    }
++-   res = pipe_buffer_create(device->screen, PIPE_BIND_SHADER_BUFFER, PIPE_USAGE_STREAM, bytes);
++-   if (res)
++-      device->pipe->buffer_subdata(device->pipe, res, PIPE_MAP_WRITE, 0, bytes, names);
++-   if (names == direct)
++-      return res;
+++   struct pipe_resource *res = pipe_buffer_create(device->screen, PIPE_BIND_SHADER_BUFFER, PIPE_USAGE_DEFAULT, bytes);
++    if (res) {
++-      const uint64_t at = device->screen->resource_get_address(device->screen, res) + sizeof(direct);
++-      const uint32_t head[4] = { (uint32_t)at, (uint32_t)(at >> 32), MAX2(count, 1) };
++-      device->pipe->buffer_subdata(device->pipe, res, PIPE_MAP_WRITE, 16 * AIR_NAMES_BUFFER, sizeof(head), head);
+++      device->pipe->buffer_subdata(device->pipe, res, PIPE_MAP_WRITE, 0, bytes, names);
+++      if (device->names_res)
+++         device->names_old[device->num_names_old++] = device->names_res;
+++      device->names_res = res;
+++      device->names_same = true;
++    }
++-   free(device->names);
++-   device->names = (uint32_t *)names;
++-   device->names_bytes = bytes;
++-   pipe_resource_reference(&device->names_res, res);
+++   free(names);
++    return res;
++ }
++ 
+++/* The buffer a shader finds the names of its buffers in (AIR_NAMES_BUFFER): the caller lets it go. A member of an argument
+++ * buffer that has none, or whose buffer is gone, is named 0. */
+++static struct pipe_resource *
+++buffer_names(struct rwa_device *device, const struct air_shader_info *info, const struct rwa_buffer_bind *table,
+++             unsigned table_count)
+++{
+++   uint32_t names[PIPE_MAX_SHADER_BUFFERS][4] = { 0 };
+++   for (unsigned i = 0; table && i < MIN2(table_count, AIR_NAMES_BUFFER); i++)
+++      if (table[i].buffer) {
+++         const uint64_t offset = table[i].offset;
+++         memcpy(names[i], (uint32_t[]){ table[i].buffer->name, (uint32_t)offset, (uint32_t)(offset >> 32) }, 12);
+++      }
+++   for (unsigned i = 0; i < info->num_resources; i++) {
+++      const struct air_resource *r = &info->resources[i];
+++      struct rwa_buffer *b = NULL;
+++      size_t at = 0;
+++      char gone[8];
+++      if (r->argbuf_set == ~0u || r->index >= ARRAY_SIZE(names) ||
+++          (r->kind != AIR_RESOURCE_CONSTANT_BUFFER && r->kind != AIR_RESOURCE_DEVICE_BUFFER) ||
+++          argbuf_member(r, table, table_count, "", &b, &at, NULL, NULL, gone, sizeof(gone)) || !b)
+++         continue;
+++      memcpy(names[r->index], (uint32_t[]){ b->name, (uint32_t)at, (uint32_t)((uint64_t)at >> 32) }, 12);
+++   }
+++   if (info->reads_pointers) {
+++      struct pipe_resource *all = names_table(device, info->reads_handles);
+++      if (!all)
+++         return NULL;
+++      uint64_t at = 0;
+++      if (is_zink(device->screen)) {
+++         uint32_t *handle = (uint32_t *)&at;
+++         device->pipe->set_global_binding(device->pipe, 0, 1, &all, &handle);
+++         device->pipe->set_global_binding(device->pipe, 0, 1, NULL, NULL);
+++      } else {
+++         at = device->screen->resource_get_address(device->screen, all);
+++      }
+++      memcpy(names[AIR_NAMES_BUFFER], (uint32_t[]){ (uint32_t)at, (uint32_t)(at >> 32), MAX2(device->num_named, 1) }, 12);
+++   }
+++   struct pipe_resource *res = pipe_buffer_create(device->screen, PIPE_BIND_SHADER_BUFFER, PIPE_USAGE_STREAM, sizeof(names));
+++   if (res)
+++      device->pipe->buffer_subdata(device->pipe, res, PIPE_MAP_WRITE, 0, sizeof(names), names);
+++   return res;
+++}
+++
++ /* What bind_stage bound, so unbind_stage can take it all back once the fence is in. The
++  * buffers are not here on purpose: they are left bound and rebound by the next draw or
++  * dispatch, because Gallium holds a reference on a bound resource -- it is the sampler
++@@ -7455,6 +7517,27 @@
+     return t->view;
+  }
+  
+@@ -187,7 +376,7 @@ diff --git a/air_metal.c b/air_metal.c
+  static bool
+  same_image(const struct pipe_image_view *a, const struct pipe_image_view *b)
+  {
+-@@ -7588,7 +7640,7 @@
++@@ -7588,7 +7671,7 @@
+  
+  static int
+  bind_stage(struct rwa_device *device, mesa_shader_stage stage,
+@@ -196,7 +385,7 @@ diff --git a/air_metal.c b/air_metal.c
+             const bool *compare_sampler, const uint8_t *sw_pair,
+             const struct rwa_bindings *bindings, const struct rwa_buffer_bind *table,
+             unsigned table_count, const char *name, struct rwa_bound *bound, char *why,
+-@@ -7846,6 +7898,11 @@
++@@ -7846,6 +7929,11 @@
+              num_views = MAX2(num_views, r->slot + 1);
+              break;
+           }
+@@ -208,7 +397,7 @@ diff --git a/air_metal.c b/air_metal.c
+           views[r->slot] = texture_view(device, t, r->index, why, why_size);
+           if (!views[r->slot])
+              return -1;
+-@@ -9008,7 +9065,7 @@
++@@ -9008,7 +9096,7 @@
+      * the next dispatch or dropped at delete, as before.
+      */
+     struct rwa_bound bound = { 0 };
+@@ -217,7 +406,7 @@ diff --git a/air_metal.c b/air_metal.c
+                    compute->compare_sampler, device->paired ? compute->pair : NULL,
+                    bindings, table, table_count, name, &bound, why, why_size) != 0)
+        return -1;
+-@@ -13945,7 +14002,7 @@
++@@ -13945,7 +14033,7 @@
+     }
+  
+     memcpy(device->sw_fetch, fetch_views, sizeof(fetch_views));
+@@ -226,7 +415,7 @@ diff --git a/air_metal.c b/air_metal.c
+                                     render->frag_compare_sampler, render->frag_sw_pair,
+                                     &draw->fragment, draw->fragment_buffer_table,
+                                     draw->fragment_buffer_table_count, fname, &fbound, why, why_size);
+-@@ -13953,7 +14010,7 @@
++@@ -13953,7 +14041,7 @@
+     if (bound_fragment != 0)
+        goto unbind;
+     if (!render->generated_vertex &&
+diff --git a/renderer/metal/rwa/malum_appd.c b/renderer/metal/rwa/malum_appd.c
+index 34be0b3..cfcd7fa 100644
+--- a/renderer/metal/rwa/malum_appd.c
++++ b/renderer/metal/rwa/malum_appd.c
+@@ -516,8 +516,9 @@ static struct rwa_texture_shape nothing_shape(const struct rwa_texture_decl *d)
+ }
+ static struct rwa_texture *nothing(const struct rwa_texture_decl *d) {
+     static struct rwa_texture *have[16][3];
++    static uint8_t asked[16][3]; /* some shapes are refused: an empty slot reads as zeros, too */
+     unsigned e = d->element == RWA_ELEMENT_INT ? 1 : d->element == RWA_ELEMENT_UINT ? 2 : 0, ty = d->type & 15;
+-    if (have[ty][e]) return have[ty][e];
++    if (asked[ty][e]++) return asked[ty][e] = 1, have[ty][e];
+     struct rwa_texture_shape s = nothing_shape(d);
+     return have[ty][e] = rwa_texture_create(dev, &s, why, sizeof why);
+ }
