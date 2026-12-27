@@ -392,6 +392,22 @@ macOS on the owner's 96-core machine, an ADLINK Ampere Altra Developer Platform.
 - [ ] Run `astra-machine` for it, then boot with `--cpus 64`, then with all 96.
 - **Done when:** the desktop comes up there with 96 CPUs.
 
+### An AMD card in a dock on a stock Mac
+
+The owner's M4 Mac mini with the RX 9070 XT in an ADT-UT3G dock, on stock macOS with SIP off. State and results: [Windfall issue 208](https://github.com/geerlingguy/windfall/issues/208) and Windfall's [hosts/mac/README.md](https://github.com/geerlingguy/windfall/blob/master/hosts/mac/README.md). Compute, llama.cpp, the card's own monitor and vkQuake work.
+
+- [ ] **Merge [Windfall PR 244](https://github.com/geerlingguy/windfall/pull/244)** (big Metal apps on the card). It passes everything on the RX 9070 XT. First run its renderer once on the Altra or the RTX 3060: desktop, a few apps, and the app plug-in and `malum_gpud` from the same build.
+- [ ] **Speed up big games.** Godot's [third-person shooter demo](https://godotengine.org/asset-library/asset/2710) runs at 34 fps at 1280x720 with PR 244; the M4 reaches 96. The Mac's processor preparing each draw is the limit, not the card. Profile `malum_gpud` during the timed run and make the most expensive step cheaper.
+- [ ] Godot's demo on the card's own monitor. Terminal on the mini is stuck behind an alert: close it first (cancel `trydis.command` and `trydis2.command`), then start `windfall-amdgpu desktop` from Terminal. The demo's art and music are CC-BY 3.0, so a video needs credit.
+- [ ] vkQuake's first level load pauses up to 1.4 s in a window (M4: 0.14 s). The `pipeline NAME: N ms` lines in `/tmp/windfall-3d.log` show whether it is shader compiling; PR 244 keeps translated shaders on disk, so retest with it.
+- [ ] A new virtual display holds back a frame about every 5 s the first time a game uses it. `~/windfall-test/vkquake-demo.command` starts the game twice because of that. Cause unknown.
+- [ ] Compare tinygrad's own Mac driver (TinyGPU) with Windfall: Llama 3.2 3B and Qwen4 35B A3B. The port is written but hasn't run on the card. It needs the owner at the mini to swap the driver extensions.
+- [ ] Try the mini with no monitor on its own ports, only the one on the card.
+- [ ] Untested: sleep, 1920x1080 at 60 Hz and above, DisplayPort, and other cards ([Windfall issue 212](https://github.com/geerlingguy/windfall/issues/212)).
+- [ ] llama.cpp charts for the mini. The numbers are in [ai-benchmarks issue 67](https://github.com/geerlingguy/ai-benchmarks/issues/67).
+- [ ] Maybe a llama.cpp patch upstream, so that it doesn't assume Apple's GPUs on macOS (notes in the same issue).
+- [ ] When testing is over: `./windfall-mac uninstall` on the mini, then turn SIP (`csrutil enable` in Recovery) and FileVault back on.
+
 ### Two GPUs at once
 
 - [ ] Stretch goal: the RX 460 and the RX 580 side by side, if the Astra has the slots and lanes. Two nubs and two accelerators in the kext, one machine config entry per card, two Metal devices, and llama.cpp split across both.
