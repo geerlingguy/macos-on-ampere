@@ -361,14 +361,23 @@ harness/astra-polaris boot MALUM_GPU_SCANOUT=16 MALUM_GPU_SCANOUT_ONLY=1   # if 
 
 **It worked if** the desktop is on the card's HDMI port, and `/var/log/malum_polaris.log` on macOS says `WindowServer's renderer runs on the card`. `harness/astra-polaris boot-off` undoes it. [Desktop and GPU notes](#desktop-and-gpu-notes) has the details, and what to do after swapping cards.
 
+An Nvidia RTX 3060 12GB can draw the desktop too, shown over VGA; its own monitor ports don't work yet. The payload needs a machine config made with that card in the slot. After `astra-polaris install` and `boot`:
+
+```sh
+harness/astra-nvidia build
+harness/astra-nvidia install   # from the next boot on
+```
+
+**It worked if** `/var/log/malum_polaris.log` says `WindowServer's renderer runs on the Nvidia card`. If the card doesn't start or its renderer keeps crashing, the CPU draws the desktop. `harness/astra-nvidia remove` undoes it.
+
 ### Your computer
 
 The scripts in `harness/` only need Bash and a few tools, on any Linux computer that reaches the Astra and its BMC. We run them on a Raspberry Pi 5 with Pi OS, which we call `astra-jump`; there is nothing special about it.
 
 | Scripts | Reach | Beyond Bash, `ssh` and `rsync` |
 |---|---|---|
-| `astra-machine`, `astra-build`, `astra-pack`, `astra-gpu`, `astra-install`, `astra-install-macos`, `astra-boot`, `astra-wait-linux`, `astra-polaris build` and `record` | The Astra's Linux, over SSH | `sha256sum` |
-| `astra-desktop`, the other `astra-polaris` commands | macOS, over SSH | `python3` |
+| `astra-machine`, `astra-build`, `astra-pack`, `astra-gpu`, `astra-install`, `astra-install-macos`, `astra-boot`, `astra-wait-linux`, `astra-polaris build` and `record`, `astra-nvidia build` | The Astra's Linux, over SSH | `sha256sum` |
+| `astra-desktop`, the other `astra-polaris` and `astra-nvidia` commands | macOS, over SSH | `python3` |
 | `astra-power` | The BMC, IPMI over LAN | `ipmitool` |
 | `astra-console-log`, `astra-console-send` | The BMC's console, SSH on port 2200 | `sshpass`, `setsid`, `stdbuf`, `timeout` |
 | `astra-cycle` | All of the above but macOS | The same |
