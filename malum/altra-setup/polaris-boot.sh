@@ -67,13 +67,14 @@ nvidia_card() {
 # Starts the card and WindowServer's renderer on it, then waits: Windfall's tool looks after the card until it is told to
 # stop. When the tool ends or the renderer keeps crashing, llvmpipe takes over.
 nvidia() {
-  local nv=/usr/local/malum-gpu/nvidia out=/var/log/malum_nvidia.log env=() kv server i
+  local nv=/usr/local/malum-gpu/nvidia out=/var/log/malum_nvidia.log env=() monitor=() kv server i
   local ready="the card is the kernel's"
   [ -x $nv/windfall-nvidia ] && [ -x $nv/malum_gpud ] || fallback "an Nvidia card, but no renderer for it in $nv"
   for _ in $(seq 30); do ioreg -rc WindfallAccelerator -d1 | grep -q WindfallAccelerator && break; sleep 1; done
   log "starting the Nvidia card ($1)"
+  $nv/windfall-nvidia 2>&1 | grep -q -e --monitor && monitor=(--monitor hdmi) # an older one shows nothing on the card's ports
   : > $out
-  $nv/windfall-nvidia serve $nv/fw >> $out 2>&1 &
+  $nv/windfall-nvidia serve $nv/fw ${monitor[@]+"${monitor[@]}"} >> $out 2>&1 &
   server=$!
   # shellcheck disable=SC2064 # server is this one
   trap "launchctl bootout system/local.malum-gpud-nv 2>/dev/null; kill -TERM $server; wait $server; exit 0" TERM INT
@@ -83,6 +84,9 @@ nvidia() {
     sleep 0.1
   done
   grep -q "$ready" $out || { kill -TERM $server 2>/dev/null; wait $server; fallback "the Nvidia card did not start"; }
+  # With a monitor on the card's HDMI the renderer copies its frames to where the card shows them from.
+  while read -r kv; do env+=("$kv"); done < <(
+    sed -n "s/^the renderer's frames go to VRAM +\([0-9]*\) MiB, \([0-9]*\) MiB apart\$/MALUM_GPU_SCANOUT=\1 MALUM_GPU_SCANOUT_STEP=\2/p" $out | tr ' ' '\n')
   while read -r kv; do env+=("$kv"); done < <(grep -E '^[A-Z_][A-Z0-9_]*=' $nv/boot.env 2>/dev/null)
   card_renderer nv $nv/malum_gpud RWA_ZINK=any HOME=/var/root ${env[@]+"${env[@]}"} || {
     kill -TERM $server; wait $server; fallback "the Nvidia card's renderer did not start"; }
