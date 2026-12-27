@@ -1,0 +1,224 @@
+diff --git a/radeonsi/air-views.patch b/radeonsi/air-views.patch
+index 2fe1d07..11547a3 100644
+--- a/radeonsi/air-views.patch
++++ b/radeonsi/air-views.patch
+@@ -67,7 +67,7 @@ diff --git a/air_metal.c b/air_metal.c
+     enum pipe_format format;         /* a VIEW's format (rwa_texture_view); NONE: the resource's */
+     struct rwa_texture_shape shape;
+     const char *format_name;         /* the MTLPixelFormat, spelled out */
+-@@ -3079,7 +3083,8 @@
++@@ -3104,7 +3108,8 @@
+     if (device->round_cso)
+        delete_compute_state(device, device->round_cso);
+     pipe_resource_reference(&device->names_res, NULL);
+@@ -77,7 +77,7 @@ diff --git a/air_metal.c b/air_metal.c
+     free(device->named);
+     device->pipe->destroy(device->pipe);
+     device->screen->destroy(device->screen);
+-@@ -3350,6 +3355,7 @@
++@@ -3375,6 +3380,7 @@
+     if (!buffer->copied)
+        return 0;
+     if (!buffer->res) {
+@@ -85,7 +85,7 @@ diff --git a/air_metal.c b/air_metal.c
+        buffer->last = malloc(buffer->size);
+        if (buffer->last)
+           /* only copies reach it: never in the part of VRAM that the CPU sees, which is small on some hosts */
+-@@ -3727,6 +3733,8 @@
++@@ -3752,6 +3758,8 @@
+  static void
+  give_name(struct rwa_device *d, uint32_t *old, uint32_t name, struct rwa_named thing)
+  {
+@@ -94,7 +94,7 @@ diff --git a/air_metal.c b/air_metal.c
+     if (*old && *old < d->num_named)
+        d->named[*old] = (struct rwa_named){ 0 };
+     *old = 0;
+-@@ -4806,7 +4814,9 @@
++@@ -4831,7 +4839,9 @@
+     if (!t)
+        return NULL;
+     *t = *of;
+@@ -105,7 +105,7 @@ diff --git a/air_metal.c b/air_metal.c
+     t->res = NULL;
+     pipe_resource_reference(&t->res, of->res);
+     t->format = fmt->pipe;
+-@@ -4882,6 +4892,8 @@
++@@ -4907,6 +4917,8 @@
+     t->swizzle = all | SWIZZLED;
+     if (t->view)
+        pipe_sampler_view_reference(&t->view, NULL);
+@@ -114,7 +114,7 @@ diff --git a/air_metal.c b/air_metal.c
+     return 0;
+  }
+  
+-@@ -4917,6 +4929,8 @@
++@@ -4942,6 +4954,8 @@
+     }
+     if (texture->view)
+        pipe_sampler_view_reference(&texture->view, NULL);
+@@ -123,7 +123,7 @@ diff --git a/air_metal.c b/air_metal.c
+     pipe_resource_reference(&texture->scanout, NULL);
+     let_go(texture->device, &texture->res);
+     free(texture);
+-@@ -5781,11 +5795,7 @@
++@@ -5806,11 +5820,7 @@
+  static struct rwa_argbuf_encoding *
+  argbuf_find(const struct rwa_buffer *dest, size_t offset)
+  {
+@@ -136,7 +136,7 @@ diff --git a/air_metal.c b/air_metal.c
+  }
+  
+  /* The encoding at `offset`, made if it is not there, with room for `id`.
+-@@ -5803,7 +5813,9 @@
++@@ -5828,7 +5838,9 @@
+     struct rwa_argbuf_encoding *e = argbuf_find(dest, offset);
+  
+     if (!e) {
+@@ -147,7 +147,7 @@ diff --git a/air_metal.c b/air_metal.c
+        if (!e) {
+           say(why, why_size, "out of memory recording an argument buffer");
+           return NULL;
+-@@ -5811,6 +5823,7 @@
++@@ -5836,6 +5848,7 @@
+        e->offset = offset;
+        e->next = dest->encodings;
+        dest->encodings = e;
+@@ -155,7 +155,7 @@ diff --git a/air_metal.c b/air_metal.c
+        /* and the buffer joins the device's list of buffers that hold records, once, so
+         * that destroying a resource can scrub itself out of them */
+        if (!dest->listed) {
+-@@ -6007,6 +6020,9 @@
++@@ -6032,6 +6045,9 @@
+        e = next;
+     }
+     dest->encodings = NULL;
+@@ -165,7 +165,7 @@ diff --git a/air_metal.c b/air_metal.c
+     if (dest->listed) {
+        struct rwa_buffer **link = &dest->device->encoded;
+  
+-@@ -6771,6 +6787,8 @@
++@@ -6802,6 +6818,8 @@
+                           "dispatch in it is vacuous too", what);
+        return -1;
+     }
+@@ -174,7 +174,7 @@ diff --git a/air_metal.c b/air_metal.c
+     return 0;
+  }
+  
+-@@ -6967,6 +6985,22 @@
++@@ -6998,6 +7016,22 @@
+        return false;
+     }
+     return true;
+@@ -197,7 +197,7 @@ diff --git a/air_metal.c b/air_metal.c
+  }
+  
+  /* The state for a texture slot no sampler reaches: nearest, clamped, in pixels.
+-@@ -7211,6 +7245,10 @@
++@@ -7242,6 +7276,10 @@
+                                 "MTLTextureUsageShaderRead", name, r->index);
+              return -1;
+           }
+@@ -208,7 +208,7 @@ diff --git a/air_metal.c b/air_metal.c
+           if (!texture_fits(t, &slots[r->index], name, r->index, why, why_size))
+              return -1;
+           break;
+-@@ -7247,36 +7285,22 @@
++@@ -7278,36 +7316,22 @@
+  static void name_texture(struct rwa_device *device, struct rwa_texture *t, uint32_t *entry);
+  static void name_sampler(struct rwa_device *device, struct rwa_sampler *s, uint32_t *entry);
+  
+@@ -256,7 +256,7 @@ diff --git a/air_metal.c b/air_metal.c
+        if (what->buffer && what->buffer->res) {
+           uint64_t at = 0;
+           if (is_zink(device->screen)) {
+-@@ -7289,34 +7313,72 @@
++@@ -7320,34 +7344,72 @@
+           }
+           memcpy(entry, (uint32_t[]){ (uint32_t)at, (uint32_t)(at >> 32), (uint32_t)what->buffer->size }, 12);
+        }
+@@ -347,7 +347,7 @@ diff --git a/air_metal.c b/air_metal.c
+  /* What bind_stage bound, so unbind_stage can take it all back once the fence is in. The
+   * buffers are not here on purpose: they are left bound and rebound by the next draw or
+   * dispatch, because Gallium holds a reference on a bound resource -- it is the sampler
+-@@ -7455,6 +7517,27 @@
++@@ -7486,6 +7548,27 @@
+     return t->view;
+  }
+  
+@@ -375,7 +375,7 @@ diff --git a/air_metal.c b/air_metal.c
+  static bool
+  same_image(const struct pipe_image_view *a, const struct pipe_image_view *b)
+  {
+-@@ -7588,7 +7671,7 @@
++@@ -7619,7 +7702,7 @@
+  
+  static int
+  bind_stage(struct rwa_device *device, mesa_shader_stage stage,
+@@ -384,7 +384,7 @@ diff --git a/air_metal.c b/air_metal.c
+             const bool *compare_sampler, const uint8_t *sw_pair,
+             const struct rwa_bindings *bindings, const struct rwa_buffer_bind *table,
+             unsigned table_count, const char *name, struct rwa_bound *bound, char *why,
+-@@ -7846,6 +7929,11 @@
++@@ -7877,6 +7960,11 @@
+              num_views = MAX2(num_views, r->slot + 1);
+              break;
+           }
+@@ -396,7 +396,7 @@ diff --git a/air_metal.c b/air_metal.c
+           views[r->slot] = texture_view(device, t, r->index, why, why_size);
+           if (!views[r->slot])
+              return -1;
+-@@ -9008,7 +9096,7 @@
++@@ -9039,7 +9127,7 @@
+      * the next dispatch or dropped at delete, as before.
+      */
+     struct rwa_bound bound = { 0 };
+@@ -405,7 +405,7 @@ diff --git a/air_metal.c b/air_metal.c
+                    compute->compare_sampler, device->paired ? compute->pair : NULL,
+                    bindings, table, table_count, name, &bound, why, why_size) != 0)
+        return -1;
+-@@ -9605,6 +9693,37 @@
++@@ -9636,6 +9724,37 @@
+  texture_decls(const struct air_shader_info *info, const struct rwa_slot *slots, struct rwa_texture_decl *out,
+                unsigned max, unsigned *count, char *why, size_t why_size);
+  
+@@ -443,7 +443,7 @@ diff --git a/air_metal.c b/air_metal.c
+  /*
+   * What textures a module declares (air_metal.h). Here rather than beside the texture
+   * calls because it is count_resources and slot_shapes that answer it, and those are the
+-@@ -9668,6 +9787,19 @@
++@@ -9699,6 +9818,19 @@
+        .num_linked = num_linked,
+        RWA_SLOTS,
+     };
+@@ -463,7 +463,7 @@ diff --git a/air_metal.c b/air_metal.c
+     struct air_shader_info info = { 0 };
+     const char *error;
+     nir_shader *nir = air_to_nir(mem_ctx, bitcode, size, entry, &options,
+-@@ -9683,6 +9815,8 @@
++@@ -9714,6 +9846,8 @@
+     slot_shapes(nir, &info, slots, NULL);
+  
+     int result = texture_decls(&info, slots, out, max, count, why, why_size);
+@@ -472,7 +472,7 @@ diff --git a/air_metal.c b/air_metal.c
+     ralloc_free(mem_ctx);
+     return result;
+  }
+-@@ -13945,7 +14079,7 @@
++@@ -14010,7 +14144,7 @@
+     }
+  
+     memcpy(device->sw_fetch, fetch_views, sizeof(fetch_views));
+@@ -481,9 +481,9 @@ diff --git a/air_metal.c b/air_metal.c
+                                     render->frag_compare_sampler, render->frag_sw_pair,
+                                     &draw->fragment, draw->fragment_buffer_table,
+                                     draw->fragment_buffer_table_count, fname, &fbound, why, why_size);
+-@@ -13953,7 +14087,7 @@
+-    if (bound_fragment != 0)
+-       goto unbind;
++@@ -14023,7 +14157,7 @@
++                      &(struct pipe_constant_buffer){ .user_buffer = reference, .buffer_size = sizeof(reference) });
++    }
+     if (!render->generated_vertex &&
+ -       bind_stage(device, MESA_SHADER_VERTEX, &render->vinfo, render->vert_own_sampler,
+ +       bind_stage(device, MESA_SHADER_VERTEX, &render->vinfo, render->vert_slots, render->vert_own_sampler,
