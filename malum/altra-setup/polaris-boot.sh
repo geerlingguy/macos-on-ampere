@@ -9,6 +9,8 @@ set -u
 dir=/usr/local/malum-gpu/polaris
 job=/Library/LaunchDaemons/local.malum-gpud.plist
 log() { echo "$(date '+%F %T') $*"; }
+# apps_on PROGRAM: what apps' renderers run from now on (MALUM_APP_CARD in local.malum-appgpud); the CPU's if the card fails
+apps_on() { ln -sfn "$1" /usr/local/malum-gpu/app-card; }
 
 # renderer KEY=VALUE...: the llvmpipe job, turned into the card's under another label, with these in its environment
 renderer() { card_renderer si $dir/malum_gpud.macsi RWA_RADEONSI=/dev/null "$@"; }
@@ -71,6 +73,7 @@ nvidia() {
   local ready="the card is the kernel's"
   [ -x $nv/windfall-nvidia ] && [ -x $nv/malum_gpud ] || fallback "an Nvidia card, but no renderer for it in $nv"
   for _ in $(seq 30); do ioreg -rc WindfallAccelerator -d1 | grep -q WindfallAccelerator && break; sleep 1; done
+  apps_on $nv/malum_gpud
   log "starting the Nvidia card ($1)"
   $nv/windfall-nvidia 2>&1 | grep -q -e --monitor && monitor=(--monitor hdmi) # an older one shows nothing on the card's ports
   : > $out
@@ -108,6 +111,7 @@ card=$(nvidia_card)
 
 [ -x $dir/windfall-amdgpu ] || fallback "no $dir/windfall-amdgpu"
 cd $dir || fallback "no $dir"
+apps_on $dir/malum_gpud.macsi
 for _ in $(seq 30); do ioreg -rc WindfallAccelerator -d1 | grep -q WindfallMetal && break; sleep 1; done
 log "starting the card"
 ./windfall-amdgpu post > /var/log/malum_polaris_post.log 2>&1 || fallback "post failed"

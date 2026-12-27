@@ -45,7 +45,8 @@ changed="$(ssh "$mac" "mkdir -p /usr/local/malum-gpu && cat > /usr/local/malum-g
   if cmp -s /usr/local/malum-gpu/new /usr/local/malum-gpu/malum_gpud; then rm /usr/local/malum-gpu/new; echo 0
   else bash /usr/local/malum-gpu/warm-shaders.sh /usr/local/malum-gpu/new >&2; mv /usr/local/malum-gpu/new /usr/local/malum-gpu/malum_gpud; echo 1; fi" < "$gpud")"
 # Apps' renderers run as nobody, with shader caches of their own (on the CPU, on the card).
-ssh "$mac" 'cd /usr/local/malum-gpu && mkdir -p appcache appcache-si && chown nobody appcache appcache-si'
+ssh "$mac" 'cd /usr/local/malum-gpu && mkdir -p appcache appcache-si && chown nobody appcache appcache-si
+  [ -e app-card ] || [ ! -e polaris/malum_gpud.macsi ] || ln -sfn polaris/malum_gpud.macsi app-card'
 for job in malum-gpud malum-appgpud malum-iconwarm; do
   # shellcheck disable=SC2029  # job expands locally on purpose.
   ssh "$mac" "p=/Library/LaunchDaemons/local.$job.plist; cat > \$p.new
