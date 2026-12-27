@@ -75,7 +75,10 @@ nvidia() {
   for _ in $(seq 30); do ioreg -rc WindfallAccelerator -d1 | grep -q WindfallAccelerator && break; sleep 1; done
   apps_on $nv/malum_gpud
   log "starting the Nvidia card ($1)"
-  $nv/windfall-nvidia 2>&1 | grep -q -e --monitor && monitor=(--monitor hdmi) # an older one shows nothing on the card's ports
+  # MONITOR in boot.env there: hdmi, dp, any (the first with a monitor) or none
+  i=$(sed -n 's/^MONITOR=//p' $nv/boot.env 2>/dev/null | tail -1)
+  $nv/windfall-nvidia 2>&1 | grep -q -e --monitor && monitor=(--monitor "${i:-hdmi}") # an older one shows nothing on the card's ports
+  grep -qx CLOCKS=max $nv/boot.env 2>/dev/null && monitor+=(--clocks max) # the card's fastest state all the time, for benchmarks
   : > $out
   $nv/windfall-nvidia serve $nv/fw ${monitor[@]+"${monitor[@]}"} >> $out 2>&1 &
   server=$!

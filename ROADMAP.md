@@ -259,6 +259,27 @@ The owner's PowerColor RX 9070 XT 16 GB (Navi 48, `1002:7550`), in the Astra sin
 
 **Done when:** the RX 9070 XT does what the RX 6700 XT does on the Astra. Met over HDMI, up to 1080p60 and 720p120.
 
+## M21 — Nvidia bring-up: RTX 3060
+
+The owner's Dell RTX 3060 12GB (GA106, `10de:2503`), in the Astra since 2026-12-26. Design and results: Windfall's [nvidia/README.md](https://github.com/geerlingguy/windfall/blob/master/nvidia/README.md) and [docs/nvidia-desktop.md](https://github.com/geerlingguy/windfall/blob/master/docs/nvidia-desktop.md).
+
+- [x] The card starts in Linux and macOS with Nvidia's signed firmware (GSP 570.144) and Windfall's own code, and runs Metal compute with textures.
+- [x] The desktop from boot on HDMI and VGA, apps' windows and WebGL on the card, 60 fps dragging at 1080p (`nvidia-apps-3`). Ten minutes with apps and llama.cpp beside them without a fault (`nvidia-llama-4`).
+- [x] llama.cpp: Llama 3.2 3B at 656 (pp512) and 59 t/s (tg128) (`nvidia-llama-3`, [docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
+- [ ] **DisplayPort** (Windfall [PR 241](https://github.com/geerlingguy/windfall/pull/241)). Written and installed, only run in the simulator. Plug the monitor in first, then `~/nvidia-dp/start.sh dp` on `claude-pi` (`hdmi` goes back; the script itself hasn't run yet).
+- [ ] **Geekbench 7 Metal.** Path Tracer stops the card at a launch that looks like zeros (SKEDCHECK06 and 16), so something probably overwrites it. Run Path Tracer alone with `WINDFALL_NV_CHECK=1`; if that shows changed memory, add `WINDFALL_PROFILE=1`, which names the kernel. The workloads after it haven't been tried. Pick the card with `--gpu-device-id`, and publish a score only when every workload finishes; then it goes into the tables and charts.
+- [ ] **llama.cpp speed.** 3B generation uses about a third of the memory's speed, and the card is at half to two thirds of the RX 6700 XT. `kernel_mul_mv_q4_K_f32` takes 60% of the profiled time. To try: vectors at addresses that are aligned (read one element at a time now) and a prompt kernel made for this card.
+- [ ] Qwen4 a second time in one boot: a 6.3 GB block of VRAM isn't free any more once apps are open.
+- [ ] Apple's MPS on the default Metal device: Geekbench there fails with "the GPU driver would not allocate" and wrong results.
+- [ ] Desktop flaws: Calendar's Dock icon is blank, icons of drives and widgets are lost when the renderer changes over, the size at login is 1280x720, and apps see the card as "Malum llvmpipe".
+- [ ] Metal on the desktop path: more than 32 textures in a shader, writes to RGB9E5 textures, raster order groups and imageblocks; `atan2` in 1 of 128 cases, `sinpi` and `tanpi` by one bit, and BC5 by up to 0.028 differ from what they should be.
+- [ ] Metal compute: scratch memory (kernels that spill or index large private arrays), GPU timestamps.
+- [ ] Displays: HDMI above 340 MHz (4K at 60 Hz), plugging in a monitor while macOS runs, sound.
+- [ ] Video decoding and encoding.
+- [ ] The card on the Pi 5, and the owner's other Nvidia cards (RTX 3080 first: the same generation).
+
+**Done when:** the RTX 3060 does what the RX 6700 XT does on the Astra.
+
 ## Setup guide without AI tools (docs, in parallel with the milestones)
 
 README's [Setup](README.md#setup) tells a person how to build, install and boot everything themselves. Claude Code's setup is in [docs/CLAUDE-CODE.md](docs/CLAUDE-CODE.md).
