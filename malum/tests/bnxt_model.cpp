@@ -3,12 +3,13 @@
  * offloads as FreeBSD's sys/dev/bnxt/bnxt_en describes them. Stand-ins for the kernel functions it calls; real threads.
  * The model is ours, so this shows that the driver does what we read, not that the chip does.
  *
- * Usage: bnxt_model traffic | short | trouble | refuse COMMAND | silent COMMAND | missing | smmu | dies */
+ * Usage: bnxt_model traffic | single | short | trouble | refuse COMMAND | silent COMMAND | missing | smmu | dies */
 #include "bnxt.hpp"
 #include "eth_list_altra.hpp"
 #include "vma2_kpi.hpp"
 
 #include <atomic>
+#include <deque>
 #include <mutex>
 #include <pthread.h>
 #include <stdio.h>
@@ -63,7 +64,8 @@ std::atomic<bool> g_no_mbufs; /* one in 7 is refused */
 std::atomic<bool> g_slow;     /* the stack takes longer than the wire */
 std::atomic<uint32_t> g_refused, g_errors_in, g_dropped;
 std::atomic<int> g_link_mbps{25000};
-std::atomic<int> g_mbufs, g_taps_in, g_taps_out;
+std::atomic<int> g_mbufs, g_taps_in, g_taps_out, g_no_join;
+std::atomic<uint64_t> g_joined; /* packets made of more than one frame */
 std::mutex g_log_lock;
 std::string g_log;
 
@@ -432,6 +434,7 @@ ifnet *g_if[2];
 struct Expected {
     std::mutex lock;
     std::vector<uint8_t> stream;          /* TCP payload to come back, in order */
+    std::deque<uint32_t> segments;        /* TCP payload of each frame on the wire */
     size_t got = 0, frames = 0, good = 0; /* good: with the checksums found right */
 } g_expect[2];
 
@@ -560,7 +563,11 @@ void *traffic(void *arg) {
         const auto f = make(unit, kind, payload, sequence);
         {
             std::lock_guard<std::mutex> l(x.lock);
-            if (kind < 2u) x.stream.insert(x.stream.end(), f.end() - payload, f.end());
+            if (kind < 2u) {
+                x.stream.insert(x.stream.end(), f.end() - payload, f.end());
+                for (uint32_t left = payload; large && left > mss; left -= mss) x.segments.push_back(mss);
+                x.segments.push_back(large ? (payload - 1u) % mss + 1u : payload);
+            }
         }
         if (kind < 2u) sequence += payload;
         frames += large ? (payload + mss - 1u) / mss : 1u;
@@ -644,7 +651,11 @@ const OSObject *kpi_IORegistryEntry_getProperty(const void *, const char *) { re
 const void *kpi_OSData_getBytesNoCopy(const OSObject *) { return nullptr; }
 unsigned int kpi_OSData_getLength(const OSObject *) { return 0u; }
 void kpi_OSObject_release(const OSObject *) {}
-int kpi_PE_parse_boot_argn(const char *, void *, int) { return 0; }
+int kpi_PE_parse_boot_argn(const char *name, void *value, int) {
+    if (!g_no_join || strcmp(name, "altra_sfp_join")) return 0;
+    *static_cast<uint32_t *>(value) = 0u;
+    return 1;
+}
 void *kpi_IOMallocData(size_t size) { return memset(aligned_alloc(16, (size + 15u) & ~15ull), 0xA5, size); }
 IOBufferMemoryDescriptor *kpi_IOBufferMemoryDescriptor_withOptions(uint32_t, size_t size, size_t align) {
     auto *d = new IOBufferMemoryDescriptor{static_cast<uint8_t *>(aligned_alloc(align, size)), size};
@@ -803,15 +814,27 @@ errno_t kpi_ifnet_input_extended(ifnet_t i, mbuf_t first, mbuf_t last, const ifn
         const Headers h = parse(f);
         if (h.ip) {
             check(m->sums == (h.v6 ? 0xC00u : 0xF00u), "checksum result", m->sums);
-            check(l4_sum(f, h) == 0xFFFFu, "wrong checksum");
-            ++x.good;
+            check(h.v6 || add(&f[14], h.l4 - 14u) == 0xFFFFu, "wrong IP checksum");
         }
+        size_t joined = 1;
         if (h.tcp) {
             const size_t at = h.l4 + 32u, bytes = h.end - at;
+            check(h.end == f.size() && f.size() <= 16366u, "joined packet's length", static_cast<long long>(f.size()));
+            size_t left = bytes; /* only whole frames */
+            for (joined = 0; joined == 0 || left != 0u; ++joined) {
+                check(!x.segments.empty() && x.segments.front() <= left, "joined part of a frame", static_cast<long long>(left));
+                left -= x.segments.front();
+                x.segments.pop_front();
+            }
+            if (joined > 1u) ++g_joined;
             check(x.got + bytes <= x.stream.size() && !memcmp(&f[at], &x.stream[x.got], bytes), "data", static_cast<long long>(x.got));
             x.got += bytes;
         }
-        ++x.frames;
+        if (h.ip) {
+            check(joined > 1u || l4_sum(f, h) == 0xFFFFu, "wrong checksum"); /* a joined packet keeps the first frame's */
+            x.good += joined;
+        }
+        x.frames += joined;
         kpi_mbuf_freem(m);
     }
     check(n == stats->packets_in, "counters", n);
@@ -850,6 +873,7 @@ void model_wr32(volatile uint8_t *at, uint32_t value) {
 
 int main(int argc, char **argv) {
     g_mode = argc > 1 ? argv[1] : "traffic";
+    g_no_join = g_mode == "single";
     if (argc > 2) g_arg = static_cast<int>(strtol(argv[2], nullptr, 0));
     g_bridge_page[0] = 0xE1031DEFu, g_bridge_page[1] = 0x00100101u, g_bridge_page[3] = 0x00010000u;
     if (g_mode == "smmu") g_smmu_page[8] = 1u;
@@ -913,6 +937,7 @@ int main(int argc, char **argv) {
     for (pthread_t &p : t) pthread_join(p, nullptr);
     check(g_mbufs == 0, "mbufs leaked", g_mbufs);
     check(!logged("stuck") && !logged("missed"), "warnings");
+    check((g_joined > 100u) != (g_no_join != 0), "joined packets", static_cast<long long>(g_joined));
 
     g_link_mbps = 0; /* the cable is pulled, and put back */
     wait_for([] { return !g_if[0]->link; }, "link still up");
