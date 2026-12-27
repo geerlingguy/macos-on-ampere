@@ -1,0 +1,897 @@
+diff --git a/radeonsi/air-views.patch b/radeonsi/air-views.patch
+new file mode 100644
+index 0000000..ecc9be2
+--- /dev/null
++++ b/radeonsi/air-views.patch
+@@ -0,0 +1,601 @@
++diff --git a/air_intrinsics.c b/air_intrinsics.c
++--- a/air_intrinsics.c
+++++ b/air_intrinsics.c
++@@ -2646,6 +2646,8 @@
++       uint64_t bytes;
++       if (!air_const_uint(in->operands[3], &bytes))
++          return memcpy_runtime(c, dst->ptr, &src->ptr, 0, in->operands[3], moves);
+++      if (air_reads_slot(c, &src->ptr, bytes))
+++         return false;
++       /* in 4-byte pieces, which is what most memcpys are a multiple of (they copy float vectors
++        * out of constant buffers), and the bytes after the last whole word one at a time: a
++        * struct of 30 bytes copied (NRFV1, the camera's noise reduction) */
++@@ -4750,6 +4752,16 @@
++       struct air_val *v = air_get(c, in->operands[k]);
++       if (!v || v->kind != AIR_VAL_PTR_SELECT)
++          continue;
+++      /* a buffer among the places of a pointer to a texture (place_fits) */
+++      for (unsigned i = 0; i < 2; i++) {
+++         const struct air_val *e = v->elems[i];
+++         if (e->kind != AIR_VAL_PTR || air_is_handle(&e->ptr) || e->ptr.class == AIR_PTR_NONE || e->ptr.class == AIR_PTR_GLOBAL)
+++            continue;
+++         air_set(c, in->operands[k], v->elems[!i]);
+++         bool ok = texture_op_chosen(c, in, n);
+++         air_set(c, in->operands[k], v);
+++         return ok;
+++      }
++       struct air_val *regs = NULL;
++       struct air_split sp;
++       air_split_begin(c, v->def, &sp);
++diff --git a/air_metal.c b/air_metal.c
++--- a/air_metal.c
+++++ b/air_metal.c
++@@ -51,6 +51,7 @@
++ #include "pipe/p_screen.h"
++ #include "pipe/p_state.h"
++ #include "frontend/winsys_handle.h"
+++#include "util/hash_table.h"
++ #include "util/u_upload_mgr.h"
++ #include "util/u_upload_mgr.h"
++ #include "drm-uapi/drm_fourcc.h"
++@@ -296,6 +297,7 @@
++     * is encoded, so a buffer that is only ever a buffer costs nothing.
++     */
++    struct rwa_argbuf_encoding *encodings;
+++   struct hash_table_u64 *encoding_at;   /* the same by offset: Godot keeps thousands in one buffer */
++    struct rwa_buffer *next_encoded;
++    bool listed;
++ };
++@@ -314,6 +316,7 @@
++    uint32_t name;                   /* rwa_texture_name */
++    struct pipe_resource *res;
++    struct pipe_sampler_view *view;  /* made when a dispatch first samples it, then kept */
+++   struct pipe_sampler_view *fit;   /* ... as another type (fit_view) */
++    enum pipe_format format;         /* a VIEW's format (rwa_texture_view); NONE: the resource's */
++    struct rwa_texture_shape shape;
++    const char *format_name;         /* the MTLPixelFormat, spelled out */
++@@ -4806,7 +4809,9 @@
++    if (!t)
++       return NULL;
++    *t = *of;
++-   t->view = NULL;
+++   t->name = 0;           /* of's own: naming the view would take it from the table */
+++   t->handles = NULL;     /* ... and it frees these */
+++   t->view = t->fit = NULL;
++    t->res = NULL;
++    pipe_resource_reference(&t->res, of->res);
++    t->format = fmt->pipe;
++@@ -4882,6 +4887,8 @@
++    t->swizzle = all | SWIZZLED;
++    if (t->view)
++       pipe_sampler_view_reference(&t->view, NULL);
+++   if (t->fit)
+++      pipe_sampler_view_reference(&t->fit, NULL);
++    return 0;
++ }
++ 
++@@ -4917,6 +4924,8 @@
++    }
++    if (texture->view)
++       pipe_sampler_view_reference(&texture->view, NULL);
+++   if (texture->fit)
+++      pipe_sampler_view_reference(&texture->fit, NULL);
++    pipe_resource_reference(&texture->scanout, NULL);
++    let_go(texture->device, &texture->res);
++    free(texture);
++@@ -5781,11 +5790,7 @@
++ static struct rwa_argbuf_encoding *
++ argbuf_find(const struct rwa_buffer *dest, size_t offset)
++ {
++-   for (struct rwa_argbuf_encoding *e = dest ? dest->encodings : NULL; e; e = e->next) {
++-      if (e->offset == offset)
++-         return e;
++-   }
++-   return NULL;
+++   return dest && dest->encoding_at ? _mesa_hash_table_u64_search(dest->encoding_at, offset) : NULL;
++ }
++ 
++ /* The encoding at `offset`, made if it is not there, with room for `id`.
++@@ -5803,7 +5808,9 @@
++    struct rwa_argbuf_encoding *e = argbuf_find(dest, offset);
++ 
++    if (!e) {
++-      e = calloc(1, sizeof(*e));
+++      if (!dest->encoding_at)
+++         dest->encoding_at = _mesa_hash_table_u64_create(NULL);
+++      e = dest->encoding_at ? calloc(1, sizeof(*e)) : NULL;
++       if (!e) {
++          say(why, why_size, "out of memory recording an argument buffer");
++          return NULL;
++@@ -5811,6 +5818,7 @@
++       e->offset = offset;
++       e->next = dest->encodings;
++       dest->encodings = e;
+++      _mesa_hash_table_u64_insert(dest->encoding_at, offset, e);
++       /* and the buffer joins the device's list of buffers that hold records, once, so
++        * that destroying a resource can scrub itself out of them */
++       if (!dest->listed) {
++@@ -6007,6 +6015,9 @@
++       e = next;
++    }
++    dest->encodings = NULL;
+++   if (dest->encoding_at)
+++      _mesa_hash_table_u64_destroy(dest->encoding_at);
+++   dest->encoding_at = NULL;
++    if (dest->listed) {
++       struct rwa_buffer **link = &dest->device->encoded;
++ 
++@@ -6969,6 +6980,22 @@
++    return true;
++ }
++ 
+++/* Whether a texture is of another type or element than the shader declares, which texture_fits would refuse */
+++static bool
+++other_type(const struct rwa_texture *t, const struct rwa_slot *s)
+++{
+++   unsigned declared;
+++   nir_alu_type have;
+++   const char *word;
+++   if (!s->shape_known || !metal_texture_type(s->dim, s->is_array, &declared))
+++      return false;
+++   if (declared != t->shape.type)
+++      return true;
+++   nir_alu_type want = util_format_is_pure_uint(shader_format(t)) ? nir_type_uint
+++                     : util_format_is_pure_sint(TEXFMT(t)) ? nir_type_int : nir_type_float;
+++   return slot_element(s, &have, &word, NULL) && want != have;
+++}
+++
++ /* The state for a texture slot no sampler reaches: nearest, clamped, in pixels.
++  *
++  * It is not a guess about what the shader wanted -- a slot gets this only when the
++@@ -7211,6 +7238,10 @@
++                                "MTLTextureUsageShaderRead", name, r->index);
++             return -1;
++          }
+++         /* Only Metal's validation refuses another type of texture under a shader that may never read it: apps bind
+++          * a 2D one where a cube array is declared. It reads as fit_view has it */
+++         if (!stored && other_type(t, &slots[r->index]))
+++            break;
++          if (!texture_fits(t, &slots[r->index], name, r->index, why, why_size))
++             return -1;
++          break;
++@@ -7455,6 +7486,27 @@
++    return t->view;
++ }
++ 
+++/* A view of a texture as the type that the shader declares: the first slice of a 2D array as a 2D texture and the other
+++ * way around, as an M4 reads them. For any other type, null_view. */
+++static struct pipe_sampler_view *
+++fit_view(struct rwa_device *device, struct rwa_texture *t, const struct rwa_slot *s)
+++{
+++   const bool array = t->shape.type == RWA_TYPE_2D_ARRAY;
+++   if (s->dim != GLSL_SAMPLER_DIM_2D || (!array && t->shape.type != RWA_TYPE_2D) || array == s->is_array)
+++      return null_view(device);
+++   char why[128];
+++   struct pipe_sampler_view *own = texture_view(device, t, 0, why, sizeof(why));
+++   simple_mtx_lock(&view_lock);
+++   if (own && !t->fit) {
+++      struct pipe_sampler_view tmpl = *own;
+++      tmpl.target = array ? PIPE_TEXTURE_2D : PIPE_TEXTURE_2D_ARRAY;
+++      tmpl.u.tex.last_layer = tmpl.u.tex.first_layer;
+++      t->fit = device->pipe->create_sampler_view(device->pipe, t->res, &tmpl);
+++   }
+++   simple_mtx_unlock(&view_lock);
+++   return t->fit ? t->fit : null_view(device);
+++}
+++
++ static bool
++ same_image(const struct pipe_image_view *a, const struct pipe_image_view *b)
++ {
++@@ -7588,7 +7640,7 @@
++ 
++ static int
++ bind_stage(struct rwa_device *device, mesa_shader_stage stage,
++-           const struct air_shader_info *info, void **own_sampler,
+++           const struct air_shader_info *info, const struct rwa_slot *slots, void **own_sampler,
++            const bool *compare_sampler, const uint8_t *sw_pair,
++            const struct rwa_bindings *bindings, const struct rwa_buffer_bind *table,
++            unsigned table_count, const char *name, struct rwa_bound *bound, char *why,
++@@ -7846,6 +7898,11 @@
++             num_views = MAX2(num_views, r->slot + 1);
++             break;
++          }
+++         if (other_type(t, &slots[r->index])) {
+++            views[r->slot] = fit_view(device, t, &slots[r->index]);
+++            num_views = MAX2(num_views, r->slot + 1);
+++            break;
+++         }
++          views[r->slot] = texture_view(device, t, r->index, why, why_size);
++          if (!views[r->slot])
++             return -1;
++@@ -9008,7 +9065,7 @@
++     * the next dispatch or dropped at delete, as before.
++     */
++    struct rwa_bound bound = { 0 };
++-   if (bind_stage(device, MESA_SHADER_COMPUTE, &compute->info, compute->own_sampler,
+++   if (bind_stage(device, MESA_SHADER_COMPUTE, &compute->info, compute->slots, compute->own_sampler,
++                   compute->compare_sampler, device->paired ? compute->pair : NULL,
++                   bindings, table, table_count, name, &bound, why, why_size) != 0)
++       return -1;
++@@ -13945,7 +14002,7 @@
++    }
++ 
++    memcpy(device->sw_fetch, fetch_views, sizeof(fetch_views));
++-   int bound_fragment = bind_stage(device, MESA_SHADER_FRAGMENT, &render->finfo, render->frag_own_sampler,
+++   int bound_fragment = bind_stage(device, MESA_SHADER_FRAGMENT, &render->finfo, render->frag_slots, render->frag_own_sampler,
++                                    render->frag_compare_sampler, render->frag_sw_pair,
++                                    &draw->fragment, draw->fragment_buffer_table,
++                                    draw->fragment_buffer_table_count, fname, &fbound, why, why_size);
++@@ -13953,7 +14010,7 @@
++    if (bound_fragment != 0)
++       goto unbind;
++    if (!render->generated_vertex &&
++-       bind_stage(device, MESA_SHADER_VERTEX, &render->vinfo, render->vert_own_sampler,
+++       bind_stage(device, MESA_SHADER_VERTEX, &render->vinfo, render->vert_slots, render->vert_own_sampler,
++                   render->vert_compare_sampler, render->vert_sw_pair,
++                   &draw->vertex, draw->vertex_buffer_table, draw->vertex_buffer_table_count, vname,
++                   &vbound, why, why_size) != 0)
++diff --git a/air_private.h b/air_private.h
++--- a/air_private.h
+++++ b/air_private.h
++@@ -92,6 +92,10 @@
++ struct air_ptr_numeric {
++    bool on;                  /* this translation keeps them as numbers */
++    bool want;                /* a store or a load needed it: translate again with on */
+++   bool handles;             /* textures and samplers are places too: a local keeps one of several */
+++   bool want_handles;        /* a store of one needed it: again, with handles */
+++   bool slots;               /* a callee gets where in a local its argument points, for a pointer that only a slot can keep */
+++   bool want_slots;
++    bool grew;                /* a place was met after a load chose among places: again */
++    bool read;                /* a load has chosen among places[] */
++    unsigned num_global_phis; /* the phis that a loop carries from a place to an address: carried as addresses */
++@@ -107,6 +111,12 @@
++    uint64_t phis[16];        /* (the function's number in the module << 32) | the phi's value id */
++ };
++ 
+++static inline bool
+++air_is_handle(const struct air_ptr *p)
+++{
+++   return p->class == AIR_PTR_TEXTURE || p->class == AIR_PTR_SAMPLER;
+++}
+++
++ struct air_val {
++    enum air_val_kind kind;
++    nir_def *def;
++@@ -415,6 +425,7 @@
++ /* memory, by the pointer's class */
++ nir_def *air_load_ptr(struct air_ctx *c, struct air_ptr ptr, const struct air_type *type,
++                       unsigned align);
+++bool air_reads_slot(struct air_ctx *c, const struct air_ptr *p, uint64_t bytes);
++ /* where `bytes` at an AIR_PTR_GLOBAL are, as a 64-bit address; past the end of its buffer, bytes nobody else uses */
++ nir_def *air_global_address(struct air_ctx *c, struct air_ptr ptr, unsigned bytes, bool write);
++ /* a data pointer as a number (AIR_PTR_GLOBAL): its low and high word. NULL for another kind of pointer */
++diff --git a/air_to_nir.c b/air_to_nir.c
++--- a/air_to_nir.c
+++++ b/air_to_nir.c
++@@ -115,8 +115,8 @@
++       return false;
++    if (!nir_src_is_const(nir_src_for_ssa(v->ptr.offset)))
++       return true;
++-   return !(v->ptr.class == AIR_PTR_SCRATCH && c->ptr_slots &&
++-            _mesa_hash_table_u64_num_entries(c->ptr_slots));
+++   return !(v->ptr.class == AIR_PTR_SCRATCH &&
+++            ((c->ptr_slots && _mesa_hash_table_u64_num_entries(c->ptr_slots)) || (c->num && c->num->slots)));
++ }
++ 
++ /* Is this value a pointer in any of the three senses? */
++@@ -135,16 +135,18 @@
++ num_place(struct air_ctx *c, const struct air_val *v)
++ {
++    const struct air_ptr *p = &v->ptr;
++-   if ((v->fn && !v->fn->fn_type) || p->index ||
+++   const bool handle = !v->fn && c->num->handles && air_is_handle(p) && !p->offset;
+++   if ((v->fn && !v->fn->fn_type) || (p->index && !handle) ||
++        (!v->fn && p->class != AIR_PTR_UBO && p->class != AIR_PTR_SSBO && p->class != AIR_PTR_SHARED &&
++-        p->class != AIR_PTR_SCRATCH && p->class != AIR_PTR_CONSTANT_DATA) ||
+++        p->class != AIR_PTR_SCRATCH && p->class != AIR_PTR_CONSTANT_DATA &&
+++        !handle) ||
++        (v->fn && p->class != AIR_PTR_NONE))
++       return -1;
++    struct air_ptr_numeric *num = c->num;
++    for (unsigned i = 0; i < num->num_places; i++) {
++       const struct air_ptr *q = &num->places[i];
++       if (q->class == p->class && q->binding == p->binding && q->is_image == p->is_image &&
++-          q->var == p->var && num->fns[i] == v->fn)
+++          q->var == p->var && num->fns[i] == v->fn && !q->index == !p->index)
++          return (int)i;
++    }
++    if (num->num_places == ARRAY_SIZE(num->places))
++@@ -157,7 +159,7 @@
++    }
++    num->places[num->num_places] = *p;
++    num->places[num->num_places].offset = NULL;
++-   num->places[num->num_places].pointee = NULL;
+++   num->places[num->num_places].pointee = NULL;   /* (index: only whether it has one) */
++    num->fns[num->num_places] = v->fn;
++    return (int)num->num_places++;
++ }
++@@ -192,8 +194,8 @@
++    int place = num_place(c, v);
++    if (place < 0)
++       return NULL;
++-   nir_def *off = v->ptr.offset ? nir_u2u32(&c->b, v->ptr.offset) : nir_imm_int(&c->b, 0);
++-   return nir_vec2(&c->b, off, nir_imm_int(&c->b, place + 1));
+++   nir_def *at = air_is_handle(&v->ptr) ? v->ptr.index : v->ptr.offset;
+++   return nir_vec2(&c->b, at ? nir_u2u32(&c->b, at) : nir_imm_int(&c->b, 0), nir_imm_int(&c->b, place + 1));
++ }
++ 
++ /* and back: the choice among the places by the second word, at the first word's offset */
++@@ -207,8 +209,21 @@
++ {
++    if (!pt || pt->kind != AIR_TYPE_POINTER)
++       return true;
++-   bool shared = p->class == AIR_PTR_SHARED;
++-   return pt->addrspace == 8 || (pt->addrspace == 3 ? shared : !shared);   /* (8: a generic pointer) */
+++   /* a texture is an opaque struct in address space 1 and a sampler one in 2; without the struct, what uses it chooses */
+++   if (pt->elem && air_is_handle(p) != (pt->elem->kind == AIR_TYPE_STRUCT && pt->elem->opaque))
+++      return false;
+++   if (air_is_handle(p))
+++      return pt->addrspace == (p->class == AIR_PTR_TEXTURE ? 1 : 2);
+++   /* 0 thread memory, 1 device, 2 constant, 3 threadgroup, 8 a generic pointer: a struct often has a constant pointer
+++    * beside the one that a store goes through */
+++   switch (p->class) {
+++   case AIR_PTR_SHARED: return pt->addrspace == 3 || pt->addrspace == 8;
+++   case AIR_PTR_SCRATCH: return pt->addrspace == 0 || pt->addrspace == 8;
+++   case AIR_PTR_SSBO: return pt->addrspace == 1 || pt->addrspace == 2 || pt->addrspace == 8;
+++   case AIR_PTR_UBO:
+++   case AIR_PTR_CONSTANT_DATA: return pt->addrspace == 2 || pt->addrspace == 8;
+++   default: return pt->addrspace != 3;
+++   }
++ }
++ 
++ static struct air_val *
++@@ -234,7 +249,8 @@
++       if (!place_fits(&num->places[i], pt))
++          continue;
++       struct air_ptr p = num->places[i];
++-      p.offset = num->fns[i] ? NULL : off;
+++      p.offset = num->fns[i] || air_is_handle(&p) ? NULL : off;
+++      p.index = p.index ? off : NULL;
++       struct air_val *v = air_val_ptr(c, p);
++       v->fn = num->fns[i];
++       chosen = chosen ? air_val_ptr_select(c, nir_ieq_imm(&c->b, which, i + 1), v, chosen) : v;
++@@ -294,7 +310,39 @@
++ }
++ 
++ static struct air_val *import_val(struct air_ctx *c, struct air_val *v);
+++
+++static bool
+++has_handle(const struct air_val *v)
+++{
+++   if (v && v->kind == AIR_VAL_PTR_SELECT && v->num_elems == 2)
+++      return has_handle(v->elems[0]) || has_handle(v->elems[1]);
+++   return v && v->kind == AIR_VAL_PTR && air_is_handle(&v->ptr);
+++}
+++
+++/* Whether two words can keep it (ptr_encode), with textures and samplers as places: an argument buffer needs a slot */
+++static bool
+++ptr_words_can_say(const struct air_val *v)
+++{
+++   if (v->kind == AIR_VAL_PTR_SELECT && v->num_elems == 2)
+++      return ptr_words_can_say(v->elems[0]) && ptr_words_can_say(v->elems[1]);
+++   return v->kind == AIR_VAL_PTR && v->ptr.class != AIR_PTR_ARGBUF;
+++}
++ 
+++/* this pointer has no slot of its own: the next translation keeps it as numbers. Textures and samplers only where that
+++ * alone did not do, as each use of one is then a choice among all of them */
+++static void
+++want_numbers(struct air_ctx *c, const struct air_val *v)
+++{
+++   if (!c->num)
+++      return;
+++   if (!c->num->on)
+++      c->num->want = true;
+++   else if (!c->num->slots && !ptr_words_can_say(v))
+++      c->num->want_slots = true;
+++   else if (has_handle(v))
+++      c->num->want_handles = true;
+++}
+++
++ /* A pointer stored into and loaded from private memory by a call rather than an instruction (air_tensor.c): as AIR_OP_STORE
++  * and AIR_OP_LOAD do it, in a slot of the translation, or as numbers when it has turned to those. */
++ bool
++@@ -1347,7 +1395,78 @@
++ static nir_def *air_static_field(struct air_ctx *c, nir_def *offset, const struct air_type *type);
++ static const struct air_value *air_global_of_variable(struct air_ctx *c, nir_variable *var);
++ static const struct air_value *air_global_at_scratch(struct air_ctx *c, nir_def *offset, const struct air_type *type);
+++
+++/* Whether a read of these bytes of private memory as a number is of a pointer that only a slot has (ptr_slots), as where LLVM
+++ * copies a struct of one as an i64: it would read what was never written. The next translation keeps it as numbers. */
+++bool
+++air_reads_slot(struct air_ctx *c, const struct air_ptr *p, uint64_t bytes)
+++{
+++   if (!c->num || !c->ptr_slots || p->class != AIR_PTR_SCRATCH)
+++      return false;
+++   uint64_t at;
+++   const bool known = ptr_slot_of(p, &at);
+++   hash_table_u64_foreach(c->ptr_slots, e) {
+++      if (known && (e.key >= at + bytes || at >= e.key + 8))
+++         continue;
+++      const bool on = c->num->on, handles = c->num->want_handles, slots = c->num->want_slots;
+++      want_numbers(c, e.data);
+++      if (!on || (c->num->want_handles && !handles && !c->num->handles) || (c->num->want_slots && !slots && !c->num->slots)) {
+++         air_error(c, "instruction: a pointer read as a number from a local (translated again)");
+++         return true;
+++      }
+++   }
+++   return false;
+++}
+++
+++/* The handle at this place of an array of them, a parameter or a global: at a constant one of the bindings, at an index the
+++ * shader computes the first and the index */
+++static bool
+++handle_at(struct air_ctx *c, struct air_ptr p, struct air_ptr *h)
+++{
+++   *h = p;
+++   h->offset = NULL;
+++   if (p.offset && nir_src_is_const(nir_src_for_ssa(p.offset))) {
+++      const uint64_t off = nir_src_as_uint(nir_src_for_ssa(p.offset));
+++      if (off % 8)
+++         return air_error(c, "instruction: a handle loaded from byte %u of an array of handles", (unsigned)off);
+++      h->binding += (unsigned)(off / 8);
+++   } else if (p.offset) {
+++      nir_def *k = nir_ushr_imm(&c->b, nir_u2u32(&c->b, p.offset), 3);
+++      h->index = h->index ? nir_iadd(&c->b, h->index, k) : k;
+++   }
+++   return true;
+++}
++ 
+++/* A handle read as a number, 32 or 64 bits of it, to be stored where one is read back: the words of ptr_encode */
+++static nir_def *
+++load_handle_words(struct air_ctx *c, struct air_ptr p, unsigned bits)
+++{
+++   nir_def *half = NULL;
+++   if (bits == 32 && p.offset) {
+++      if (nir_src_is_const(nir_src_for_ssa(p.offset))) {
+++         const uint64_t off = nir_src_as_uint(nir_src_for_ssa(p.offset));
+++         half = nir_imm_int(&c->b, (int)(off / 4 % 2));
+++         p.offset = nir_imm_int(&c->b, (int)(off & ~7ull));
+++      } else {
+++         half = nir_ubfe_imm(&c->b, nir_u2u32(&c->b, p.offset), 2, 1);
+++      }
+++   }
+++   struct air_ptr h;
+++   if (!handle_at(c, p, &h))
+++      return NULL;
+++   struct air_val *v = air_val_ptr(c, h);
+++   if (!c->num->on || !c->num->handles) {
+++      want_numbers(c, v);
+++      return air_error(c, "instruction: a texture or sampler read as a number (translated again)"), NULL;
+++   }
+++   nir_def *words = ptr_encode(c, v);
+++   if (!words)
+++      return c->error[0] ? NULL : (air_error(c, "instruction: a texture or sampler read as a number"), NULL);
+++   if (bits == 64)
+++      return nir_pack_64_2x32(&c->b, words);
+++   return half ? nir_vector_extract(&c->b, words, half) : nir_channel(&c->b, words, 0);
+++}
+++
++ nir_def *
++ air_load_ptr(struct air_ctx *c, struct air_ptr ptr, const struct air_type *type, unsigned align)
++ {
++@@ -1387,6 +1506,9 @@
++          break;
++       if ((res = air_static_field(c, off, type)) != NULL)
++          break;
+++      if (type != &num_word_pair && (nir_src_is_const(nir_src_for_ssa(off)) || (bits == 64 && comps == 1)) &&
+++          air_reads_slot(c, &ptr, comps * bits / 8))
+++         return NULL;
++       res = nir_load_scratch(&c->b, comps, bits, off, .align_mul = align);
++       break;
++    case AIR_PTR_VARIABLE:
++@@ -1479,6 +1601,11 @@
++        * Metal leaves the read undefined; zero is what it reads here, and nothing reads it. */
++       res = nir_imm_zero(&c->b, comps, bits);
++       break;
+++   case AIR_PTR_TEXTURE:
+++   case AIR_PTR_SAMPLER:
+++      if (c->num && comps == 1 && (bits == 64 || bits == 32) && !air_type_is_float(type))
+++         return load_handle_words(c, ptr, bits);
+++      FALLTHROUGH;
++    default:
++       return air_error(c, "instruction: a load through a %s pointer",
++                        ptr.class == AIR_PTR_NONE ? "null" : "texture or sampler"), NULL;
++@@ -5709,6 +5836,10 @@
++       air_error(c, "instruction: a load through something that is not a pointer");
++       return NULL;
++    }
+++   /* a texture among the places of a pointer to numbers (place_fits) */
+++   for (unsigned i = 0; i < 2; i++)
+++      if (v->elems[i]->kind == AIR_VAL_PTR && air_is_handle(&v->elems[i]->ptr))
+++         return load_through_choice(c, v->elems[!i], t, align);
++    nir_def *a = load_through_choice(c, v->elems[0], t, align);
++    nir_def *b = load_through_choice(c, v->elems[1], t, align);
++    if (!a || !b)
++@@ -6119,6 +6250,9 @@
++       return air_store_ptr(c, p->ptr, v, align);
++    if (p->kind != AIR_VAL_PTR_SELECT || p->num_elems != 2)
++       return air_error(c, "instruction: a store to something that is not a pointer");
+++   for (unsigned i = 0; i < 2; i++)
+++      if (p->elems[i]->kind == AIR_VAL_PTR && air_is_handle(&p->elems[i]->ptr))
+++         return store_through_choice(c, p->elems[!i], v, align);
++    struct air_split sp;
++    air_split_begin(c, p->def, &sp);
++    if (!is_read_only(p->elems[0]) && !store_through_choice(c, p->elems[0], v, align))
++@@ -6964,19 +7098,10 @@
++           * bindings: the binding as far into it as the byte offset says, eight bytes a handle --
++           * at a constant, that binding; at an index the shader computes, the first and the
++           * index (air_ptr.index), which the texture operation takes as its texture offset */
++-         struct air_ptr h = p->ptr;
++-         h.offset = NULL;
+++         struct air_ptr h;
+++         if (!handle_at(c, p->ptr, &h))
+++            return false;
++          h.pointee = in->base.type->elem;
++-         if (p->ptr.offset && nir_src_is_const(nir_src_for_ssa(p->ptr.offset))) {
++-            uint64_t off = nir_src_as_uint(nir_src_for_ssa(p->ptr.offset));
++-            if (off % 8)
++-               return air_error(c, "instruction: a handle loaded from byte %u of an array "
++-                                   "of handles", (unsigned)off);
++-            h.binding += (unsigned)(off / 8);
++-         } else if (p->ptr.offset) {
++-            nir_def *k = nir_ushr_imm(&c->b, nir_u2u32(&c->b, p->ptr.offset), 3);
++-            h.index = h.index ? nir_iadd(&c->b, h.index, k) : k;
++-         }
++          air_set(c, &in->base, air_val_ptr(c, h));
++          return true;
++       }
++@@ -7069,8 +7194,7 @@
++                c->ptr_slots = _mesa_hash_table_u64_create(c->mem_ctx);
++             struct air_val *had = _mesa_hash_table_u64_search(c->ptr_slots, slot);
++             if (had && had != sv) {
++-               if (c->num)
++-                  c->num->want = true;   /* (as numbers, which air_to_nir tries next) */
+++               want_numbers(c, sv);   /* (as numbers, which air_to_nir tries next) */
++                return air_error(c, "instruction: two different pointers stored into one "
++                                    "local, which a load would have to choose between at run time");
++             }
++@@ -7079,9 +7203,10 @@
++          }
++          if (c->num && ((p->kind == AIR_VAL_PTR && p->ptr.class == AIR_PTR_SCRATCH) ||
++                         p->kind == AIR_VAL_PTR_SELECT))
++-            c->num->want = true;   /* (into a local at an index: as numbers, tried next) */
++-         return air_error(c, "instruction: a store of a pointer into memory, which this "
++-                             "frontend has no address to write");
+++            want_numbers(c, sv);   /* (into a local at an index: as numbers, tried next) */
+++         return air_error(c, "instruction: a store of a pointer (%u at %u of %u places) into memory (%u), which this "
+++                             "frontend has no address to write", sv->kind == AIR_VAL_PTR ? sv->ptr.class : 99u,
+++                          sv->ptr.binding, c->num ? c->num->num_places : 0, p->kind == AIR_VAL_PTR ? p->ptr.class : 99u);
++       }
++       nir_def *v = air_get_ssa(c, in->operands[0]);
++       if (!v)
++@@ -10108,7 +10233,8 @@
++    }
++    for (unsigned i = 0; i < info->num_resources; i++) {
++       struct air_resource *r = &info->resources[i];
++-      if (r->kind == AIR_RESOURCE_DEVICE_BUFFER && r->write && !any &&
+++      /* a store by address may be to a buffer whose address the shader itself took */
+++      if (r->kind == AIR_RESOURCE_DEVICE_BUFFER && r->write && !any && !(elsewhere && info->names_buffers) &&
++           r->index < 64 && !(written & (1ull << r->index)))
++          r->write = false;
++    }
++@@ -10620,13 +10746,17 @@
++    struct air_ptr_numeric num = { 0 };
++    nir_shader *nir = NULL;
++    for (unsigned attempt = 0; attempt < 24; attempt++) {
++-      num.want = num.grew = num.read = false;
+++      num.want = num.want_handles = num.want_slots = num.grew = num.read = false;
++       nir = air_to_nir_attempt(mem_ctx, bitcode, size, entry_point, options, nir_options, info,
++                                error, &num);
++-      if (nir || (!(num.want && !num.on) && !num.grew))
+++      if (nir || (!(num.want && !num.on) && !(num.want_handles && !num.handles) && !(num.want_slots && !num.slots) && !num.grew))
++          break;
++       if (num.want)
++          num.on = true;
+++      if (num.want_handles)
+++         num.handles = true;
+++      if (num.want_slots)
+++         num.slots = true;
++    }
++    return nir;
++ }
+diff --git a/radeonsi/build.sh b/radeonsi/build.sh
+index e0416d1..500b987 100755
+--- a/radeonsi/build.sh
++++ b/radeonsi/build.sh
+@@ -41,7 +41,7 @@ AIR_COMMIT=14c2b4894156ecd74c9a6cb4854db53e2a293688
+ AIR_FILES="air2nir.c air_bitcode.c air_bitcode.h air_intrinsics.c air_layout.c air_metal.c air_metal.h air_metallib.c
+ air_module.c air_module.h air_print.c air_private.h air_to_nir.c meson.build nir_air.h"
+ revision=$( (cat "$HERE/mesa-26.patch" "$HERE/mesa-fbfetch.patch" "$HERE/mesa-ib.patch" "$HERE/mesa-raster-order.patch" "$HERE/mesa-samples.patch" "$HERE/mesa-handles.patch" "$HERE/mesa-depth.patch" "$HERE/mesa-scratch.patch" "$HERE/mesa-quads.patch" "$HERE/../mesa/patches/loop-entries.patch" "$HERE/mesa-zink.patch" "$HERE/mesa-nvkmd.patch" "$PROJECT/mesa/patches/nak-unordered.patch" "$HERE"/nvkmd_windfall.[ch] "$PROJECT"/include/windfall_{abi,nvidia}.h; echo clear-state-3 barrier-1 blit-depth-1
+-             [ -z "${WINDFALL_AIR:-}" ] || { echo "air $AIR_COMMIT 2"; cat "$HERE/air.patch" "$HERE/air-gfx8.patch" "$HERE/air-textures.patch" "$HERE/air-submit.patch" "$HERE/air-index.patch" "$HERE/air-outputs.patch" "$HERE/air-linked-args.patch" "$HERE/air-samples.patch" "$HERE/air-compare.patch" "$HERE/air-levels.patch" "$HERE/air-depth.patch" "$HERE/air-swizzle.patch" "$HERE/air-copies.patch" "$HERE/air-results.patch" "$HERE/air-aspects.patch" "$HERE/air-provoking.patch" "$HERE/air-clip.patch" "$HERE/air-functions.patch" "$HERE/air-constants.patch" "$HERE/air-raster-order.patch" "$HERE/air-bicubic.patch" "$HERE/air-texture-buffers.patch" "$HERE/air-tiles.patch" "$HERE/air-thread-order.patch" "$HERE/air-tensors.patch" "$HERE/air-streams.patch" "$HERE/air-rays.patch" "$HERE/air-reflection.patch" "$HERE/air-features.patch" "$HERE/air-antialiasing.patch" "$HERE/air-imageblocks.patch" "$HERE/air-tessellation.patch" "$HERE/air-commands.patch" "$HERE/air-mesh.patch" "$HERE/air-layers.patch" "$HERE/air-handles.patch" "$HERE/air-numbers.patch" "$HERE/air-tables.patch" "$HERE/air-corners.patch" "$HERE/air-slots.patch" "$HERE/air-games.patch" "$HERE/air-grids.patch" "$HERE/air-conformance.patch" "$HERE/air-apps.patch" "$HERE/air-nvidia.patch"; }) | sha256 | cut -d' ' -f1)
++             [ -z "${WINDFALL_AIR:-}" ] || { echo "air $AIR_COMMIT 2"; cat "$HERE/air.patch" "$HERE/air-gfx8.patch" "$HERE/air-textures.patch" "$HERE/air-submit.patch" "$HERE/air-index.patch" "$HERE/air-outputs.patch" "$HERE/air-linked-args.patch" "$HERE/air-samples.patch" "$HERE/air-compare.patch" "$HERE/air-levels.patch" "$HERE/air-depth.patch" "$HERE/air-swizzle.patch" "$HERE/air-copies.patch" "$HERE/air-results.patch" "$HERE/air-aspects.patch" "$HERE/air-provoking.patch" "$HERE/air-clip.patch" "$HERE/air-functions.patch" "$HERE/air-constants.patch" "$HERE/air-raster-order.patch" "$HERE/air-bicubic.patch" "$HERE/air-texture-buffers.patch" "$HERE/air-tiles.patch" "$HERE/air-thread-order.patch" "$HERE/air-tensors.patch" "$HERE/air-streams.patch" "$HERE/air-rays.patch" "$HERE/air-reflection.patch" "$HERE/air-features.patch" "$HERE/air-antialiasing.patch" "$HERE/air-imageblocks.patch" "$HERE/air-tessellation.patch" "$HERE/air-commands.patch" "$HERE/air-mesh.patch" "$HERE/air-layers.patch" "$HERE/air-handles.patch" "$HERE/air-numbers.patch" "$HERE/air-tables.patch" "$HERE/air-corners.patch" "$HERE/air-slots.patch" "$HERE/air-games.patch" "$HERE/air-grids.patch" "$HERE/air-conformance.patch" "$HERE/air-apps.patch" "$HERE/air-nvidia.patch" "$HERE/air-views.patch"; }) | sha256 | cut -d' ' -f1)
+ if [[ ! -f "$MESA/.revision" || "$(cat "$MESA/.revision")" != "$revision" ]]; then
+     tmp=$(mktemp -d "$ROOT/.mesa.XXXXXX")
+     tar -xf "$ARCHIVE" -C "$tmp" --strip-components 1
+@@ -190,6 +190,8 @@ if [[ ! -f "$MESA/.revision" || "$(cat "$MESA/.revision")" != "$revision" ]]; th
+         (cd "$tmp/src/compiler/air" && GIT_CEILING_DIRECTORIES="$ROOT" git apply --whitespace=nowarn -p1 < "$HERE/air-apps.patch")
+         # Mesa's drivers for Nvidia cards, Zink on NVK and nvc0 (Linux only so far: renderer/test/test_nvidia.sh)
+         (cd "$tmp/src/compiler/air" && GIT_CEILING_DIRECTORIES="$ROOT" git apply --whitespace=nowarn -p1 < "$HERE/air-nvidia.patch")
++        # What Godot ran into: a view took its parent's name, and an argument buffer with thousands of encodings
++        (cd "$tmp/src/compiler/air" && GIT_CEILING_DIRECTORIES="$ROOT" git apply --whitespace=nowarn -p1 < "$HERE/air-views.patch")
+         # Mesa 26.3.3 marks a function's output parameter with is_return, not main's nir_parameter_out
+         perl -pi -e 's/\.mode = nir_parameter_out,/.is_return = true,/' "$tmp/src/compiler/air/air_to_nir.c"
+         perl -0pi -e "s/^(subdir\('spirv'\)\n)/\$1subdir('air')\n/m or die \"src/compiler/meson.build: no spirv\\n\"" \
+diff --git a/renderer/metal/MalumAppMetal.m b/renderer/metal/MalumAppMetal.m
+index dd6b293..43be90a 100644
+--- a/renderer/metal/MalumAppMetal.m
++++ b/renderer/metal/MalumAppMetal.m
+@@ -157,6 +157,7 @@ static struct {
+     struct app_arena *arenas;
+ } gApp;
+ static uint32_t gAppNextId;
++static uint32_t gAppCommits; /* command buffers that the app has committed */
+ static uint32_t app_id(void) { return __atomic_add_fetch(&gAppNextId, 1, __ATOMIC_RELAXED); }
+ 
+ static void *app_surface(size_t rows, uint32_t *sid) {
+@@ -348,10 +349,13 @@ static void app_unalloc(struct app_arena *a, size_t at) {
+     MalumAppDevice *_device;
+     uint32_t _id;
+     id _label;
++    uint64_t _usedBy; /* the last command buffer that said it uses this */
+ }
+ - (const char *)protocols;
++- (int)usedOften;
+ @end
+ @implementation MalumAppObject
++- (int)usedOften { return 0; }
+ RAVYN_RESOLVE_FALLBACK
+ - (void)dealloc {
+     if (_id) {
+@@ -473,9 +477,12 @@ static NSUInteger app_purge(int *state, NSUInteger s, int keeps) {
+     struct app_arena *_arena;
+     size_t _at, _len;
+     uint8_t *_mem, *_user; /* _user: the app's own memory, which the renderer cannot see */
++    uint32_t _unmapped;    /* the app has not asked for its memory yet (MA_MAPPED); then 1 + gAppCommits when it was made */
+     id _dealloc;
+     void *_surface;
+ }
++- (MalumAppBuffer *)unmapped;
++- (void)map;
+ @end
+ #define APP_ZEROS (1u << 30) /* above any MTLTextureSwizzleChannels */
+ @interface MalumAppTexture : MalumAppResource {
+@@ -603,7 +610,31 @@ static id app_texture(MalumAppDevice *dev, id desc, MalumAppBuffer *linear, size
+     [super dealloc]; /* the renderer frees its buffer before this memory is used again */
+     if (a) app_unalloc(a, at);
+ }
+-- (void *)contents { return (_options >> 4 & 15) == 2 ? NULL : _user ? _user : _mem; }
++- (void *)contents {
++    [self map];
++    return (_options >> 4 & 15) == 2 ? NULL : _user ? _user : _mem;
++}
++- (MalumAppBuffer *)unmapped {
++    if ((_options >> 4 & 15) == 2) return self; /* hidden already */
++    const struct ma_mapped m = {{MA_MAPPED, sizeof m}, _id, 0};
++    app_setup(&m, sizeof m);
++    _unmapped = 1 + __atomic_load_n(&gAppCommits, __ATOMIC_ACQUIRE);
++    return self;
++}
++- (void)map {
++    if (!__atomic_load_n(&_unmapped, __ATOMIC_ACQUIRE)) return;
++    static AppLock lock; /* another thread that asks too waits for the bytes */
++    os_unfair_lock_lock(&lock);
++    if (_unmapped) {
++        const struct { struct ma_cmd begin; struct ma_mapped map; struct ma_cmd end; } m = {
++            {MA_BEGIN, sizeof m.begin}, {{MA_MAPPED, sizeof m.map}, _id, 1}, {MA_END, sizeof m.end}};
++        char err[400];
++        if (_unmapped == 1 + __atomic_load_n(&gAppCommits, __ATOMIC_ACQUIRE)) app_setup(&m.map, sizeof m.map); /* nothing can have used it */
++        else if (app_run((const uint8_t *)&m, sizeof m, err, sizeof err, NULL, 0)) app_log("app: a buffer not mapped: %s", err);
++        __atomic_store_n(&_unmapped, 0, __ATOMIC_RELEASE);
++    }
++    os_unfair_lock_unlock(&lock);
++}
+ - (NSUInteger)length { return _len; }
+ - (size_t)taking { return _len; }
+ - (uint64_t)gpuAddress { return (uint64_t)_id << 32; } /* and the offset below */
+@@ -624,6 +655,7 @@ static id app_texture(MalumAppDevice *dev, id desc, MalumAppBuffer *linear, size
+         const size_t rows = app_u(desc, "height", 1), row = app_u(desc, "width", 1) * app_bpp(format);
+         if (rows && off + (rows - 1) * bpr + row > ((_len + 16383) & ~(size_t)16383)) return nil;
+     }
++    [self map];
+     MalumAppTexture *t = app_texture(_device, desc, self, off, bpr, NULL);
+     t->_buffer = self;
+     t->_options = _options;
+@@ -675,6 +707,11 @@ static id app_texture(MalumAppDevice *dev, id desc, MalumAppBuffer *linear, size
+ }
+ - (uint32_t)swizzle { return _swizzle ? _swizzle & ~APP_ZEROS : MA_PLAIN; }
+ - (uint32_t)swizzleKey { return [self swizzle]; }
++/* its memory may change, or the renderer rounds what was drawn (codes_coarse), before each use */
++- (int)usedOften {
++    const NSUInteger pf = _parent ? _parent->_pf : _pf;
++    return _linear || _surface || (_parent && _parent->_linear) || pf == 26 || pf == 66 || pf == 116 || pf > 500;
++}
+ /* sw: MTLTextureSwizzleChannels, red in the low byte; 0 is what a descriptor without one gives */
+ - (void)swizzleBy:(uint32_t)sw {
+     if (!sw || sw == MA_PLAIN) return;
+@@ -910,12 +947,12 @@ static MTLAccelerationStructureSizes app_rays_sizes(id desc);
+ - (NSUInteger)setPurgeableState:(NSUInteger)s { return app_purge(&_purgeable, s, 0); }
+ - (id)newBufferWithLength:(NSUInteger)len options:(NSUInteger)o {
+     if (_type != 1 && _used + len > _size) return nil;
+-    MalumAppBuffer *b = app_buffer(_device, len, o);
++    MalumAppBuffer *b = [app_buffer(_device, len, o) unmapped];
+     [self took:b];
+     return b;
+ }
+ - (id)newBufferWithLength:(NSUInteger)len options:(NSUInteger)o offset:(NSUInteger)at {
+-    MalumAppBuffer *b = at + len > _size ? nil : app_buffer(_device, len, o);
++    MalumAppBuffer *b = at + len > _size ? nil : [app_buffer(_device, len, o) unmapped];
+     [self took:b at:at];
+     return b;
+ }
+@@ -1227,6 +1264,7 @@ struct app_handlers { id *b; int n, ran; }; /* the OpenGL layer adds more than 1
+     MalumAppObject **_refs;
+     uint8_t *_wrote; /* for each of _refs */
+     unsigned _nrefs, _refroom;
++    uint64_t _serial; /* for _usedBy */
+     struct app_act *_acts;
+     unsigned _nacts;
+     uint32_t _fars; /* sets of textures past the first MA_TEXS */
+@@ -1272,7 +1310,12 @@ struct app_handlers { id *b; int n, ran; }; /* the OpenGL layer adds more than 1
+ - (void)barrierAfterQueueStages:(NSUInteger)a beforeStages:(NSUInteger)b { (void)a; (void)b; }
+ - (void)useResource:(id)r usage:(NSUInteger)u {
+     if (!r) return;
+-    struct ma_use m = {{MA_USE, sizeof m}, ((MalumAppObject *)r)->_id, u & 2 ? 1 : 0};
++    MalumAppObject *o = r;
++    static uint64_t buffers;
++    if (!_cb->_serial) _cb->_serial = __atomic_add_fetch(&buffers, 1, __ATOMIC_RELAXED);
++    /* Godot uses heaps of 7000 resources in each of 40 encoders: for what is only read, once does */
++    if (__atomic_exchange_n(&o->_usedBy, _cb->_serial, __ATOMIC_RELAXED) == _cb->_serial && !(u & 2) && ![o usedOften]) return;
++    struct ma_use m = {{MA_USE, sizeof m}, o->_id, u & 2 ? 1 : 0};
+     [_cb keep:r wrote:(int)m.write];
+     [_cb put:&m size:sizeof m];
+ }
+@@ -1911,19 +1954,26 @@ APP_EXECUTE
+ 
+ @implementation MalumAppCommands
+ - (const char *)protocols { return "MTLCommandBuffer"; }
+-- (void)dealloc {
++/* What it used and what it says: once it has completed, whoever still has it or an encoder of it, as Apple's driver does. An app
++ * that never let go of its encoders kept every frame's textures with them */
++- (void)letGo {
+     for (unsigned i = 0; i < _nrefs; i++) [_refs[i] release];
++    for (int i = 0; i < _npresent; i++) [_present[i] release];
++    free(_refs);
++    free(_wrote);
++    free(_b);
++    _refs = NULL, _wrote = NULL, _b = NULL, _small = nil, _shown = nil;
++    _nrefs = _refroom = 0, _npresent = 0, _n = _room = 0;
++}
++- (void)dealloc {
++    [self letGo];
+     for (unsigned i = 0; i < _nacts; i++) [_acts[i].event release];
+     for (int i = 0; i < _scheduled.n; i++) [_scheduled.b[i] release];
+     for (int i = 0; i < _completed.n; i++) [_completed.b[i] release];
+-    for (int i = 0; i < _npresent; i++) [_present[i] release];
+     free(_scheduled.b);
+     free(_completed.b);
+-    free(_refs);
+-    free(_wrote);
+     free(_acts);
+     free(_uses);
+-    free(_b);
+     [_error release];
+     [_dict release];
+     if (_lines) { /* enqueued and never committed: the others don't wait for it any longer */
+@@ -2272,6 +2322,7 @@ static void app_hook_present(void) {
+         _thread = _queue->_on[1] = pthread_self();
+         app_tell(self, &_completed);
+         _queue->_on[1] = 0;
++        [self letGo];
+         __atomic_store_n(&_done, 1, __ATOMIC_RELEASE);
+         os_sync_wake_by_address_all(&_done, 4, 0);
+     });
+@@ -2306,6 +2357,7 @@ static void app_hook_present(void) {
+ }
+ - (void)commitAndHold { [self commit]; }
+ - (void)commit {
++    __atomic_add_fetch(&gAppCommits, 1, __ATOMIC_ACQ_REL);
+     if (_status >= 2) return;
+     _status = 2;
+     if (_queue->_off) _idle = 1;
+@@ -2690,6 +2742,7 @@ static id app_encoder(MalumAppDevice *dev, MalumAppStructType *type);
+     [b retain];
+     [_into release];
+     _into = b;
++    if ([b respondsToSelector:@selector(map)]) [b map];
+     _at = o;
+ }
+ - (void)setArgumentBuffer:(id)b startOffset:(NSUInteger)o arrayElement:(NSUInteger)i {
+@@ -3032,11 +3085,11 @@ RAVYN_RESOLVE_FALLBACK
+     [q setLabel:app_o(d, "label")];
+     return q;
+ }
+-- (id)newBufferWithLength:(NSUInteger)n options:(NSUInteger)o { return app_buffer(self, n, o); }
++- (id)newBufferWithLength:(NSUInteger)n options:(NSUInteger)o { return [app_buffer(self, n, o) unmapped]; }
+ - (id)newBufferWithBytes:(const void *)p length:(NSUInteger)n options:(NSUInteger)o {
+     MalumAppBuffer *b = app_buffer(self, n, o);
+     if (b && p) memcpy(b->_mem, p, n);
+-    return b;
++    return [b unmapped];
+ }
+ - (id)newBufferWithBytesNoCopy:(void *)p length:(NSUInteger)n options:(NSUInteger)o deallocator:(id)d {
+     if (!p) return nil;
+diff --git a/renderer/metal/malum_app_proto.h b/renderer/metal/malum_app_proto.h
+index 799b54b..b841586 100644
+--- a/renderer/metal/malum_app_proto.h
++++ b/renderer/metal/malum_app_proto.h
+@@ -13,7 +13,7 @@
+ #define MA_HELLO "org.malum.gpu.hello"
+ #define MA_READY "org.malum.gpu.ready" /* its state is 1 while the daemon runs */
+ #define MA_MAGIC 0x4d475041u
+-#define MA_VERSION 9u
++#define MA_VERSION 10u
+ #define MA_ROW 65536u      /* bytes per row of every surface we create */
+ #define MA_CTL_ROWS 1031u  /* an unusual height, to tell our control surface from others before mapping it */
+ #define MA_DATA 65536u     /* offset of the request and reply data */
+@@ -70,13 +70,16 @@ enum {
+     MA_FAR_TEXTURE, /* a texture past the first MA_TEXS */
+     MA_RESOLVE, /* a depth or stencil of several samples into textures of one */
+     MA_SHOW,    /* the app presents this texture: struct ma_show; the reply is a uint32_t */
+-    MA_LAST = MA_SHOW,
++    MA_MAPPED,  /* struct ma_mapped */
++    MA_LAST = MA_MAPPED,
+ };
+ 
+ /* IDs are the app's, unique over all kinds, never 0 */
+ struct ma_arena { struct ma_cmd h; uint32_t id, surface; uint64_t size; };
+ struct ma_buffer { struct ma_cmd h; uint32_t id, arena; uint64_t offset, size; uint32_t hidden, pad; }; /* hidden: private storage, which the app never reads or writes */
+ struct ma_free { struct ma_cmd h; uint32_t id, pad; };
++/* whether the app has asked where a shared buffer's memory is. Until then it is hidden too; then what the card wrote comes back */
++struct ma_mapped { struct ma_cmd h; uint32_t id, mapped; };
+ /* Sent before MA_END, only by an app that asks for it (WINDFALL_DIRECT). With MA_SHOW_KEEP, for an app that presents after
+  * the command buffer that draws, the texels of the next frames stay on the card until their own MA_SHOW: MA_SHOWN_KEEPS in
+  * the reply. MA_SHOW_BACK only brings them back. */
+diff --git a/renderer/metal/rwa/malum_appd.c b/renderer/metal/rwa/malum_appd.c
+index 0a15eaa..34be0b3 100644
+--- a/renderer/metal/rwa/malum_appd.c
++++ b/renderer/metal/rwa/malum_appd.c
+@@ -2660,14 +2660,15 @@ static int run(const struct ma_cmd *c, const uint8_t *end) {
+         [MA_EXECUTE] = sizeof(struct ma_execute), [MA_MESH_PIPE] = sizeof(struct ma_mesh_pipe),
+         [MA_MESHES] = sizeof(struct ma_meshes), [MA_VIEWPORTS] = sizeof(struct ma_viewports),
+         [MA_RATES] = sizeof(struct ma_rates),
+-        [MA_FAR_TEXTURE] = sizeof(struct ma_far_texture), [MA_SHOW] = sizeof(struct ma_show)};
++        [MA_FAR_TEXTURE] = sizeof(struct ma_far_texture), [MA_SHOW] = sizeof(struct ma_show),
++        [MA_MAPPED] = sizeof(struct ma_mapped)};
+     name_no("command ", c->type);
+     if (c->type > MA_LAST || !c->type || (size_t)(end - (const uint8_t *)c) < least[c->type]) return bad("a malformed command");
+     const void *v = c;
+     switch (c->type) { /* these end a pass */
+     case MA_BEGIN: case MA_END: case MA_DISPATCH: case MA_TEX_WRITE: case MA_TEX_READ: case MA_COPY_BB: case MA_COPY_BT:
+     case MA_COPY_TB: case MA_COPY_TT: case MA_FILL: case MA_MIPS: case MA_RESOLVE: case MA_RAYS_BUILD: case MA_RAYS_COPY:
+-    case MA_SHOW:
++    case MA_SHOW: case MA_MAPPED:
+         if (part()) return -1;
+     }
+     switch (c->type) {
+@@ -2752,6 +2753,15 @@ static int run(const struct ma_cmd *c, const uint8_t *end) {
+         return rc;
+     }
+     case MA_SHOW: return show(v);
++    case MA_MAPPED: {
++        const struct ma_mapped *m = v;
++        struct obj *o = get(m->id, K_BUFFER);
++        if (!o) return bad("no such buffer");
++        const int came = o->hidden && m->mapped;
++        o->hidden = !m->mapped && copies;
++        writing = "contents";
++        return came ? buf_out(o) : 0;
++    }
+     case MA_ARGS: return args_of(v, end);
+     case MA_REFLECT: return reflect(v, end);
+     case MA_ENCODE: return encode(v);
