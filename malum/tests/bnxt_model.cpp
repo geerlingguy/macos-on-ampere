@@ -382,6 +382,7 @@ void transmit(Card &c) {
         const uint32_t how = rd16(e), header = rd16(e + 2) * 2u, mss = rd32(e + 4);
         if (how & 0x20u) {
             const Headers h = parse(f);
+            check(f.size() > header + mss, "large send of one segment: the card leaves out its checksums", mss);
             check(h.tcp && header == h.l4 + (f[h.l4 + 12] >> 4) * 4u && how == 0x20u, "large send", header);
             uint32_t pseudo = add(&f[h.v6 ? 22 : 26], h.v6 ? 32 : 8, 6u);
             check((f[h.l4 + 16] << 8 | f[h.l4 + 17]) == static_cast<int>(pseudo), "large send's checksum", pseudo);
@@ -398,6 +399,9 @@ void transmit(Card &c) {
                 echo(c, s);
             }
         } else {
+            const Headers h = parse(f);
+            const uint32_t given = h.tcp ? static_cast<uint32_t>(f[h.l4 + 16] << 8 | f[h.l4 + 17]) : 0u;
+            if (given != 0u) check(given == add(&f[h.v6 ? 22 : 26], h.v6 ? 32 : 8, 6u + h.end - h.l4), "checksum to go on from", given);
             fill_sums(f, how & 2u, how & 1u);
             echo(c, f);
         }
@@ -559,7 +563,8 @@ void *traffic(void *arg) {
         const bool large = i % 11u == 3u && kind < 2u;
         const uint32_t mss = (i % 3u ? 1448u : 8948u) - (kind == 1u ? 20u : 0u);
         const uint32_t most = kind == 1u ? 65535u - 72u : 65535u - 52u;
-        const uint32_t payload = kind == 3u ? 0u : large ? mss + 1u + (i * 7919u) % (most - mss) : i * 37u % 8900u;
+        const bool single = i % 13u == 5u && kind < 2u && !large; /* a large send that fits in one segment */
+        const uint32_t payload = kind == 3u ? 0u : single ? 1u + i * 37u % mss : large ? mss + 1u + (i * 7919u) % (most - mss) : i * 37u % 8900u;
         const auto f = make(unit, kind, payload, sequence);
         {
             std::lock_guard<std::mutex> l(x.lock);
@@ -572,7 +577,7 @@ void *traffic(void *arg) {
         if (kind < 2u) sequence += payload;
         frames += large ? (payload + mss - 1u) / mss : 1u;
         for (;; ++full) { /* a busy machine may not run the card's thread for longer than the driver waits */
-            const errno_t e = send(unit, f, !large ? 0u : kind ? 0x200000u : 0x100000u, large ? mss : 0u);
+            const errno_t e = send(unit, f, !large && !single ? 0u : kind ? 0x200000u : 0x100000u, large || single ? mss : 0u);
             if (e == 0) break;
             check(e == 55, "output", e);
         }
