@@ -1,0 +1,677 @@
+diff --git a/radeonsi/air-views.patch b/radeonsi/air-views.patch
+index 11547a3..6c10bd7 100644
+--- a/radeonsi/air-views.patch
++++ b/radeonsi/air-views.patch
+@@ -38,7 +38,17 @@ diff --git a/air_metal.c b/air_metal.c
+  #include "util/u_upload_mgr.h"
+  #include "util/u_upload_mgr.h"
+  #include "drm-uapi/drm_fourcc.h"
+-@@ -192,9 +193,10 @@
++@@ -113,6 +114,9 @@
++ /* how many textures and images the screen has slots for, and whether a shader can take them by handle (air_place_textures) */
++ static unsigned texture_slots = RWA_MAX_TEXTURES, image_slots = 64;
++ static bool takes_handles;
+++static nir_shader *air_to_nir_kept(struct rwa_device *device, void *mem_ctx, const void *bitcode, size_t size, const char *entry,
+++                                   const struct air_to_nir_options *opts, const nir_shader_compiler_options *nir_options,
+++                                   struct air_shader_info *info, const char **error);
++ #define RWA_SLOTS .texture_slots = texture_slots, .image_slots = image_slots, .handles = takes_handles
++ 
++ struct stage_cache_entry {
++@@ -192,9 +196,10 @@
+     /* what has a name, by it, for shaders that follow pointers; and what buffer_names made last */
+     struct rwa_named *named;
+     uint32_t num_named;
+@@ -51,7 +61,7 @@ diff --git a/air_metal.c b/air_metal.c
+  
+     /* Whether this is the rasterizer in plain C rather than the Adreno. Kept because one
+      * refusal has to name it: a software screen HAS a resource_from_handle, and it is the
+-@@ -296,6 +298,7 @@
++@@ -296,6 +301,7 @@
+      * is encoded, so a buffer that is only ever a buffer costs nothing.
+      */
+     struct rwa_argbuf_encoding *encodings;
+@@ -59,7 +69,7 @@ diff --git a/air_metal.c b/air_metal.c
+     struct rwa_buffer *next_encoded;
+     bool listed;
+  };
+-@@ -314,6 +317,7 @@
++@@ -314,6 +320,7 @@
+     uint32_t name;                   /* rwa_texture_name */
+     struct pipe_resource *res;
+     struct pipe_sampler_view *view;  /* made when a dispatch first samples it, then kept */
+@@ -67,7 +77,16 @@ diff --git a/air_metal.c b/air_metal.c
+     enum pipe_format format;         /* a VIEW's format (rwa_texture_view); NONE: the resource's */
+     struct rwa_texture_shape shape;
+     const char *format_name;         /* the MTLPixelFormat, spelled out */
+-@@ -3104,7 +3108,8 @@
++@@ -441,6 +448,8 @@
++     * count the groups do not divide is run by the variant that guards its body on it, which
++     * reads the count from the constant buffer at grid_slot */
++    unsigned grid_threads[3];
+++   struct pipe_resource *groups_from; /* rwa_dispatch_from, for one dispatch */
+++   unsigned groups_offset;
++    unsigned region[6];            /* rwa_stage_in_region */
++    unsigned grid_words[56];       /* both and the strides (AIR_STAGE_IN_REGION_INPUT from word 4 on), as the constant buffer that hands them over;
++                                    * from RWA_FAR_WORD on, a part's first group and the groups of all parts */
++@@ -3104,7 +3113,8 @@
+     if (device->round_cso)
+        delete_compute_state(device, device->round_cso);
+     pipe_resource_reference(&device->names_res, NULL);
+@@ -77,7 +96,7 @@ diff --git a/air_metal.c b/air_metal.c
+     free(device->named);
+     device->pipe->destroy(device->pipe);
+     device->screen->destroy(device->screen);
+-@@ -3375,6 +3380,7 @@
++@@ -3375,6 +3385,7 @@
+     if (!buffer->copied)
+        return 0;
+     if (!buffer->res) {
+@@ -85,7 +104,7 @@ diff --git a/air_metal.c b/air_metal.c
+        buffer->last = malloc(buffer->size);
+        if (buffer->last)
+           /* only copies reach it: never in the part of VRAM that the CPU sees, which is small on some hosts */
+-@@ -3752,6 +3758,8 @@
++@@ -3752,6 +3763,8 @@
+  static void
+  give_name(struct rwa_device *d, uint32_t *old, uint32_t name, struct rwa_named thing)
+  {
+@@ -94,7 +113,7 @@ diff --git a/air_metal.c b/air_metal.c
+     if (*old && *old < d->num_named)
+        d->named[*old] = (struct rwa_named){ 0 };
+     *old = 0;
+-@@ -4831,7 +4839,9 @@
++@@ -4831,7 +4844,9 @@
+     if (!t)
+        return NULL;
+     *t = *of;
+@@ -105,7 +124,7 @@ diff --git a/air_metal.c b/air_metal.c
+     t->res = NULL;
+     pipe_resource_reference(&t->res, of->res);
+     t->format = fmt->pipe;
+-@@ -4907,6 +4917,8 @@
++@@ -4907,6 +4922,8 @@
+     t->swizzle = all | SWIZZLED;
+     if (t->view)
+        pipe_sampler_view_reference(&t->view, NULL);
+@@ -114,7 +133,7 @@ diff --git a/air_metal.c b/air_metal.c
+     return 0;
+  }
+  
+-@@ -4942,6 +4954,8 @@
++@@ -4942,6 +4959,8 @@
+     }
+     if (texture->view)
+        pipe_sampler_view_reference(&texture->view, NULL);
+@@ -123,7 +142,7 @@ diff --git a/air_metal.c b/air_metal.c
+     pipe_resource_reference(&texture->scanout, NULL);
+     let_go(texture->device, &texture->res);
+     free(texture);
+-@@ -5806,11 +5820,7 @@
++@@ -5806,11 +5825,7 @@
+  static struct rwa_argbuf_encoding *
+  argbuf_find(const struct rwa_buffer *dest, size_t offset)
+  {
+@@ -136,7 +155,7 @@ diff --git a/air_metal.c b/air_metal.c
+  }
+  
+  /* The encoding at `offset`, made if it is not there, with room for `id`.
+-@@ -5828,7 +5838,9 @@
++@@ -5828,7 +5843,9 @@
+     struct rwa_argbuf_encoding *e = argbuf_find(dest, offset);
+  
+     if (!e) {
+@@ -147,7 +166,7 @@ diff --git a/air_metal.c b/air_metal.c
+        if (!e) {
+           say(why, why_size, "out of memory recording an argument buffer");
+           return NULL;
+-@@ -5836,6 +5848,7 @@
++@@ -5836,6 +5853,7 @@
+        e->offset = offset;
+        e->next = dest->encodings;
+        dest->encodings = e;
+@@ -155,7 +174,7 @@ diff --git a/air_metal.c b/air_metal.c
+        /* and the buffer joins the device's list of buffers that hold records, once, so
+         * that destroying a resource can scrub itself out of them */
+        if (!dest->listed) {
+-@@ -6032,6 +6045,9 @@
++@@ -6032,6 +6050,9 @@
+        e = next;
+     }
+     dest->encodings = NULL;
+@@ -165,7 +184,19 @@ diff --git a/air_metal.c b/air_metal.c
+     if (dest->listed) {
+        struct rwa_buffer **link = &dest->device->encoded;
+  
+-@@ -6802,6 +6818,8 @@
++@@ -6416,8 +6437,9 @@
++       RWA_SLOTS,
++    };
++    const char *error;
++-   compute->nir = air_to_nir(compute->mem_ctx, bitcode, size, entry, &options,
++-                             device->nir_options, &compute->info, &error);
+++   compute->nir = options.tile ? air_to_nir(compute->mem_ctx, bitcode, size, entry, &options, device->nir_options, &compute->info, &error)
+++                               : air_to_nir_kept(device, compute->mem_ctx, bitcode, size, entry, &options, device->nir_options,
+++                                                 &compute->info, &error);
++    if (!compute->nir) {
++       /* The sentence the translator wrote, which is the one that matters: it begins
++        * with its own category (reader, stage, interface, instruction, intrinsic) and
++@@ -6802,6 +6824,8 @@
+                           "dispatch in it is vacuous too", what);
+        return -1;
+     }
+@@ -174,7 +205,7 @@ diff --git a/air_metal.c b/air_metal.c
+     return 0;
+  }
+  
+-@@ -6998,6 +7016,22 @@
++@@ -6998,6 +7022,22 @@
+        return false;
+     }
+     return true;
+@@ -197,7 +228,7 @@ diff --git a/air_metal.c b/air_metal.c
+  }
+  
+  /* The state for a texture slot no sampler reaches: nearest, clamped, in pixels.
+-@@ -7242,6 +7276,10 @@
++@@ -7242,6 +7282,10 @@
+                                 "MTLTextureUsageShaderRead", name, r->index);
+              return -1;
+           }
+@@ -208,7 +239,7 @@ diff --git a/air_metal.c b/air_metal.c
+           if (!texture_fits(t, &slots[r->index], name, r->index, why, why_size))
+              return -1;
+           break;
+-@@ -7278,36 +7316,22 @@
++@@ -7278,36 +7322,22 @@
+  static void name_texture(struct rwa_device *device, struct rwa_texture *t, uint32_t *entry);
+  static void name_sampler(struct rwa_device *device, struct rwa_sampler *s, uint32_t *entry);
+  
+@@ -256,7 +287,7 @@ diff --git a/air_metal.c b/air_metal.c
+        if (what->buffer && what->buffer->res) {
+           uint64_t at = 0;
+           if (is_zink(device->screen)) {
+-@@ -7320,34 +7344,72 @@
++@@ -7320,31 +7350,69 @@
+           }
+           memcpy(entry, (uint32_t[]){ (uint32_t)at, (uint32_t)(at >> 32), (uint32_t)what->buffer->size }, 12);
+        }
+@@ -269,19 +300,21 @@ diff --git a/air_metal.c b/air_metal.c
+     }
+ -   struct pipe_resource *res = NULL;
+ -   if (names != direct && device->names_res && device->names_bytes == bytes && !memcmp(device->names, names, bytes)) {
+-+   char why[256];
+-+   if (device->num_names_old == ARRAY_SIZE(device->names_old) &&
+-+       finish_or_say_why(device, true, "draws", why, sizeof(why))) {
+-       free(names);
++-      free(names);
+ -      pipe_resource_reference(&res, device->names_res);
+ -      return res;
+-+      return NULL;
+-    }
++-   }
+ -   res = pipe_buffer_create(device->screen, PIPE_BIND_SHADER_BUFFER, PIPE_USAGE_STREAM, bytes);
+ -   if (res)
+ -      device->pipe->buffer_subdata(device->pipe, res, PIPE_MAP_WRITE, 0, bytes, names);
+ -   if (names == direct)
+ -      return res;
+++   char why[256];
+++   if (device->num_names_old == ARRAY_SIZE(device->names_old) &&
+++       finish_or_say_why(device, true, "draws", why, sizeof(why))) {
+++      free(names);
+++      return NULL;
+++   }
+ +   struct pipe_resource *res = pipe_buffer_create(device->screen, PIPE_BIND_SHADER_BUFFER, PIPE_USAGE_DEFAULT, bytes);
+     if (res) {
+ -      const uint64_t at = device->screen->resource_get_address(device->screen, res) + sizeof(direct);
+@@ -298,9 +331,9 @@ diff --git a/air_metal.c b/air_metal.c
+ -   device->names_bytes = bytes;
+ -   pipe_resource_reference(&device->names_res, res);
+ +   free(names);
+-    return res;
+- }
+- 
+++   return res;
+++}
+++
+ +/* The buffer a shader finds the names of its buffers in (AIR_NAMES_BUFFER): the caller lets it go. A member of an argument
+ + * buffer that has none, or whose buffer is gone, is named 0. */
+ +static struct pipe_resource *
+@@ -341,13 +374,10 @@ diff --git a/air_metal.c b/air_metal.c
+ +   struct pipe_resource *res = pipe_buffer_create(device->screen, PIPE_BIND_SHADER_BUFFER, PIPE_USAGE_STREAM, sizeof(names));
+ +   if (res)
+ +      device->pipe->buffer_subdata(device->pipe, res, PIPE_MAP_WRITE, 0, sizeof(names), names);
+-+   return res;
+-+}
+-+
+- /* What bind_stage bound, so unbind_stage can take it all back once the fence is in. The
+-  * buffers are not here on purpose: they are left bound and rebound by the next draw or
+-  * dispatch, because Gallium holds a reference on a bound resource -- it is the sampler
+-@@ -7486,6 +7548,27 @@
++    return res;
++ }
++ 
++@@ -7486,6 +7554,27 @@
+     return t->view;
+  }
+  
+@@ -375,7 +405,7 @@ diff --git a/air_metal.c b/air_metal.c
+  static bool
+  same_image(const struct pipe_image_view *a, const struct pipe_image_view *b)
+  {
+-@@ -7619,7 +7702,7 @@
++@@ -7619,7 +7708,7 @@
+  
+  static int
+  bind_stage(struct rwa_device *device, mesa_shader_stage stage,
+@@ -384,7 +414,7 @@ diff --git a/air_metal.c b/air_metal.c
+             const bool *compare_sampler, const uint8_t *sw_pair,
+             const struct rwa_bindings *bindings, const struct rwa_buffer_bind *table,
+             unsigned table_count, const char *name, struct rwa_bound *bound, char *why,
+-@@ -7877,6 +7960,11 @@
++@@ -7877,6 +7966,11 @@
+              num_views = MAX2(num_views, r->slot + 1);
+              break;
+           }
+@@ -396,7 +426,36 @@ diff --git a/air_metal.c b/air_metal.c
+           views[r->slot] = texture_view(device, t, r->index, why, why_size);
+           if (!views[r->slot])
+              return -1;
+-@@ -9039,7 +9127,7 @@
++@@ -8868,6 +8962,19 @@
++       compute->grid_threads[i] = threads ? threads[i] : 0;
++ }
++ 
+++int
+++rwa_dispatch_from(struct rwa_compute *compute, struct rwa_buffer *buffer, size_t offset)
+++{
+++   const unsigned *rg = compute->region;
+++   compute->groups_from = NULL;
+++   if (!buffer || compute->device->software || !buffer->res || compute->info.dynamic_strides || rwa_draws_waited ||
+++       rg[0] || rg[1] || rg[2] || rg[3] || rg[4] || rg[5])
+++      return 0;
+++   compute->groups_from = buffer->res;
+++   compute->groups_offset = (unsigned)offset;
+++   return 1;
+++}
+++
++ void
++ rwa_stage_in_region(struct rwa_compute *compute, const unsigned region[4])
++ {
++@@ -8911,6 +9018,8 @@
++    struct rwa_device *device = compute->device;
++    struct pipe_context *pipe = device->pipe;
++    const char *name = compute->info.entry_point ? compute->info.entry_point : "the shader";
+++   struct pipe_resource *groups_from = compute->groups_from;
+++   compute->groups_from = NULL;
++ 
++    /* A caller with nothing to bind may say so with NULL rather than with a zeroed
++     * struct. A shader that declares anything is then refused by the counts below,
++@@ -9039,7 +9148,7 @@
+      * the next dispatch or dropped at delete, as before.
+      */
+     struct rwa_bound bound = { 0 };
+@@ -405,7 +464,16 @@ diff --git a/air_metal.c b/air_metal.c
+                    compute->compare_sampler, device->paired ? compute->pair : NULL,
+                    bindings, table, table_count, name, &bound, why, why_size) != 0)
+        return -1;
+-@@ -9636,6 +9724,37 @@
++@@ -9069,6 +9178,8 @@
++       .work_dim = 3,
++       .block = { group_size[0], group_size[1], group_size[2] },
++       .grid = { groups[0], groups[1], groups[2] },
+++      .indirect = groups_from,
+++      .indirect_offset = groups_from ? compute->groups_offset : 0,
++       .variable_shared_mem = compute->dynamic_threadgroup || compute->info.imageblock_pixel_bytes
++                                 ? variable_shared : 0,
++    };
++@@ -9636,6 +9747,37 @@
+  texture_decls(const struct air_shader_info *info, const struct rwa_slot *slots, struct rwa_texture_decl *out,
+                unsigned max, unsigned *count, char *why, size_t why_size);
+  
+@@ -443,7 +511,7 @@ diff --git a/air_metal.c b/air_metal.c
+  /*
+   * What textures a module declares (air_metal.h). Here rather than beside the texture
+   * calls because it is count_resources and slot_shapes that answer it, and those are the
+-@@ -9699,6 +9818,19 @@
++@@ -9699,6 +9841,19 @@
+        .num_linked = num_linked,
+        RWA_SLOTS,
+     };
+@@ -463,7 +531,7 @@ diff --git a/air_metal.c b/air_metal.c
+     struct air_shader_info info = { 0 };
+     const char *error;
+     nir_shader *nir = air_to_nir(mem_ctx, bitcode, size, entry, &options,
+-@@ -9714,6 +9846,8 @@
++@@ -9714,6 +9869,8 @@
+     slot_shapes(nir, &info, slots, NULL);
+  
+     int result = texture_decls(&info, slots, out, max, count, why, why_size);
+@@ -472,7 +540,226 @@ diff --git a/air_metal.c b/air_metal.c
+     ralloc_free(mem_ctx);
+     return result;
+  }
+-@@ -14010,7 +14144,7 @@
++@@ -10755,11 +10912,14 @@
++       _mesa_blake3_update(&h, l->name ? l->name : "", l->name ? strlen(l->name) + 1 : 1);
++       _mesa_blake3_update(&h, l->entry ? l->entry : "", l->entry ? strlen(l->entry) + 1 : 1);
++       _mesa_blake3_update(&h, &l->size, sizeof(l->size));
+++      _mesa_blake3_update(&h, &l->depth, sizeof(l->depth));
++       _mesa_blake3_update(&h, l->bitcode, l->size);
++       for (unsigned k = 0; k < l->num_constants; k++)
++          _mesa_blake3_update(&h, &l->constants[k], sizeof(l->constants[k]));
++    }
++    _mesa_blake3_update(&h, &opts->library_wrapper, sizeof(opts->library_wrapper));
+++   _mesa_blake3_update(&h, &opts->mesh_vertex, sizeof(opts->mesh_vertex));
+++   _mesa_blake3_update(&h, (unsigned[]){ opts->texture_slots, opts->image_slots, opts->handles }, 3 * sizeof(unsigned));
++    /* and the layout a [[stage_in]] is read out of: one kernel or post-tessellation vertex function
++     * under two layouts is two translations */
++    _mesa_blake3_update(&h, &opts->sample_count, sizeof(opts->sample_count));
++@@ -10770,54 +10930,131 @@
++    _mesa_blake3_final(&h, key);
++ }
++ 
++-static const char *
++-info_strdup(void *mem, const char *s)
+++/* Everything an interface points at, in one order: `bytes` for an array, `string` for a string. They copy it, write it or
+++ * read it, and put their own pointer there */
+++struct info_walk {
+++   void *mem;
+++   struct blob *out;
+++   struct blob_reader *in;
+++};
+++
+++static void
+++walk_bytes(struct info_walk *w, const void **p, size_t n)
++ {
++-   return s ? ralloc_strdup(mem, s) : NULL;
+++   if (w->out)
+++      blob_write_bytes(w->out, *p, n);
+++   else if (w->in)
+++      *p = n ? blob_read_bytes(w->in, n) : NULL;
+++   if (w->mem)
+++      *p = n && *p ? ralloc_memdup(w->mem, *p, n) : NULL;
++ }
++ 
+++static void
+++walk_string(struct info_walk *w, const char **p)
+++{
+++   if (w->out) {
+++      blob_write_uint8(w->out, *p != NULL);
+++      if (*p)
+++         blob_write_string(w->out, *p);
+++   } else if (w->in) {
+++      *p = blob_read_uint8(w->in) ? blob_read_string(w->in) : NULL;
+++   }
+++   if (w->mem)
+++      *p = *p ? ralloc_strdup(w->mem, *p) : NULL;
+++}
+++
+++static bool
+++info_each(struct info_walk *w, struct air_shader_info *d)
+++{
+++#define EACH(array, count)                                                                                  \
+++   walk_bytes(w, (const void **)&d->array, (size_t)d->count * sizeof(*d->array));                           \
+++   if (d->count && !d->array)                                                                               \
+++      return false;                                                                                         \
+++   for (unsigned i = 0; i < d->count; i++)
+++   walk_string(w, &d->entry_point);
+++   EACH(resources, num_resources) {
+++      walk_string(w, &d->resources[i].name);
+++      walk_string(w, &d->resources[i].type_name);
+++   }
+++   EACH(varyings, num_varyings)
+++      walk_string(w, &d->varyings[i].name);
+++   EACH(vertex_attributes, num_vertex_attributes) {
+++      walk_string(w, &d->vertex_attributes[i].name);
+++      walk_string(w, &d->vertex_attributes[i].type_name);
+++      walk_string(w, &d->vertex_attributes[i].function_constant);
+++   }
+++   EACH(argbuf_sets, num_argbuf_sets)
+++      ;
+++   EACH(argbuf_values, num_argbuf_values)
+++      walk_string(w, &d->argbuf_values[i].name);
+++   walk_bytes(w, &d->constant_data, d->constant_data_size);
+++   EACH(notes, num_notes)
+++      walk_string(w, &d->notes[i]);
+++#undef EACH
+++   return true;
+++}
+++
++ /* an interface and everything it points at, under mem */
++ static void
++ info_copy(void *mem, struct air_shader_info *d, const struct air_shader_info *s)
++ {
++    *d = *s;
++-   d->entry_point = info_strdup(mem, s->entry_point);
++-   d->resources = s->num_resources ? ralloc_memdup(mem, s->resources,
++-                                                   s->num_resources * sizeof(*s->resources)) : NULL;
++-   for (unsigned i = 0; i < s->num_resources; i++) {
++-      d->resources[i].name = info_strdup(mem, s->resources[i].name);
++-      d->resources[i].type_name = info_strdup(mem, s->resources[i].type_name);
+++   info_each(&(struct info_walk){ .mem = mem }, d);
+++}
+++
+++/* A translation kept on disk between processes: a game asks for hundreds in every launch, some of them while it is played.
+++ * The cache's name has the renderer's build in it. */
+++static struct disk_cache *
+++translation_name(struct rwa_device *device, const void *bitcode, size_t size, const char *entry,
+++                 const struct air_to_nir_options *opts, cache_key name)
+++{
+++   struct pipe_screen *screen = device->screen;
+++   struct disk_cache *cache = !device->software && screen->get_disk_shader_cache ? screen->get_disk_shader_cache(screen) : NULL;
+++   if (cache) {
+++      uint8_t tagged[sizeof(blake3_hash) + 4] = "AIR";
+++      translation_key(bitcode, size, entry, opts, NULL, tagged + 4);
+++      disk_cache_compute_key(cache, tagged, sizeof(tagged), name);
++    }
++-   d->varyings = s->num_varyings ? ralloc_memdup(mem, s->varyings,
++-                                                 s->num_varyings * sizeof(*s->varyings)) : NULL;
++-   for (unsigned i = 0; i < s->num_varyings; i++)
++-      d->varyings[i].name = info_strdup(mem, s->varyings[i].name);
++-   d->vertex_attributes = s->num_vertex_attributes
++-      ? ralloc_memdup(mem, s->vertex_attributes, s->num_vertex_attributes * sizeof(*s->vertex_attributes))
++-      : NULL;
++-   for (unsigned i = 0; i < s->num_vertex_attributes; i++) {
++-      d->vertex_attributes[i].name = info_strdup(mem, s->vertex_attributes[i].name);
++-      d->vertex_attributes[i].type_name = info_strdup(mem, s->vertex_attributes[i].type_name);
++-      d->vertex_attributes[i].function_constant =
++-         info_strdup(mem, s->vertex_attributes[i].function_constant);
+++   return cache;
+++}
+++
+++static nir_shader *
+++translation_read(struct disk_cache *cache, const cache_key name, void *mem_ctx, const nir_shader_compiler_options *nir_options,
+++                 struct air_shader_info *info)
+++{
+++   size_t size = 0;
+++   void *data = disk_cache_get(cache, name, &size);
+++   if (!data)
+++      return NULL;
+++   struct blob_reader r;
+++   blob_reader_init(&r, data, size);
+++   nir_shader *nir = nir_deserialize(mem_ctx, nir_options, &r);
+++   blob_copy_bytes(&r, info, sizeof(*info));
+++   if (!nir || r.overrun || !info_each(&(struct info_walk){ .mem = mem_ctx, .in = &r }, info) || r.overrun) {
+++      ralloc_free(nir);
+++      nir = NULL;
++    }
++-   d->argbuf_sets = s->num_argbuf_sets
++-      ? ralloc_memdup(mem, s->argbuf_sets, s->num_argbuf_sets * sizeof(*s->argbuf_sets)) : NULL;
++-   d->argbuf_values = s->num_argbuf_values
++-      ? ralloc_memdup(mem, s->argbuf_values, s->num_argbuf_values * sizeof(*s->argbuf_values))
++-      : NULL;
++-   for (unsigned i = 0; i < s->num_argbuf_values; i++)
++-      d->argbuf_values[i].name = info_strdup(mem, s->argbuf_values[i].name);
++-   d->constant_data = s->constant_data_size ? ralloc_memdup(mem, s->constant_data,
++-                                                            s->constant_data_size) : NULL;
++-   d->notes = s->num_notes ? ralloc_array(mem, const char *, s->num_notes) : NULL;
++-   for (unsigned i = 0; i < s->num_notes; i++)
++-      d->notes[i] = info_strdup(mem, s->notes[i]);
+++   free(data);
+++   return nir;
+++}
+++
+++static void
+++translation_write(struct disk_cache *cache, const cache_key name, const nir_shader *nir, const struct air_shader_info *info)
+++{
+++   struct blob b;
+++   struct air_shader_info i = *info;
+++   blob_init(&b);
+++   nir_serialize(&b, nir, false);
+++   blob_write_bytes(&b, &i, sizeof(i));
+++   info_each(&(struct info_walk){ .out = &b }, &i);
+++   if (!b.out_of_memory)
+++      disk_cache_put(cache, name, b.data, b.size, NULL);
+++   blob_finish(&b);
++ }
++ 
++ /* air_to_nir through the cache: what it returns is mem_ctx's, as air_to_nir's own is */
++ static nir_shader *
++-air_to_nir_kept(void *mem_ctx, const void *bitcode, size_t size, const char *entry,
+++air_to_nir_kept(struct rwa_device *device, void *mem_ctx, const void *bitcode, size_t size, const char *entry,
++                 const struct air_to_nir_options *opts, const nir_shader_compiler_options *nir_options,
++                 struct air_shader_info *info, const char **error)
++ {
++@@ -10835,9 +11072,16 @@
++    }
++    simple_mtx_unlock(&translation_lock);
++ 
++-   nir_shader *nir = air_to_nir(mem_ctx, bitcode, size, entry, opts, nir_options, info, error);
++-   if (!nir)
++-      return NULL;
+++   cache_key name;
+++   struct disk_cache *cache = translation_name(device, bitcode, size, entry, opts, name);
+++   nir_shader *nir = cache ? translation_read(cache, name, mem_ctx, nir_options, info) : NULL;
+++   if (!nir) {
+++      nir = air_to_nir(mem_ctx, bitcode, size, entry, opts, nir_options, info, error);
+++      if (!nir)
+++         return NULL;
+++      if (cache)
+++         translation_write(cache, name, nir, info);
+++   }
++    void *mem = ralloc_context(NULL);
++    nir_shader *kept = nir_shader_clone(mem, nir);
++    simple_mtx_lock(&translation_lock);
++@@ -12767,7 +13011,7 @@
++       render->finfo.stage = MESA_SHADER_FRAGMENT;
++       error = NULL;
++    } else {
++-      fs = air_to_nir_kept(render->mem_ctx, fragment_bitcode, fragment_size,
+++      fs = air_to_nir_kept(device, render->mem_ctx, fragment_bitcode, fragment_size,
++                            fragment_entry, &fopts, device->nir_options, &render->finfo,
++                            &error);
++    }
++@@ -12839,7 +13083,7 @@
++                                                 .linked = vlinked, .num_linked = num_vlinked,
++                                                 .stage_in = vsi, .mesh_vertex = true, RWA_SLOTS };
++       double t_vs = cost_now_ms();
++-      vs = air_to_nir_kept(render->mem_ctx, vertex_bitcode, vertex_size, vertex_entry, &vopts,
+++      vs = air_to_nir_kept(device, render->mem_ctx, vertex_bitcode, vertex_size, vertex_entry, &vopts,
++                            device->nir_options, &render->vinfo, &error);
++       render->times_ms[1] = cost_now_ms() - t_vs;
++       if (!vs) {
++@@ -14010,7 +14254,7 @@
+     }
+  
+     memcpy(device->sw_fetch, fetch_views, sizeof(fetch_views));
+@@ -481,7 +768,7 @@ diff --git a/air_metal.c b/air_metal.c
+                                     render->frag_compare_sampler, render->frag_sw_pair,
+                                     &draw->fragment, draw->fragment_buffer_table,
+                                     draw->fragment_buffer_table_count, fname, &fbound, why, why_size);
+-@@ -14023,7 +14157,7 @@
++@@ -14023,7 +14267,7 @@
+                       &(struct pipe_constant_buffer){ .user_buffer = reference, .buffer_size = sizeof(reference) });
+     }
+     if (!render->generated_vertex &&
+@@ -490,6 +777,19 @@ diff --git a/air_metal.c b/air_metal.c
+                    render->vert_compare_sampler, render->vert_sw_pair,
+                    &draw->vertex, draw->vertex_buffer_table, draw->vertex_buffer_table_count, vname,
+                    &vbound, why, why_size) != 0)
++diff --git a/air_metal.h b/air_metal.h
++--- a/air_metal.h
+++++ b/air_metal.h
++@@ -711,6 +711,9 @@
++  * kernel runs behind `thread_position_in_grid < threads`, and [[threads_per_grid]] is the
++  * count given and not the groups times their size. */
++ void rwa_grid_threads(struct rwa_compute *compute, const unsigned threads[3]);
+++/* The next dispatch's groups are three words that the card has at `offset` of this buffer; the count given with it is
+++ * ignored. 0: this kernel's dispatches need the count, so read it first. Up to 32768 groups in Y and in Z. NULL: never mind */
+++int rwa_dispatch_from(struct rwa_compute *compute, struct rwa_buffer *buffer, size_t offset);
++ /* The stage-in region of the dispatches that follow (Metal's -setStageInRegion:): its origin's x and y, its size's width and
++  * height, then its origin's z and its size's depth. NULL or zeros for none. */
++ void rwa_stage_in_region(struct rwa_compute *compute, const unsigned region[6]);
+ diff --git a/air_private.h b/air_private.h
+ --- a/air_private.h
+ +++ b/air_private.h
+diff --git a/renderer/metal/rwa/malum_appd.c b/renderer/metal/rwa/malum_appd.c
+index 4879c3c..0979813 100644
+--- a/renderer/metal/rwa/malum_appd.c
++++ b/renderer/metal/rwa/malum_appd.c
+@@ -1067,17 +1067,27 @@ static int dispatch(const struct ma_dispatch *m) {
+     if (!p || !p->cs || p->tiles) return bad("a dispatch without its kernel");
+     name_it("dispatch of ", p->name);
+     unsigned groups[3] = {m->groups[0], m->groups[1], m->groups[2]};
++    int from = 0;
+     if (settle_in_place()) return -1;
+     if (m->indirect) {
+         struct obj *o = get(m->indirect, K_BUFFER);
+-        if (o && buf_out_part(o, m->indirect_offset, 12)) return -1;
+         if (!o || o->size < 12 || m->indirect_offset > o->size - 12) return bad("indirect arguments past their buffer");
++        if (copies && o->dirty && !(m->indirect_offset & 3) && !m->region_buffer) { /* the card wrote it: no wait for it here */
++            rwa_stage_in_region(p->cs, m->region);
++            if (buf_in_range(o, m->indirect_offset, m->indirect_offset + 12)) return -1;
++            from = rwa_dispatch_from(p->cs, o->buf, m->indirect_offset);
++        }
++        if (!from && buf_out_part(o, m->indirect_offset, 12)) return -1;
+         memcpy(groups, o->p + m->indirect_offset, 12);
++        if (from) groups[0] = groups[1] = groups[2] = 1;
+     }
+     if (!groups[0] || !groups[1] || !groups[2]) return 0;
+     struct bound b;
+     struct rwa_bindings r;
+-    if (bind(&m->s, p, 0, 0, &b, &r, 0)) return -1;
++    if (bind(&m->s, p, 0, 0, &b, &r, 0)) {
++        rwa_dispatch_from(p->cs, NULL, 0);
++        return -1;
++    }
+     for (unsigned i = 0; i < 8; i++)
+         if (m->tgmem[i]) rwa_threadgroup_memory_at(p->cs, i, m->tgmem[i]);
+     rwa_imageblock_size(p->cs, m->imageblock & 0xffff, m->imageblock >> 16);
+diff --git a/renderer/test/test_app_indirect.m b/renderer/test/test_app_indirect.m
+new file mode 100644
+index 0000000..d2d1bb3
+--- /dev/null
++++ b/renderer/test/test_app_indirect.m
+@@ -0,0 +1,32 @@
++// SPDX-License-Identifier: MIT
++// Dispatches whose group count a kernel wrote just before: the count that threads see, which groups run, none at all, in shared and
++// private buffers, and one that the app writes over. Prints PASS or FAIL for each case:
++// clang -fobjc-arc -O2 -framework Metal -framework Foundation -framework CoreGraphics test_app_indirect.m -o indirect && windfall-mac draw ./indirect
++#import <Metal/Metal.h>
++#define N 65536
++int main(void) { @autoreleasepool {
++    setvbuf(stdout, NULL, _IOLBF, 0);
++    id<MTLDevice> d = MTLCreateSystemDefaultDevice(); printf("%s\n", d.name.UTF8String); id<MTLCommandQueue> q = [d newCommandQueue]; NSError *err = nil;
++    id<MTLLibrary> l = [d newLibraryWithSource:@"#include <metal_stdlib>\nusing namespace metal;\n"
++        "kernel void count(device uint *a [[buffer(0)]], constant uint4 &v [[buffer(1)]], uint i [[thread_position_in_grid]]) { a[v.w + i] = v[i]; }\n"
++        "kernel void mark(device atomic_uint *o [[buffer(0)]], uint3 g [[threadgroup_position_in_grid]], uint3 n [[threadgroups_per_grid]], uint3 t [[threads_per_grid]], uint i [[thread_index_in_threadgroup]]) {\n"
++        " atomic_fetch_add_explicit(&o[16 + g.x + g.y * n.x + g.z * n.x * n.y], 1, memory_order_relaxed); if (i == 0) { atomic_store_explicit(&o[0], n.x, memory_order_relaxed); atomic_store_explicit(&o[1], n.y, memory_order_relaxed); atomic_store_explicit(&o[2], n.z, memory_order_relaxed); atomic_store_explicit(&o[3], t.x, memory_order_relaxed); atomic_store_explicit(&o[4], t.y, memory_order_relaxed); } }" options:nil error:&err];
++    if (!l) { printf("FAIL %s\n", err.description.UTF8String); return 1; }
++    id<MTLComputePipelineState> count = [d newComputePipelineStateWithFunction:[l newFunctionWithName:@"count"] error:&err], mark = [d newComputePipelineStateWithFunction:[l newFunctionWithName:@"mark"] error:&err];
++    const uint32_t cases[][4] = {{7, 5, 3, 0}, {1, 1, 1, 3}, {0, 4, 4, 5}, {900, 1, 1, 64}, {3, 70, 2, 1000}};
++    for (int priv = 0; priv < 2; priv++) for (int over = 0; over < 2 - priv; over++) {
++        id<MTLBuffer> a = [d newBufferWithLength:N options:priv ? MTLResourceStorageModePrivate : MTLResourceStorageModeShared];
++        for (unsigned k = 0; k < 5; k++) for (unsigned round = 0; round < 3; round++) {
++            uint32_t v[4]; memcpy(v, cases[k], 16); if (v[0]) v[0] += round;
++            id<MTLBuffer> o = [d newBufferWithLength:N options:MTLResourceStorageModeShared]; memset(o.contents, 0, N);
++            id<MTLCommandBuffer> c = [q commandBuffer]; id<MTLComputeCommandEncoder> e = [c computeCommandEncoder];
++            [e setComputePipelineState:count]; [e setBuffer:a offset:0 atIndex:0]; [e setBytes:v length:16 atIndex:1]; [e dispatchThreads:MTLSizeMake(3, 1, 1) threadsPerThreadgroup:MTLSizeMake(1, 1, 1)];
++            if (over) { [e endEncoding]; [c commit]; [c waitUntilCompleted]; v[0] = 2, v[1] = 3, v[2] = 1; memcpy((uint32_t *)a.contents + v[3], v, 12); c = [q commandBuffer]; e = [c computeCommandEncoder]; }
++            [e setComputePipelineState:mark]; [e setBuffer:o offset:0 atIndex:0]; [e dispatchThreadgroupsWithIndirectBuffer:a indirectBufferOffset:v[3] * 4 threadsPerThreadgroup:MTLSizeMake(8, 4, 1)];
++            [e endEncoding]; [c commit]; [c waitUntilCompleted];
++            const uint32_t *p = o.contents, total = v[0] * v[1] * v[2]; int bad = 0; for (uint32_t i = 16; i < N / 4; i++) bad += p[i] != (i - 16 < total ? 32u : 0u);
++            const int seen = total ? p[0] == v[0] && p[1] == v[1] && p[2] == v[2] && p[3] == v[0] * 8 && p[4] == v[1] * 4 : !p[0] && !p[3];
++            printf("%s %s%s, %ux%ux%u groups: %d wrong, count %s\n", bad || !seen ? "FAIL" : "PASS", priv ? "private" : "shared", over ? ", written over by the app" : "", v[0], v[1], v[2], bad, seen ? "right" : "wrong");
++        }
++    }
++} return 0; }
