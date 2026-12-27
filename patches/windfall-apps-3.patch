@@ -1,0 +1,361 @@
+diff --git a/radeonsi/air-views.patch b/radeonsi/air-views.patch
+index 3a93bfa..2fe1d07 100644
+--- a/radeonsi/air-views.patch
++++ b/radeonsi/air-views.patch
+@@ -269,13 +269,12 @@ diff --git a/air_metal.c b/air_metal.c
+     }
+ -   struct pipe_resource *res = NULL;
+ -   if (names != direct && device->names_res && device->names_bytes == bytes && !memcmp(device->names, names, bytes)) {
+--      free(names);
+--      pipe_resource_reference(&res, device->names_res);
+--      return res;
+ +   char why[256];
+ +   if (device->num_names_old == ARRAY_SIZE(device->names_old) &&
+ +       finish_or_say_why(device, true, "draws", why, sizeof(why))) {
+-+      free(names);
++       free(names);
++-      pipe_resource_reference(&res, device->names_res);
++-      return res;
+ +      return NULL;
+     }
+ -   res = pipe_buffer_create(device->screen, PIPE_BIND_SHADER_BUFFER, PIPE_USAGE_STREAM, bytes);
+@@ -406,7 +405,74 @@ diff --git a/air_metal.c b/air_metal.c
+                    compute->compare_sampler, device->paired ? compute->pair : NULL,
+                    bindings, table, table_count, name, &bound, why, why_size) != 0)
+        return -1;
+-@@ -13945,7 +14033,7 @@
++@@ -9605,6 +9693,37 @@
++ texture_decls(const struct air_shader_info *info, const struct rwa_slot *slots, struct rwa_texture_decl *out,
++               unsigned max, unsigned *count, char *why, size_t why_size);
++ 
+++/* rwa_module_textures' answers, kept on disk between processes: each is a whole translation. False: not to be kept */
+++static struct disk_cache *
+++textures_key(struct rwa_device *device, const void *bitcode, size_t size, const char *entry,
+++             const struct air_to_nir_options *o, cache_key name)
+++{
+++   struct disk_cache *cache = !device->software && device->screen->get_disk_shader_cache
+++                                 ? device->screen->get_disk_shader_cache(device->screen) : NULL;
+++   if (!cache || o->num_linked || o->tile)
+++      return NULL;
+++   struct mesa_blake3 h;
+++   blake3_hash hash;
+++   _mesa_blake3_init(&h);
+++   _mesa_blake3_update(&h, &size, sizeof(size));
+++   _mesa_blake3_update(&h, bitcode, size);
+++   _mesa_blake3_update(&h, entry ? entry : "", entry ? strlen(entry) + 1 : 1);
+++   for (unsigned i = 0; i < o->num_constants; i++) { /* a field at a time: there is padding between them */
+++      const struct air_constant_value *c = &o->constants[i];
+++      _mesa_blake3_update(&h, &c->index, sizeof(c->index));
+++      _mesa_blake3_update(&h, &c->bits, sizeof(c->bits));
+++      _mesa_blake3_update(&h, c->more, sizeof(c->more));
+++      _mesa_blake3_update(&h, &c->undefined, sizeof(c->undefined));
+++   }
+++   const unsigned slots[3] = { o->texture_slots, o->image_slots, o->handles };
+++   _mesa_blake3_update(&h, slots, sizeof(slots));
+++   _mesa_blake3_final(&h, hash);
+++   uint8_t tagged[sizeof(hash) + 4] = "TEX";
+++   memcpy(tagged + 4, hash, sizeof(hash));
+++   disk_cache_compute_key(cache, tagged, sizeof(tagged), name);
+++   return cache;
+++}
+++
++ /*
++  * What textures a module declares (air_metal.h). Here rather than beside the texture
++  * calls because it is count_resources and slot_shapes that answer it, and those are the
++@@ -9668,6 +9787,19 @@
++       .num_linked = num_linked,
++       RWA_SLOTS,
++    };
+++   cache_key name;
+++   struct disk_cache *cache = count ? textures_key(device, bitcode, size, entry, &options, name) : NULL;
+++   size_t bytes = 0;
+++   struct rwa_texture_decl *kept = cache ? disk_cache_get(cache, name, &bytes) : NULL;
+++   /* (an empty list is kept as one byte) */
+++   if (kept && bytes / sizeof(*kept) <= max && (bytes == 1 || bytes % sizeof(*kept) == 0)) {
+++      *count = bytes / sizeof(*kept);
+++      memcpy(out, kept, *count * sizeof(*kept));
+++      free(kept);
+++      ralloc_free(mem_ctx);
+++      return 0;
+++   }
+++   free(kept);
++    struct air_shader_info info = { 0 };
++    const char *error;
++    nir_shader *nir = air_to_nir(mem_ctx, bitcode, size, entry, &options,
++@@ -9683,6 +9815,8 @@
++    slot_shapes(nir, &info, slots, NULL);
++ 
++    int result = texture_decls(&info, slots, out, max, count, why, why_size);
+++   if (cache && !result)
+++      disk_cache_put(cache, name, *count ? (const void *)out : "", *count ? *count * sizeof(*out) : 1, NULL);
++    ralloc_free(mem_ctx);
++    return result;
++ }
++@@ -13945,7 +14079,7 @@
+     }
+  
+     memcpy(device->sw_fetch, fetch_views, sizeof(fetch_views));
+@@ -415,7 +481,7 @@ diff --git a/air_metal.c b/air_metal.c
+                                     render->frag_compare_sampler, render->frag_sw_pair,
+                                     &draw->fragment, draw->fragment_buffer_table,
+                                     draw->fragment_buffer_table_count, fname, &fbound, why, why_size);
+-@@ -13953,7 +14041,7 @@
++@@ -13953,7 +14087,7 @@
+     if (bound_fragment != 0)
+        goto unbind;
+     if (!render->generated_vertex &&
+diff --git a/renderer/metal/MalumAppMetal.m b/renderer/metal/MalumAppMetal.m
+index 43be90a..6ac7519 100644
+--- a/renderer/metal/MalumAppMetal.m
++++ b/renderer/metal/MalumAppMetal.m
+@@ -1276,6 +1276,8 @@ struct app_handlers { id *b; int n, ran; }; /* the OpenGL layer adds more than 1
+     int _npresent;
+     MalumAppTexture *_shown; /* on the card's monitor from VRAM: its memory keeps an older picture */
+     uint32_t _status, _done;
++    uint32_t _commitNo, _waited; /* struct ma_begin */
++    uint32_t _copied;            /* memory of the app's own into a buffer, only now that it runs */
+     struct ma_order _order;
+     struct ma_order_use *_uses;
+     id _error, _dict;
+@@ -2200,7 +2202,7 @@ static void app_tell(MalumAppCommands *cb, struct app_handlers *l) {
+             b = t->_buffer;
+         }
+         if (!b || !b->_user) continue;
+-        if (in) memcpy(b->_mem, b->_user, b->_len);
++        if (in) memcpy(b->_mem, b->_user, b->_len), _copied = 1;
+         else {
+             if (b->_surface) IOSurfaceLock(b->_surface, 0, NULL); /* tells other programs that it changes */
+             for (size_t at = 0; at < b->_len; at += 4096) { /* only what changed: the app may be writing elsewhere */
+@@ -2255,18 +2257,21 @@ static void app_hook_present(void) {
+     if (_idle) return;
+     MalumAppTexture *show = to == _n ? [self toShow] : nil;
+     if (from == to && !show) return;
+-    const struct ma_cmd begin = {MA_BEGIN, sizeof begin}, end = {MA_END, sizeof end};
++    [self copyIn:1];
++    const struct ma_begin begin = {{MA_BEGIN, sizeof begin}, _copied ? 0 : _commitNo, _waited};
++    const struct ma_cmd end = {MA_END, sizeof end};
++    _waited = 0;
+     char err[400];
+     const struct ma_show shows = {{MA_SHOW, sizeof shows}, show ? show->_id : 0, MA_SHOW_NOW};
+     const size_t more = show ? sizeof shows : 0;
+-    uint8_t *b = malloc(to - from + more + 16);
+-    memcpy(b, &begin, 8);
+-    memcpy(b + 8, _b + from, to - from);
+-    memcpy(b + 8 + to - from, &shows, more);
+-    memcpy(b + 8 + to - from + more, &end, 8);
+-    [self copyIn:1];
++    uint8_t *b = malloc(to - from + more + sizeof begin + 8);
++    uint8_t *at = b + sizeof begin;
++    memcpy(b, &begin, sizeof begin);
++    memcpy(at, _b + from, to - from);
++    memcpy(at + (to - from), &shows, more);
++    memcpy(at + (to - from) + more, &end, 8);
+     uint32_t shown = 0;
+-    int rc = app_run(b, to - from + more + 16, err, sizeof err, show ? &shown : NULL, show ? sizeof shown : 0);
++    int rc = app_run(b, to - from + more + sizeof begin + 8, err, sizeof err, show ? &shown : NULL, show ? sizeof shown : 0);
+     _shown = shown & MA_SHOWN ? show : nil;
+     if (show) show->_kept = 0, __atomic_store_n(&show->_sent, 1, __ATOMIC_RELEASE);
+     [self copyIn:0];
+@@ -2304,6 +2309,7 @@ static void app_hook_present(void) {
+             if ((late || first) && ![_acts[i].event wait:_acts[i].value ms:500]) late = first = 0, [self schedule];
+             if (![_acts[i].event wait:_acts[i].value ms:10000]) app_log("app: gave up waiting for an event");
+             if (stall) ma_order_stall(&_queue->_stalled, -1);
++            _waited |= _acts[i].event->_shared;
+             if (first && !late && (i + 1 == _nacts || _acts[i + 1].kind || _acts[i + 1].at)) first = 0, [self schedule];
+         }
+     }
+@@ -2360,6 +2366,7 @@ static void app_hook_present(void) {
+     __atomic_add_fetch(&gAppCommits, 1, __ATOMIC_ACQ_REL);
+     if (_status >= 2) return;
+     _status = 2;
++    if (gApp.ctl) _commitNo = __atomic_add_fetch(&gApp.ctl->commits, 1, __ATOMIC_ACQ_REL); /* after all that the app wrote for it */
+     if (_queue->_off) _idle = 1;
+     [self busy:1];
+     _listed = [self surfaces];
+diff --git a/renderer/metal/malum_app_proto.h b/renderer/metal/malum_app_proto.h
+index b841586..e058af7 100644
+--- a/renderer/metal/malum_app_proto.h
++++ b/renderer/metal/malum_app_proto.h
+@@ -13,7 +13,7 @@
+ #define MA_HELLO "org.malum.gpu.hello"
+ #define MA_READY "org.malum.gpu.ready" /* its state is 1 while the daemon runs */
+ #define MA_MAGIC 0x4d475041u
+-#define MA_VERSION 10u
++#define MA_VERSION 11u
+ #define MA_ROW 65536u      /* bytes per row of every surface we create */
+ #define MA_CTL_ROWS 1031u  /* an unusual height, to tell our control surface from others before mapping it */
+ #define MA_DATA 65536u     /* offset of the request and reply data */
+@@ -34,6 +34,7 @@ struct ma_ctl {
+     uint32_t refused;  /* commands that failed */
+     uint32_t out_len;  /* bytes of reply in data */
+     uint32_t server;   /* the renderer's process ID */
++    uint32_t commits;  /* command buffers that the app has committed */
+     char err[1000];
+ };
+ 
+@@ -41,6 +42,11 @@ struct ma_ctl {
+ struct ma_cmd {
+     uint32_t type, len;
+ };
++struct ma_begin {
++    struct ma_cmd cmd;
++    uint32_t commit; /* what ma_ctl.commits was once the app committed it; 0: not a command buffer of the app's */
++    uint32_t waited; /* for an event, which the app may signal after it wrote more */
++};
+ 
+ enum {
+     MA_ARENA = 1, MA_BUFFER, MA_TEXTURE, MA_VIEW, MA_SAMPLER, MA_DEPTH, MA_FREE,
+diff --git a/renderer/metal/rwa/malum_appd.c b/renderer/metal/rwa/malum_appd.c
+index cfcd7fa..4879c3c 100644
+--- a/renderer/metal/rwa/malum_appd.c
++++ b/renderer/metal/rwa/malum_appd.c
+@@ -120,6 +120,8 @@ struct obj {
+     uint64_t from;           /* a copied buffer: from this offset on it was read in */
+     uint32_t *blocks_in, in; /* ... and so were its blocks whose number here is `in` (buf_in_range) */
+     int whole;               /* ... once, all of it was */
++    uint32_t covers, waits;  /* ... with all that the app wrote for its command buffers up to this one: Metal lets it write no more
++                              * for one that it has committed, but for one that waits for an event */
+     int hidden;              /* ... of private storage: the app never reads or writes its memory, only we do */
+     uint64_t back[2];        /* ... and dirty: from and to where its memory is what the card wrote all the same */
+     uint8_t *own;            /* an acceleration structure, a buffer whose memory is ours: p */
+@@ -162,6 +164,7 @@ static struct rwa_device *dev;
+ static struct ma_ctl *ctl;
+ static uint8_t *data;
+ static unsigned cb_no = 1;
++static uint32_t cb_commit, waits; /* struct ma_begin; and how many waited for an event */
+ static int pending; /* draws the renderer has not finished */
+ static struct ma_viewports further; /* viewports and scissors */
+ static struct ma_rates rates; /* of the pass, and its runs across and down */
+@@ -254,11 +257,19 @@ static void drop(uint32_t id) {
+ 
+ /* ---- buffers whose bytes live in the app's memory, with a copy on the card ---- */
+ static const char *reading = "a copy", *writing = "a copy"; /* for tally() */
+-static uint64_t in_from(const struct obj *o) { return o->seen == cb_no || (o->seen && o->hidden) ? o->from : o->size; }
++static int in_already(const struct obj *o) {
++    return o->seen && (o->seen == cb_no || o->hidden || (cb_commit && o->covers && o->waits == waits && (int32_t)(o->covers - cb_commit) >= 0));
++}
++static uint64_t in_from(const struct obj *o) { return in_already(o) ? o->from : o->size; }
++/* before the first of its bytes are compared */
++static void covering(struct obj *o) {
++    if (!in_already(o)) o->covers = __atomic_load_n(&ctl->commits, __ATOMIC_ACQUIRE), o->waits = waits;
++}
+ static int buf_in(struct obj *o, uint64_t offset) {
+     if (!copies) return 0;
+     uint64_t to = in_from(o);
+     if (offset >= to) return 0;
++    covering(o);
+     o->looked += to - offset, o->looked_as = reading;
+     if (rwa_buffer_in(o->buf, offset, to, why, sizeof why)) return -1;
+     if (to == o->size) o->in++;
+@@ -277,7 +288,8 @@ static int buf_in_range(struct obj *o, uint64_t offset, uint64_t end) {
+     if (offset >= end) return 0;
+     if (o->size < 4 * BLOCK || (!o->blocks_in && !(o->blocks_in = calloc(o->size / BLOCK + 1, sizeof *o->blocks_in)))) return buf_in(o, offset);
+     if (to == o->size) { /* nothing yet for this command buffer, or no more than blocks */
+-        if (o->seen != cb_no && !(o->seen && o->hidden)) o->in++;
++        if (!in_already(o)) o->in++;
++        covering(o);
+         o->from = o->size, o->seen = cb_no;
+     }
+     for (uint64_t i = offset / BLOCK, last = (end - 1) / BLOCK; i <= last; i++) {
+@@ -2732,7 +2744,14 @@ static int run(const struct ma_cmd *c, const uint8_t *end) {
+     case MA_COMPUTE_PIPE: return compute_pipe(v, end);
+     case MA_RENDER_PIPE: return render_pipe(v, end);
+     case MA_STITCH: return stitch(v, end);
+-    case MA_BEGIN: cb_no++, lent.n = 0; return count_end();
++    case MA_BEGIN: {
++        const struct ma_begin *m = v;
++        const int all = c->len >= sizeof *m;
++        cb_commit = all ? m->commit : 0;
++        if (all && m->waited) waits++;
++        cb_no++, lent.n = 0;
++        return count_end();
++    }
+     case MA_TILE_PIPE: return tile_pipe(v, end);
+     case MA_DISPATCH: return dispatch(v);
+     case MA_TILE: return dispatch_tiles(v);
+diff --git a/renderer/test/test_app_queued.m b/renderer/test/test_app_queued.m
+new file mode 100644
+index 0000000..6443699
+--- /dev/null
++++ b/renderer/test/test_app_queued.m
+@@ -0,0 +1,80 @@
++// SPDX-License-Identifier: MIT
++// Buffers that the app writes while other command buffers are queued: each has to see what was written before its commit,
++// or before the event that it waits for. Prints PASS or FAIL for each case:
++// clang -fobjc-arc -O2 -framework Metal -framework Foundation -framework CoreGraphics test_app_queued.m -o queued && windfall-mac draw ./queued
++#import <Metal/Metal.h>
++#import <Foundation/Foundation.h>
++#define N 262144
++static id<MTLDevice> d; static id<MTLCommandQueue> q; static id<MTLComputePipelineState> ps, slow;
++static id<MTLCommandBuffer> copy(id<MTLBuffer> in, id<MTLBuffer> out, id<MTLSharedEvent> e, uint64_t wait, int busy) {
++    id<MTLCommandBuffer> c = [q commandBuffer];
++    if (e) [c encodeWaitForEvent:e value:wait];
++    id<MTLComputeCommandEncoder> k = [c computeCommandEncoder];
++    if (busy) { [k setComputePipelineState:slow]; [k setBuffer:out offset:0 atIndex:1]; [k dispatchThreads:MTLSizeMake(N, 1, 1) threadsPerThreadgroup:MTLSizeMake(64, 1, 1)]; }
++    [k setComputePipelineState:ps]; [k setBuffer:in offset:0 atIndex:0]; [k setBuffer:out offset:0 atIndex:1];
++    [k dispatchThreads:MTLSizeMake(N, 1, 1) threadsPerThreadgroup:MTLSizeMake(64, 1, 1)]; [k endEncoding];
++    return c;
++}
++static int wrong(id<MTLBuffer> b, uint32_t from, uint32_t to, uint32_t v) { int n = 0; const uint32_t *p = b.contents; for (uint32_t i = from; i < to; i++) n += p[i] != v; return n; }
++static void fill(uint32_t *p, uint32_t from, uint32_t to, uint32_t v) { for (uint32_t i = from; i < to; i++) p[i] = v; }
++static void say(const char *n, int bad) { printf("%s %s: %d words wrong\n", bad ? "FAIL" : "PASS", n, bad); }
++int main(void) { @autoreleasepool {
++    setvbuf(stdout, NULL, _IOLBF, 0);
++    d = MTLCreateSystemDefaultDevice(); printf("%s\n", d.name.UTF8String); q = [d newCommandQueue];
++    NSError *err = nil;
++    id<MTLLibrary> l = [d newLibraryWithSource:@"#include <metal_stdlib>\nusing namespace metal;\n"
++        "kernel void cp(device const uint *a [[buffer(0)]], device uint *b [[buffer(1)]], uint i [[thread_position_in_grid]]) { b[i] = a[i]; }\n"
++        "kernel void sl(device uint *b [[buffer(1)]], uint i [[thread_position_in_grid]]) { uint x = i | 1; for (int k = 0; k < 3000; k++) x = x * 1664525 + 1013904223; b[i] = x; }" options:nil error:&err];
++    if (!l) { printf("FAIL %s\n", err.description.UTF8String); return 1; }
++    ps = [d newComputePipelineStateWithFunction:[l newFunctionWithName:@"cp"] error:&err]; slow = [d newComputePipelineStateWithFunction:[l newFunctionWithName:@"sl"] error:&err];
++    const MTLResourceOptions sh = MTLResourceStorageModeShared;
++    { /* three frames in flight, a part of one buffer each, written right before its commit */
++        id<MTLBuffer> in = [d newBufferWithLength:N * 4 options:sh]; uint32_t *p = in.contents; int bad = 0;
++        dispatch_semaphore_t s = dispatch_semaphore_create(3); id<MTLBuffer> outs[3]; id<MTLCommandBuffer> last[3] = {0}; uint32_t want[3];
++        for (int i = 0; i < 3; i++) outs[i] = [d newBufferWithLength:N * 4 options:sh];
++        for (uint32_t f = 0; f < 120; f++) {
++            const int i = f % 3; dispatch_semaphore_wait(s, DISPATCH_TIME_FOREVER);
++            [last[i] waitUntilCompleted]; if (last[i]) bad += wrong(outs[i], i * (N / 3), (i + 1) * (N / 3), want[i]);
++            fill(p, i * (N / 3), (i + 1) * (N / 3), want[i] = f + 1);
++            id<MTLCommandBuffer> c = copy(in, outs[i], nil, 0, f % 7 == 0); [c addCompletedHandler:^(id<MTLCommandBuffer> x) { (void)x; dispatch_semaphore_signal(s); }]; [c commit]; last[i] = c;
++        }
++        for (int i = 0; i < 3; i++) [last[i] waitUntilCompleted];
++        say("three frames in flight", bad);
++    }
++    { /* the second waits for an event: written after both commits, before the signal */
++        int bad = 0, bad2 = 0;
++        id<MTLBuffer> a = [d newBufferWithLength:N * 4 options:sh], b = [d newBufferWithLength:N * 4 options:sh], o = [d newBufferWithLength:N * 4 options:sh], o1 = [d newBufferWithLength:N * 4 options:sh], o2 = [d newBufferWithLength:N * 4 options:sh];
++        id<MTLSharedEvent> e = [d newSharedEvent];
++        for (uint32_t r = 1; r <= 40; r++) {
++            fill(a.contents, 0, N, 1000 + r); fill(b.contents, 0, N, 2000 + r);
++            id<MTLCommandBuffer> c0 = copy(a, o, nil, 0, 1), c00 = copy(b, o, nil, 0, 0), c1 = copy(a, o1, e, r, 0), c2 = copy(b, o2, nil, 0, 0);
++            [c0 commit]; [c00 commit]; [c1 commit]; [c2 commit]; [c00 waitUntilCompleted];
++            fill(a.contents, 0, N, 3000 + r); fill(b.contents, 0, N, 4000 + r); e.signaledValue = r;
++            [c2 waitUntilCompleted]; bad += wrong(o1, 0, N, 3000 + r); bad2 += wrong(o2, 0, N, 4000 + r);
++        }
++        say("after an event", bad); say("queued behind one that waits for an event", bad2);
++    }
++    { /* what the card wrote, changed by the app, read again, with others queued */
++        int bad = 0; id<MTLBuffer> a = [d newBufferWithLength:N * 4 options:sh], b = [d newBufferWithLength:N * 4 options:sh], o = [d newBufferWithLength:N * 4 options:sh];
++        for (uint32_t r = 1; r <= 40; r++) {
++            fill(a.contents, 0, N, r); id<MTLCommandBuffer> c = copy(a, b, nil, 0, 0), c2 = copy(b, o, nil, 0, 0); [c commit]; [c2 commit]; [c2 waitUntilCompleted]; bad += wrong(o, 0, N, r);
++            fill(b.contents, 100, 200, 77); c = copy(b, o, nil, 0, 0); c2 = copy(a, b, nil, 0, 0); [c commit]; [c2 commit]; [c waitUntilCompleted]; bad += wrong(o, 100, 200, 77) + wrong(o, 200, N, r); [c2 waitUntilCompleted]; bad += wrong(b, 0, N, r);
++        }
++        say("the card's results, changed by the app", bad);
++    }
++    { /* memory of the app's own */
++        int bad = 0; void *m = NULL; posix_memalign(&m, 16384, N * 4); id<MTLBuffer> a = [d newBufferWithBytesNoCopy:m length:N * 4 options:sh deallocator:nil], o[2] = {[d newBufferWithLength:N * 4 options:sh], [d newBufferWithLength:N * 4 options:sh]};
++        for (uint32_t r = 1; r <= 60; r++) {
++            fill(m, 0, N, r); id<MTLCommandBuffer> c = copy(a, o[0], nil, 0, 0), c2 = copy(a, o[1], nil, 0, 0); [c commit]; [c2 commit]; [c2 waitUntilCompleted]; bad += wrong(o[0], 0, N, r) + wrong(o[1], 0, N, r);
++        }
++        say("memory of the app's own", bad);
++    }
++    { /* private at first, then uploaded through a shared one that is used again */
++        int bad = 0; id<MTLBuffer> s = [d newBufferWithLength:N * 4 options:sh], p = [d newBufferWithLength:N * 4 options:MTLResourceStorageModePrivate], o = [d newBufferWithLength:N * 4 options:sh];
++        for (uint32_t r = 1; r <= 60; r++) {
++            fill(s.contents, 0, N, r); id<MTLCommandBuffer> c = [q commandBuffer]; id<MTLBlitCommandEncoder> bl = [c blitCommandEncoder]; [bl copyFromBuffer:s sourceOffset:0 toBuffer:p destinationOffset:0 size:N * 4]; [bl endEncoding]; id<MTLCommandBuffer> c2 = copy(p, o, nil, 0, 0); [c commit]; [c2 commit]; [c2 waitUntilCompleted]; bad += wrong(o, 0, N, r);
++        }
++        say("uploads", bad);
++    }
++    printf("done\n");
++} return 0; }
