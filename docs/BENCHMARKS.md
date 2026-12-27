@@ -299,6 +299,25 @@ The PowerColor RX 9070 XT (16 GB, RDNA4) in the Astra under macOS on 2026-12-24,
 - **Clocks:** with the memory clock on automatic, 3B gives 2552.97 / 182.38 (pp512 / tg128) against 2538.44 / 182.07 with it held, and the Metal copy 254.6 instead of 301.5 GB/s. The desktop idles at 14 W on automatic and 42 W held. Geekbench ran only with it held.
 - **Power:** up to 304 W, the card's own limit, and 88 °C at the hotspot in Llama; up to 150 W and 63 °C in Geekbench.
 
+### GPU: the same RX 9070 XT on an M4 Mac mini
+
+Geekbench 7.1.2 Metal on a stock M4 Mac mini (32 GB, macOS 27.2.1) with the card in a USB4 dock, through Windfall, on 2026-12-27. The second of two runs each; the first gave [225212](https://browser.geekbench.com/v7/gpu/548256) and [54667](https://browser.geekbench.com/v7/gpu/548248). The card's memory clock was held high in the mini and in the Altra.
+
+| Workload | Mini, RX 9070 XT | Altra, RX 9070 XT | Mini, M4's own GPU |
+|---|---:|---:|---:|
+| **Score** | **225756** ([548261](https://browser.geekbench.com/v7/gpu/548261)) | 158304 ([540763](https://browser.geekbench.com/v7/gpu/540763)) | 55821 ([548253](https://browser.geekbench.com/v7/gpu/548253)) |
+| Background Blur | 133964 | 67329 | 95145 |
+| Face Tracking | 219997 | 114063 | 133987 |
+| Super Resolution | 338366 | 144176 | 235756 |
+| Horizon Detection | 202602 | 200999 | 45205 |
+| Photo Filter | 280200 | 219418 | 47367 |
+| Video Filter | 234604 | 152731 | 45441 |
+| RAW | 285609 | 232801 | 43873 |
+| Feature Matching | 235001 | 207302 | 45744 |
+| Path Tracer | 152186 | 96097 | 33933 |
+| Particle Physics | 244363 | 232186 | 43319 |
+| Fluid Simulation | 234176 | 194829 | 19006 |
+
 ### Charts
 
 [charts/index.html](charts/index.html) draws one bar chart per benchmark from these tables and published results for other machines (M4 Max, MacBook Neo, HPL from [top500-benchmark](https://github.com/geerlingguy/top500-benchmark), `llama-bench` from [ai-benchmarks](https://github.com/geerlingguy/ai-benchmarks)), each with its source. Its "Download PNG" buttons save 3840×2160 images in the style of sbc-reviews' charts. "Download all PNGs" saves every chart in one zip file.
