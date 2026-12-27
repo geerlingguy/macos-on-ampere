@@ -36,6 +36,8 @@ struct Port {
     bnxt::Link link;
     bool up, promiscuous, dead; /* what the stack wants; dead: the card has failed, for good */
     uint32_t tx_full, no_mbuf;
+    uint32_t trial;                     /* TEST: ifconfig bnxt0 link0/link1/link2 */
+    uint64_t given, singles, not_idle;  /* TEST: frames given to the card, one-segment packets, waits that ran out */
     altra::ListedPort *listed; /* nullptr until list() is done */
     uint32_t errors_told, no_mbuf_told; /* what the stack's counters have */
     tcp_join::Batch batch;              /* receive()'s */
@@ -47,7 +49,9 @@ constexpr uint32_t kRxBudget = 128u;
 constexpr uint32_t kGatherUs = 12u; /* between polls when frames come in numbers: 10 full ones at 10 Gbit/s */
 static_assert(tcp_join::kFrames >= bnxt::kRxHeld);
 
-uint32_t g_join = 1u;
+uint32_t g_join = 1u, g_stats = 0u;
+/* TEST, for one-segment TCP packets: send as a large send of one segment; sums by CPU; wait for an empty ring first */
+constexpr uint32_t kAsLarge = 1u, kCpuSums = 2u, kDrain = 4u;
 
 /* XNU: sys/sockio.h, net/if.h, net/if_media.h, net/kpi_interface.h, net/kpi_mbuf.h, net/net_kev.h, sys/kern_event.h */
 constexpr uint32_t kEther = 6u, kFamilyEthernet = 2u, kDltEthernet = 1u, kInet = 2u, kInet6 = 30u;
@@ -122,6 +126,24 @@ uint32_t large_send_header(uint8_t *f, uint32_t length, bool v6) {
     return header;
 }
 
+/* TEST: fills in the IPv4 and TCP checksums of an unfragmented IPv4 TCP frame */
+void cpu_sums(uint8_t *f) {
+    const auto add = [&](uint32_t sum, uint32_t at, uint32_t bytes) {
+        for (uint32_t i = 0; i + 1u < bytes; i += 2u) sum += static_cast<uint32_t>(f[at + i]) << 8 | f[at + i + 1u];
+        return (bytes & 1u) != 0u ? sum + (static_cast<uint32_t>(f[at + bytes - 1u]) << 8) : sum;
+    };
+    const auto put = [&](uint32_t at, uint32_t sum) {
+        while (sum >> 16) sum = (sum & 0xFFFFu) + (sum >> 16);
+        f[at] = static_cast<uint8_t>(~sum >> 8);
+        f[at + 1u] = static_cast<uint8_t>(~sum);
+    };
+    const uint32_t words = (f[14] & 0xFu) * 4u, tcp = 14u + words;
+    const uint32_t bytes = (static_cast<uint32_t>(f[16]) << 8 | f[17]) - words;
+    f[24] = f[25] = f[tcp + 16u] = f[tcp + 17u] = 0u;
+    put(24u, add(0u, 14u, words));
+    put(tcp + 16u, add(add(6u + bytes, 26u, 8u), tcp, bytes));
+}
+
 errno_t output(ifnet_t ifp, mbuf_t m) {
     if (!m) return 0;
     auto *p = static_cast<Port *>(kpi_ifnet_softc(ifp));
@@ -164,8 +186,27 @@ errno_t output(ifnet_t ifp, mbuf_t m) {
             if (!bad) packets = (bytes - how.header + mss - 1u) / mss;
         } else {
             how.flags = sums_for(buf, bytes);
+            if (bytes >= 1500u && buf[12] == 0x08u && buf[13] == 0x00u && buf[23] == 6u &&
+                (how.flags & bnxt::kTxSumL4) != 0u) {
+                ++p->singles;
+                const uint32_t trial = p->trial;
+                if ((trial & kDrain) != 0u) {
+                    uint32_t waited = 0;
+                    while (!p->nic.idle() && ++waited < 2000u) udelay(1u);
+                    if (waited == 2000u) ++p->not_idle;
+                }
+                if ((trial & kCpuSums) != 0u) {
+                    cpu_sums(buf);
+                    how.flags = 0u;
+                } else if ((trial & kAsLarge) != 0u) {
+                    how.header = large_send_header(buf, bytes, false);
+                    how.mss = bytes - how.header;
+                    how.flags = bnxt::kTxLargeSend;
+                    bad = how.header == 0u;
+                }
+            }
         }
-        if (!bad) p->nic.send(bytes, how);
+        if (!bad) p->nic.send(bytes, how), p->given += packets;
     }
     const uint32_t full = open && !buf ? ++p->tx_full : 0u;
     kpi_IOLockUnlock(p->lock);
@@ -185,6 +226,7 @@ errno_t ioctl(ifnet_t ifp, unsigned long command, void *data) {
         kpi_IOLockLock(p->lock);
         p->up = (flags & kUp) != 0u; /* run() tells the card */
         p->promiscuous = (flags & kPromiscuous) != 0u;
+        p->trial = flags >> 12 & 7u;
         kpi_IOLockUnlock(p->lock);
         return kpi_ifnet_set_flags(ifp, (flags & kUp) != 0u ? kRunning : 0u, kRunning);
     }
@@ -442,7 +484,7 @@ void run(void *arg) {
     kpi_IOCreateThread(list, p);
 
     bool up = false, promiscuous = false;
-    uint64_t discarded = 0;
+    uint64_t discarded = 0, told = 0;
     for (uint32_t tick = 0;; ++tick, kpi_IOSleep(100u)) {
         const bool want_up = p->up, want_all = p->promiscuous;
         if (want_up != up || want_all != promiscuous) {
@@ -464,6 +506,22 @@ void run(void *arg) {
             klog("[ALTRA-SFP] bnxt%u: %u frames missed, %u in all: polled too late\n", p->unit,
                  static_cast<uint32_t>(now - discarded), static_cast<uint32_t>(now));
         discarded = now;
+        if (g_stats == 0u || p->given == told) continue;
+        kpi_IOLockLock(p->lock);
+        const uint64_t given = p->given, singles = p->singles, not_idle = p->not_idle;
+        const uint32_t trial = p->trial, bad = nic.tx_errors;
+        kpi_IOLockUnlock(p->lock);
+        bnxt::Sent s{};
+        if (!nic.sent(&s)) {
+            klog("[ALTRA-SFP] port counters: error %#x\n", static_cast<uint32_t>(nic.failed_error));
+            g_stats = 0u;
+            continue;
+        }
+        told = given;
+        klog("[ALTRA-SFP] bnxt%u sent: trial %u given %llu singles %llu bad %u not-idle %llu | ring %llu err %llu disc %llu"
+             " | port %llu good %llu err %llu disc %llu serr %llu under %llu\n", p->unit, trial, given, singles, bad,
+             not_idle, s.ring, s.ring_errors, s.ring_discards, s.frames, s.good, s.errors, s.stat_discards, s.stat_errors,
+             s.underruns);
     }
     kpi_IOLockLock(p->lock);
     p->dead = true;
@@ -528,6 +586,7 @@ void find(void *) {
 void altra_start_sfp() noexcept {
     uint32_t on = 1u;
     kpi_PE_parse_boot_argn("altra_sfp", &on, sizeof(on));
+    kpi_PE_parse_boot_argn("altra_sfp_stats", &g_stats, sizeof(g_stats));
     kpi_PE_parse_boot_argn("altra_sfp_join", &g_join, sizeof(g_join));
     if (on != 0u) kpi_IOCreateThread(find, nullptr);
     else klog("[ALTRA-SFP] altra_sfp=0: left alone\n");

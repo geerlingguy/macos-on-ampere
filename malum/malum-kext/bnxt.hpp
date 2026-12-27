@@ -37,7 +37,7 @@ inline constexpr uint32_t kRequestBytes = 128u, kTrigger = 0x100u, kResponseByte
 inline constexpr uint16_t kVerGet = 0x00u, kFuncReset = 0x11u, kFuncQcaps = 0x15u, kFuncCfg = 0x17u;
 inline constexpr uint16_t kDrvRegister = 0x1Du, kPhyQcfg = 0x27u, kQueueQcfg = 0x30u, kVnicAlloc = 0x40u;
 inline constexpr uint16_t kVnicCfg = 0x42u, kRingAlloc = 0x50u, kGroupAlloc = 0x60u, kFilterAlloc = 0x90u;
-inline constexpr uint16_t kRxMask = 0x93u, kStatAlloc = 0xB0u;
+inline constexpr uint16_t kRxMask = 0x93u, kStatAlloc = 0xB0u, kPortQstats = 0x20u;
 
 inline constexpr uint8_t kRingDone = 0u, kRingTx = 1u, kRingRx = 2u;
 inline constexpr uint32_t kTakeAllMulticast = 1u << 2, kTakeBroadcast = 1u << 3, kTakeAll = 1u << 4;
@@ -71,6 +71,7 @@ struct Area {
 /* control: a page for the response, one for a request, one for the statistics, then the four rings */
 inline constexpr size_t kRxRingAt = 3u * kPage, kTxRingAt = kRxRingAt + kRxRing * 16u;
 inline constexpr size_t kRxDoneAt = kTxRingAt + kTxRing * 16u, kTxDoneAt = kRxDoneAt + kRxDone * 16u;
+inline constexpr size_t kPortTxAt = 2u * kPage + 4096u, kPortRxAt = 2u * kPage + 8192u;
 inline constexpr size_t kControlBytes = kTxDoneAt + kTxDone * 16u;
 struct Memory {
     Area control, tx, rx[kRxChunks];
@@ -80,6 +81,12 @@ struct Link {
     bool up;
     uint32_t mbps;
     bool operator==(const Link &) const = default;
+};
+
+/* What the port has sent since it was powered on, by its own count. ring: what reached our transmit ring's context. */
+struct Sent {
+    uint64_t ring = 0, ring_errors = 0, ring_discards = 0;
+    uint64_t frames = 0, good = 0, errors = 0, stat_discards = 0, stat_errors = 0, underruns = 0;
 };
 
 struct Send {
@@ -133,6 +140,7 @@ template <typename Io> class Nic {
         put16(16u, 0xFFFFu); /* this function */
         if (!command(kFuncQcaps)) return "function capabilities";
         for (uint32_t i = 0; i < 6u; ++i) mac[i] = response()[16u + i];
+        port_ = static_cast<uint16_t>(get16(10u));
         if ((mac[0] & 1u) != 0u || (mac[0] | mac[1] | mac[2] | mac[3] | mac[4] | mac[5]) == 0u) return "MAC address";
         begin();
         if (!command(kQueueQcfg) || response()[8] == 0u) return "transmit queues";
@@ -212,6 +220,22 @@ template <typename Io> class Nic {
         return true;
     }
     uint8_t module = 0; /* 4: nothing plugged in */
+
+    /* Called where link() is. False: the firmware refused. */
+    bool sent(Sent *out) {
+        begin();
+        put16(16u, port_);
+        put64(24u, mem_.control.pa + kPortTxAt);
+        put64(32u, mem_.control.pa + kPortRxAt);
+        if (!command(kPortQstats)) return false;
+        const auto at = [&](size_t from, uint32_t n) {
+            return *reinterpret_cast<const volatile uint64_t *>(mem_.control.va + from + n * 8u);
+        };
+        const size_t ring = 2u * kPage + 512u;
+        *out = {at(ring, 8u) + at(ring, 9u) + at(ring, 10u), at(ring, 11u), at(ring, 12u), at(kPortTxAt, 12u),
+                at(kPortTxAt, 11u), at(kPortTxAt, 29u), at(kPortTxAt, 49u), at(kPortTxAt, 50u), at(kPortTxAt, 33u)};
+        return true;
+    }
 
     /* Frames the card had no buffer for, or found bad; it writes these counters about once a second. */
     uint64_t rx_discarded() const { return counter(24u); }
@@ -305,6 +329,12 @@ template <typename Io> class Nic {
         io.bell(kTxBell * kBellStride, kBellTx | tx_put_ % kTxRing);
     }
 
+    /* True when the card has fetched every frame. Under the lock of send(). */
+    bool idle() {
+        reclaim();
+        return tx_put_ == tx_free_;
+    }
+
     /* Call at intervals much longer than a frame, with the callers of send() kept out: true when frames are queued and
      * none has been sent since the last call. */
     bool stuck() {
@@ -320,7 +350,7 @@ template <typename Io> class Nic {
     Entry *rx_ = nullptr, *tx_ = nullptr, *rx_done_ = nullptr, *tx_done_ = nullptr;
     alignas(8) uint8_t request_[kRequestBytes]{};
     uint32_t timeout_ms_ = 0, vnic_ = 0;
-    uint16_t sequence_ = 0;
+    uint16_t sequence_ = 0, port_ = 0;
     bool short_ = false;
     /* counters that run freely; a ring's slot is the remainder */
     uint32_t rx_put_ = 0, rx_seen_ = 0, tx_put_ = 0, tx_free_ = 0, tx_seen_ = 0;
