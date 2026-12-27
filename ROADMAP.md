@@ -332,14 +332,14 @@ Not scheduled.
 - [x] A second clean boot, and pulling the cable and putting it back while macOS runs (`i210-apple-3`).
 - [ ] The two SFP28 ports, 25 Gb/s each (Broadcom BCM57414), as normal network ports in macOS. Our driver works: 9.2 Gb/s over a 10 Gb/s switch, 17.9 Gb/s between the two ports (`sfp28-2`; [docs/SFP28.md](docs/SFP28.md)).
   - [x] Record the PCI addresses, BARs and PCIe link in [HARDWARE.md](docs/HARDWARE.md) (`m0-run1`). The link carries about 31.5 Gb/s, so not both ports at full speed at once.
-  - [ ] Under Linux: measure the speed to compare.
+  - [x] Under Linux: measure the speed to compare, at 10 Gb/s ([docs/SFP28.md](docs/SFP28.md#both-directions-at-once)).
   - [x] Check whether macOS 27 has a driver for this chip, as it had for the I210. It has none, so we wrote one: Linux's is GPL and off limits, but [FreeBSD's `bnxt`](https://github.com/freebsd/freebsd-src/tree/main/sys/dev/bnxt/bnxt_en) is Broadcom's own under a BSD license and lists this chip.
   - [x] Find a way without PCIe interrupts, which don't reach XNU (HARDWARE.md question 8): the driver polls.
   - [x] First boot without a cable (`sfp28-1`).
   - [x] Get the chip's PCIe link back from 5 to 8 GT/s: a wall power cut did it ([docs/SFP28.md](docs/SFP28.md#limits)).
   - [x] Speed with a cable, at 10 and 25 Gb/s ([docs/SFP28.md](docs/SFP28.md#results)).
   - [ ] SHA-256 of large copies each way.
-  - [ ] Sending and receiving at once ([issue 174](https://github.com/geerlingguy/macos-on-ampere/issues/174)).
+  - [ ] Sending and receiving at once: 6.4 and 9.3 Gb/s with joined frames (`sfp28-4`), about 9 each way in Linux ([issue 174](https://github.com/geerlingguy/macos-on-ampere/issues/174)).
   - [x] List the ports as network services in System Settings (`sfp28-3`).
   - **Done when:** macOS lists both ports, and the speed of each is measured against Linux's with checksums equal.
 

@@ -5,12 +5,14 @@
  *
  * eth_list_altra.cpp lists them for System Settings and configd, which asks for their addresses.
  *
- * Runs only if machines/NAME.conf has the ports (astra-machine). Boot-arg altra_sfp=0 leaves them alone. */
+ * Runs only if machines/NAME.conf has the ports (astra-machine). Boot-arg altra_sfp=0 leaves them alone;
+ * altra_sfp_join=0 passes every received TCP frame on by itself. */
 
 #include "altra_machine.hpp"
 #include "bnxt.hpp"
 #include "eth_list_altra.hpp"
 #include "malum_platform.hpp"
+#include "tcp_join.hpp"
 #include "vma2_kpi.hpp"
 
 using namespace malum;
@@ -36,11 +38,16 @@ struct Port {
     uint32_t tx_full, no_mbuf;
     altra::ListedPort *listed; /* nullptr until list() is done */
     uint32_t errors_told, no_mbuf_told; /* what the stack's counters have */
+    tcp_join::Batch batch;              /* receive()'s */
 };
 
 constexpr uint32_t kPorts = 2u, kMaxBridges = 4u;
 constexpr uint64_t kBusyUs = 1000u; /* after a frame, poll without sleeping for this long */
 constexpr uint32_t kRxBudget = 128u;
+constexpr uint32_t kGatherUs = 12u; /* between polls when frames come in numbers: 10 full ones at 10 Gbit/s */
+static_assert(tcp_join::kFrames >= bnxt::kRxHeld);
+
+uint32_t g_join = 1u;
 
 /* XNU: sys/sockio.h, net/if.h, net/if_media.h, net/kpi_interface.h, net/kpi_mbuf.h, net/net_kev.h, sys/kern_event.h */
 constexpr uint32_t kEther = 6u, kFamilyEthernet = 2u, kDltEthernet = 1u, kInet = 2u, kInet6 = 30u;
@@ -257,34 +264,49 @@ bool attach(Port *p) {
 
 /* ---- Polling ---- */
 
+/* Joined TCP frames count as one packet, as XNU wants the counts to match its list. */
 uint32_t receive(Port *p) {
     mbuf_t first = nullptr, last = nullptr;
     ifnet_stat_increment_param stats{};
-    const uint32_t n = p->nic.receive(kRxBudget, [&](const uint8_t *frame, uint32_t length, bool ip_good, bool l4_good) {
-        mbuf_t m = nullptr;
-        unsigned int chunks = 1u;
-        /* room for the 2 bytes in front and what copy_frame() writes too much */
-        if (kpi_mbuf_allocpacket(1u /* don't wait */, length + 18u, &chunks, &m) != 0 || !m) {
-            if (worth_logging(++p->no_mbuf)) klog("[ALTRA-SFP] bnxt%u: no mbuf, %u frames dropped\n", p->unit, p->no_mbuf);
-            return;
+    const bool join = g_join != 0u && !p->promiscuous; /* a bridge or tcpdump gets the frames as they came */
+    p->batch.clear();
+    const auto take = [&](const uint8_t *frame, uint32_t length, bool ip_good, bool l4_good) {
+        p->batch.add(frame, length, ip_good, l4_good, join);
+    };
+    const auto pass_on = [&] {
+        for (uint32_t i = 0; i < p->batch.count; ++i) {
+            const tcp_join::Packet &packet = p->batch.packets[i];
+            const uint32_t length = packet.bytes;
+            mbuf_t m = nullptr;
+            unsigned int chunks = 1u;
+            /* room for the 2 bytes in front and what copy_frame() writes too much */
+            if (kpi_mbuf_allocpacket(1u /* don't wait */, length + 18u, &chunks, &m) != 0 || !m) {
+                const uint32_t before = p->no_mbuf;
+                p->no_mbuf += packet.frames;
+                if (before == 0u || worth_logging(p->no_mbuf))
+                    klog("[ALTRA-SFP] bnxt%u: no mbuf, %u frames dropped\n", p->unit, p->no_mbuf);
+                continue;
+            }
+            /* the IP header lands on a 4-byte boundary; the stack wants the packet to start after the Ethernet header */
+            uint8_t *at = static_cast<uint8_t *>(kpi_mbuf_data(m)) + 2;
+            p->batch.write(packet, at, copy_frame);
+            kpi_mbuf_pkthdr_setheader(m, at);
+            kpi_mbuf_setdata(m, at + 14, length - 14u);
+            kpi_mbuf_pkthdr_setlen(m, length - 14u);
+            kpi_mbuf_pkthdr_setrcvif(m, p->ifp);
+            kpi_mbuf_setnextpkt(m, nullptr);
+            const uint32_t good = (packet.ip_good ? kSumIpGood : 0u) | (packet.l4_good ? kSumDataDone : 0u);
+            if (good != 0u) kpi_mbuf_set_csum_performed(m, good, packet.l4_good ? 0xFFFFu : 0u);
+            kpi_bpf_tap_in(p->ifp, kDltEthernet, m, at, 14u);
+            if (last) kpi_mbuf_setnextpkt(last, m);
+            else first = m;
+            last = m;
+            ++stats.packets_in;
+            stats.bytes_in += length;
         }
-        /* the IP header lands on a 4-byte boundary; the stack wants the packet to start after the Ethernet header */
-        uint8_t *at = static_cast<uint8_t *>(kpi_mbuf_data(m)) + 2;
-        copy_frame(at, frame, length);
-        kpi_mbuf_pkthdr_setheader(m, at);
-        kpi_mbuf_setdata(m, at + 14, length - 14u);
-        kpi_mbuf_pkthdr_setlen(m, length - 14u);
-        kpi_mbuf_pkthdr_setrcvif(m, p->ifp);
-        kpi_mbuf_setnextpkt(m, nullptr);
-        const uint32_t good = (ip_good ? kSumIpGood : 0u) | (l4_good ? kSumDataDone : 0u);
-        if (good != 0u) kpi_mbuf_set_csum_performed(m, good, l4_good ? 0xFFFFu : 0u);
-        kpi_bpf_tap_in(p->ifp, kDltEthernet, m, at, 14u);
-        if (last) kpi_mbuf_setnextpkt(last, m);
-        else first = m;
-        last = m;
-        ++stats.packets_in;
-        stats.bytes_in += length;
-    });
+        p->batch.clear();
+    };
+    const uint32_t n = p->nic.receive(kRxBudget, take, pass_on);
     if (!first) return n; /* it takes no counters without a frame */
     stats.errors_in = p->nic.rx_errors - p->errors_told;
     stats.dropped = p->no_mbuf - p->no_mbuf_told;
@@ -306,7 +328,8 @@ void poll(void *arg) {
         const uint64_t now = now_usec();
         if (n != 0u) last_frame = now;
         if (n == kRxBudget) continue;
-        if (now - last_frame < kBusyUs) udelay(2u);
+        /* Joining needs frames to join; a single one, as in a request and its answer, doesn't wait. */
+        if (now - last_frame < kBusyUs) udelay(n > 1u && g_join != 0u ? kGatherUs : 2u);
         else kpi_IOSleep(p->link.up ? 1u : 20u);
     }
 }
@@ -505,6 +528,7 @@ void find(void *) {
 void altra_start_sfp() noexcept {
     uint32_t on = 1u;
     kpi_PE_parse_boot_argn("altra_sfp", &on, sizeof(on));
+    kpi_PE_parse_boot_argn("altra_sfp_join", &g_join, sizeof(g_join));
     if (on != 0u) kpi_IOCreateThread(find, nullptr);
     else klog("[ALTRA-SFP] altra_sfp=0: left alone\n");
 }
