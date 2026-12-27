@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # What could go upstream
 
-Our changes in [malum/](../malum/README.md), sorted into general fixes, Altra support and local-only (ROADMAP, "Upstream to Project Malum and pectin"). Nothing in the "General" table has been offered yet, and sending any of it needs the owner's OK.
+Our changes in [malum/](../malum/README.md), sorted into general fixes, Altra support and local-only (ROADMAP, "Upstream to Project Malum and pectin"). Two changes in the "General" table have been sent (see there). Sending any other needs the owner's OK.
 
 Compared on 2026-12-22 by reading the code; nothing was built or booted for this list:
 
@@ -20,6 +20,8 @@ Compared on 2026-12-22 by reading the code; nothing was built or booted for this
 |---|---|---|---|---|
 | Stop the NVMe controller before freeing its queues when setup fails | Malum has its own since `b29dace` | pectin | It frees the queues with the controller possibly still enabled, so a late completion can be written to freed memory | Point to Malum's version, which also takes Bus Master away; ours is gone. The failure path has not been tested on hardware |
 | Set `VTTBR_EL2` to 0 on every CPU and clear stale EL1 TLB entries | `el2_setup_cpu()` in `malum_el2.c` | Malum, pectin | Neither sets it. Its VMID tags EL1 TLB entries even without stage 2, is unknown after reset, and broadcast invalidations only reach CPUs with the same value ([KERNEL.md](KERNEL.md)) | Correct by the architecture, but no known Pi 5 failure: it may always reset to 0 there. On the Astra it was not the only cause of the M6 hang (`m6-smp8`). Boot a Pi 5 |
+| Check that an address is in RAM before the EL1 shim asks `phystokv` for its alias | `call_phystokv()` in `malum_el1_shim.c` | Malum, pectin | An emulated `LDAPUR` or `STLUR` to a graphics card's memory panics macOS (`illegal PA`). Neither checks | Sent on 2026-12-27: [Malum #58](https://github.com/Cam396/ProjectMalum/pull/58), [pectin #71](https://github.com/Cosmo/pectin/pull/71). Works on the Astra (`nvidia-pr178-1`); not booted on a Pi 5 yet |
+| Ask the add-on's bundle for a device in apps too | Windfall's `include/addon_slot.h` | Malum | pectin's version is its #61; Malum asks only in WindowServer, so apps stay on the V3D there | Sent on 2026-12-27: [Malum #59](https://github.com/Cam396/ProjectMalum/pull/59). Not run on a Pi 5 |
 | Compile from a copy of the shader, so the disk cache finds every variant | `lp_bld_nir_soa.c` in Windfall's `radeonsi/mesa.patch` | Mesa (llvmpipe) | `main` still changes the shader that variants share | Rebase on `main`, run Mesa's own tests |
 | Flush, don't wait, when a fragment shader samples an earlier pass | `lp_state_sampler.c`, same patch | Mesa (llvmpipe) | `main` still waits | As above; Mesa may want proof that scene order is guaranteed for shared resources |
 | Imageblock size separate from the threadgroup size | `air_intrinsics.c`, `air_metal.c`, `nir_air.h` in Windfall's `radeonsi/air.patch` | DarwinTV | It still uses the threadgroup size | Split out of `air.patch`, which mixes it with radeonsi support |
