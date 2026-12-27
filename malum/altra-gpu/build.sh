@@ -33,7 +33,7 @@ options="-Dbuildtype=release -Dgallium-drivers=llvmpipe,softpipe -Dvulkan-driver
 cd "$W"
 # Each patched tree keeps a sum of what it was made from, written last: without it, the tree isn't done
 # Windfall's patches for the AIR front end, in the order and choice of its renderer/test/test_app_copies.sh (llvmpipe too)
-air_patches=("$wf"/radeonsi/{air,air-textures,air-compare,air-levels,air-depth,air-swizzle,air-copies,air-results,air-aspects,air-provoking,air-clip,air-functions,air-constants,air-raster-order,air-bicubic,air-texture-buffers,air-tiles,air-thread-order,air-tensors,air-streams,air-rays,air-reflection,air-features,air-antialiasing,air-imageblocks,air-tessellation,air-commands,air-mesh,air-layers,air-handles,air-numbers,air-tables,air-corners,air-slots}.patch)
+air_patches=("$wf"/radeonsi/{air,air-textures,air-index,air-linked-args,air-compare,air-levels,air-depth,air-swizzle,air-copies,air-results,air-aspects,air-provoking,air-clip,air-functions,air-constants,air-raster-order,air-bicubic,air-texture-buffers,air-tiles,air-thread-order,air-tensors,air-streams,air-rays,air-reflection,air-features,air-antialiasing,air-imageblocks,air-tessellation,air-commands,air-mesh,air-layers,air-handles,air-numbers,air-tables,air-corners,air-slots,air-games,air-grids,air-conformance,air-apps}.patch)
 air_sum() { { echo "$air_commit"; cat "${air_patches[@]}"; } | sha256sum; }
 mesa_sum() { { echo "$mesa_commit loop-entries-1"; cat "$wf/radeonsi/mesa.patch"; } | sha256sum; }
 # patch_mesa DIR: Mesa's own files as at mesa_commit, with mesa.patch applied. Rewrites only the files that change,
@@ -140,7 +140,8 @@ if [ ! -x zig/ziglang/zig ]; then
   chmod +x zig/ziglang/zig
 fi
 mkdir -p bin pc zlib
-for t in cc c++; do printf '#!/bin/sh\nexec %s/zig/ziglang/zig %s -target aarch64-macos.15.0 "$@"\n' "$W" $t > bin/mac-$t; done
+# Zig's default for macOS has instructions that the Altra's cores lack
+for t in cc c++; do printf '#!/bin/sh\nexec %s/zig/ziglang/zig %s -target aarch64-macos.15.0 -mcpu=apple_m1-rcpc_immo-sha3 "$@"\n' "$W" $t > bin/mac-$t; done
 for t in ar ranlib; do printf '#!/bin/sh\nexec %s/zig/ziglang/zig %s "$@"\n' "$W" $t > bin/mac-$t; done
 # Mesa's shader cache needs zlib: macOS's own, with the host's headers
 cp "$wf/radeonsi/libz.tbd" /usr/include/{zlib,zconf}.h zlib/
