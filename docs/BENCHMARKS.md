@@ -318,6 +318,30 @@ The PowerColor RX 9070 XT (16 GB, RDNA4) in the Astra under macOS on 2026-12-24,
 - **Clocks:** with the memory clock on automatic, 3B gives 2552.97 / 182.38 (pp512 / tg128) against 2538.44 / 182.07 with it held, and the Metal copy 254.6 instead of 301.5 GB/s. The desktop idles at 14 W on automatic and 42 W held. Geekbench ran only with it held.
 - **Power:** up to 304 W, the card's own limit, and 88 °C at the hotspot in Llama; up to 150 W and 63 °C in Geekbench.
 
+### GPU: GeForce RTX 3060 against RX 6700 XT
+
+The first Nvidia card: a Dell RTX 3060 (12 GB) in the Astra under macOS on 2026-12-27, runs `nvidia-llama-3` and, for Qwen4, `nvidia-llama-4`, with Windfall 0292b92 and e39f1ee ([PR 246](https://github.com/geerlingguy/windfall/pull/246)), llama.cpp 3e09b63 and the clocks left to the card's firmware. The RX 6700 XT column is from the tables above, with its best prompt kernel (`GCN=2`). The desktop was on the card too. Tokens per second, unless noted:
+
+| Test | RX 6700 XT 12 GB | RTX 3060 12 GB |
+|---|---|---|
+| Llama 3.2 1B Q8_0, pp512 (`GCN=1`) | **3056.45** | 1648.71 ± 0.10 |
+| Same, tg128 | **195.07** | 127.57 ± 0.52 |
+| Llama 3.2 3B Instruct Q4_K_M, pp512 (`GCN=1`) | **1179.51** | 656.18 ± 2.37 |
+| Same, tg128 | **123.82** | 59.25 ± 0.08 |
+| Same, pp4096 | **807.87** | 476.63 ± 1.34 |
+| Same, pp4096 + tg128 | not in this table | 368.19 ± 0.45 |
+| Qwen4 35B A3B UD-Q4_K_M, `-ncmoe 33 -nopo 1 -t 24`, pp512 | **123.49** | 82.42 ± 0.15 (one run) |
+| Same, tg128 | **18.60** | 16.04 ± 0.09 (one run) |
+| VRAM read, Metal | not in this table | 346–353 GB/s |
+| Geekbench 7.1.2 Metal | **119074** | none yet: Path Tracer stops the card |
+
+- **Not tuned yet.** The card reads its memory at about 350 GB/s, and at 59 tokens/s the 3B uses only about a third of that.
+- **Before the fix** in PR 246 the compiler read quantized weights a byte at a time: 3B gave 269.27 at pp512 and 7.53 at tg128 (stock kernels, `nvidia-llama-2`).
+- **Prompt kernels:** with the build before the last (a814b47), 1B gave 960.19 at pp512 with the stock one and 1650.20 with `GCN=1`.
+- **Output:** 24 tokens match the CPU's text for 1B with both kernels and for 3B with `GCN=1`. 3B with the stock kernel differs late in the sentence, as on the other cards. Qwen4's text was not compared.
+- **Qwen4** needs a 6.3 GB block of the card's memory. It got one right after a boot, and not later with apps open.
+- **Geekbench:** eight workloads finish, then Path Tracer stops the card, in 2 of 2 tries. Nothing was uploaded.
+
 ### GPU: the same RX 9070 XT on an M4 Mac mini
 
 Geekbench 7.1.2 Metal on a stock M4 Mac mini (32 GB, macOS 27.2.1) with the card in a USB4 dock, through Windfall, on 2026-12-27. The second of two runs each; the first gave [225212](https://browser.geekbench.com/v7/gpu/548256) and [54667](https://browser.geekbench.com/v7/gpu/548248). The card's memory clock was held high in the mini and in the Altra.
