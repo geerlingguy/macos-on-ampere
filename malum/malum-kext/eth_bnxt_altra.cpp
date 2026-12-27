@@ -28,6 +28,11 @@ struct Io {
     void delay_us(uint32_t us) const { udelay(us); }
 };
 
+struct Queued {
+    mbuf_t m;
+    uint32_t length, large, mss;
+};
+
 struct Port {
     bnxt::Nic<Io> nic; /* receive() in poll(), start(), link() and listen() in run(), reserve() and send() under lock */
     IOLock *lock;
@@ -37,6 +42,10 @@ struct Port {
     bool up, promiscuous, dead; /* what the stack wants; dead: the card has failed, for good */
     uint32_t tx_full, no_mbuf;
     uint32_t trial;                     /* TEST: ifconfig bnxt0 link0/link1/link2 */
+    IOLock *queue_lock;                 /* for the next four; never taken while holding lock */
+    Queued *queue;
+    uint32_t put, got, queued_bytes, queue_peak;
+    bool threaded;                      /* send_queued() is awake and takes frames */
     uint64_t given, singles, not_idle;  /* TEST: frames given to the card, one-segment packets, waits that ran out */
     altra::ListedPort *listed; /* nullptr until list() is done */
     uint32_t errors_told, no_mbuf_told; /* what the stack's counters have */
@@ -50,8 +59,9 @@ constexpr uint32_t kGatherUs = 12u; /* between polls when frames come in numbers
 static_assert(tcp_join::kFrames >= bnxt::kRxHeld);
 
 uint32_t g_join = 1u, g_stats = 0u;
-/* TEST, for one-segment TCP packets: send as a large send of one segment; sums by CPU; wait for an empty ring first */
-constexpr uint32_t kAsLarge = 1u, kCpuSums = 2u, kDrain = 4u;
+/* TEST. For one-segment TCP packets: set PSH; let the ring empty and 50 us pass first. For all: a thread sends. */
+constexpr uint32_t kPush = 1u, kThread = 2u, kDrain = 4u;
+constexpr uint32_t kQueue = 1024u, kQueueBytes = 4u << 20;
 
 /* XNU: sys/sockio.h, net/if.h, net/if_media.h, net/kpi_interface.h, net/kpi_mbuf.h, net/net_kev.h, sys/kern_event.h */
 constexpr uint32_t kEther = 6u, kFamilyEthernet = 2u, kDltEthernet = 1u, kInet = 2u, kInet6 = 30u;
@@ -126,45 +136,15 @@ uint32_t large_send_header(uint8_t *f, uint32_t length, bool v6) {
     return header;
 }
 
-/* TEST: fills in the IPv4 and TCP checksums of an unfragmented IPv4 TCP frame */
-void cpu_sums(uint8_t *f) {
-    const auto add = [&](uint32_t sum, uint32_t at, uint32_t bytes) {
-        for (uint32_t i = 0; i + 1u < bytes; i += 2u) sum += static_cast<uint32_t>(f[at + i]) << 8 | f[at + i + 1u];
-        return (bytes & 1u) != 0u ? sum + (static_cast<uint32_t>(f[at + bytes - 1u]) << 8) : sum;
-    };
-    const auto put = [&](uint32_t at, uint32_t sum) {
-        while (sum >> 16) sum = (sum & 0xFFFFu) + (sum >> 16);
-        f[at] = static_cast<uint8_t>(~sum >> 8);
-        f[at + 1u] = static_cast<uint8_t>(~sum);
-    };
-    const uint32_t words = (f[14] & 0xFu) * 4u, tcp = 14u + words;
-    const uint32_t bytes = (static_cast<uint32_t>(f[16]) << 8 | f[17]) - words;
-    f[24] = f[25] = f[tcp + 16u] = f[tcp + 17u] = 0u;
-    put(24u, add(0u, 14u, words));
-    put(tcp + 16u, add(add(6u + bytes, 26u, 8u), tcp, bytes));
-}
-
-errno_t output(ifnet_t ifp, mbuf_t m) {
-    if (!m) return 0;
-    auto *p = static_cast<Port *>(kpi_ifnet_softc(ifp));
-    const size_t length = kpi_mbuf_pkthdr_len(m);
-    uint32_t large = 0, mss = 0;
-    if (kpi_mbuf_get_tso_requested(m, &large, &mss) != 0) large = 0u;
-    large &= kLargeSend4 | kLargeSend6;
-    if (length < bnxt::kFrameMin || length > (large ? bnxt::kTxFrameMax : bnxt::kRxFrameMax) ||
-        (large != 0u && (mss == 0u || mss > bnxt::kMaxMtu))) {
-        kpi_mbuf_freem(m);
-        kpi_ifnet_stat_increment_out(ifp, 0u, 0u, 1u);
-        return 0;
-    }
-    kpi_bpf_tap_out(ifp, kDltEthernet, m, nullptr, 0u);
+errno_t transmit(Port *p, mbuf_t m, size_t length, uint32_t large, uint32_t mss, uint32_t tries) {
+    ifnet_t ifp = p->ifp;
     const auto bytes = static_cast<uint32_t>(length < bnxt::kPadTo ? bnxt::kPadTo : length);
     kpi_IOLockLock(p->lock);
     uint8_t *buf = nullptr;
     bool open = false;
     /* The stack doesn't wait for room, so a burst longer than the buffer does, for about as long as that takes to
      * send at 25 Gbit/s. */
-    for (uint32_t i = 0; i < 100u; ++i) {
+    for (uint32_t i = 0; i < tries; ++i) {
         open = p->up && p->link.up && !p->dead;
         buf = open ? p->nic.reserve(bytes) : nullptr;
         if (buf || !open) break;
@@ -194,16 +174,9 @@ errno_t output(ifnet_t ifp, mbuf_t m) {
                     uint32_t waited = 0;
                     while (!p->nic.idle() && ++waited < 2000u) udelay(1u);
                     if (waited == 2000u) ++p->not_idle;
+                    udelay(50u);
                 }
-                if ((trial & kCpuSums) != 0u) {
-                    cpu_sums(buf);
-                    how.flags = 0u;
-                } else if ((trial & kAsLarge) != 0u) {
-                    how.header = large_send_header(buf, bytes, false);
-                    how.mss = bytes - how.header;
-                    how.flags = bnxt::kTxLargeSend;
-                    bad = how.header == 0u;
-                }
+                if ((trial & kPush) != 0u) buf[14u + (buf[14] & 0xFu) * 4u + 13u] |= 8u;
             }
         }
         if (!bad) p->nic.send(bytes, how), p->given += packets;
@@ -218,6 +191,42 @@ errno_t output(ifnet_t ifp, mbuf_t m) {
     return full != 0u ? kEnobufs : 0;
 }
 
+errno_t output(ifnet_t ifp, mbuf_t m) {
+    if (!m) return 0;
+    auto *p = static_cast<Port *>(kpi_ifnet_softc(ifp));
+    const size_t length = kpi_mbuf_pkthdr_len(m);
+    uint32_t large = 0, mss = 0;
+    if (kpi_mbuf_get_tso_requested(m, &large, &mss) != 0) large = 0u;
+    large &= kLargeSend4 | kLargeSend6;
+    if (length < bnxt::kFrameMin || length > (large ? bnxt::kTxFrameMax : bnxt::kRxFrameMax) ||
+        (large != 0u && (mss == 0u || mss > bnxt::kMaxMtu))) {
+        kpi_mbuf_freem(m);
+        kpi_ifnet_stat_increment_out(ifp, 0u, 0u, 1u);
+        return 0;
+    }
+    kpi_bpf_tap_out(ifp, kDltEthernet, m, nullptr, 0u);
+    const auto size = static_cast<uint32_t>(length);
+    for (uint32_t i = 0; __atomic_load_n(&p->threaded, __ATOMIC_ACQUIRE); ++i) {
+        kpi_IOLockLock(p->queue_lock);
+        const bool threaded = p->threaded;
+        const bool room = p->put - p->got < kQueue && p->queued_bytes + size <= kQueueBytes;
+        if (threaded && room) {
+            p->queue[p->put++ % kQueue] = {m, size, large, mss};
+            p->queued_bytes += size;
+            if (p->queued_bytes > p->queue_peak) p->queue_peak = p->queued_bytes;
+        }
+        kpi_IOLockUnlock(p->queue_lock);
+        if (!threaded) break;
+        if (room) return 0;
+        if (i == 100u) {
+            kpi_mbuf_freem(m);
+            kpi_ifnet_stat_increment_out(ifp, 0u, 0u, 1u);
+            return kEnobufs;
+        }
+        udelay(15u);
+    }
+    return transmit(p, m, size, large, mss, 100u);
+}
 errno_t ioctl(ifnet_t ifp, unsigned long command, void *data) {
     auto *p = static_cast<Port *>(kpi_ifnet_softc(ifp));
     switch (command) {
@@ -376,6 +385,42 @@ void poll(void *arg) {
     }
 }
 
+/* TEST: takes sending, with its copying, off the stack's threads while there is traffic */
+void send_queued(void *arg) {
+    auto *p = static_cast<Port *>(arg);
+    const int kr = make_current_thread_realtime(2000u, 500u);
+    if (kr != 0) klog("[ALTRA-SFP] no real-time policy: %d\n", kr);
+    uint64_t last_frame = 0, seen = 0;
+    for (;;) {
+        const uint64_t given = p->given;
+        if (!p->threaded) {
+            if (p->dead) return;
+            if ((p->trial & kThread) == 0u || given == seen) {
+                seen = given;
+                kpi_IOSleep(1u);
+                continue;
+            }
+            kpi_IOLockLock(p->queue_lock);
+            __atomic_store_n(&p->threaded, true, __ATOMIC_RELEASE);
+            kpi_IOLockUnlock(p->queue_lock);
+            last_frame = now_usec();
+        }
+        kpi_IOLockLock(p->queue_lock);
+        const bool any = p->put != p->got;
+        const Queued q = p->queue[p->got % kQueue];
+        if (any) ++p->got, p->queued_bytes -= q.length;
+        else if (now_usec() - last_frame > kBusyUs) __atomic_store_n(&p->threaded, false, __ATOMIC_RELEASE);
+        kpi_IOLockUnlock(p->queue_lock);
+        if (any) {
+            transmit(p, q.m, q.length, q.large, q.mss, 10000u); /* the stack hears of it when the queue is full */
+            last_frame = now_usec();
+        } else {
+            seen = p->given;
+            udelay(1u);
+        }
+    }
+}
+
 void report_link(Port *p, const bnxt::Link &link) {
     klog("[ALTRA-SFP] bnxt%u: link %s %u Mbit/s, module status %u\n", p->unit, link.up ? "up" : "down", link.mbps,
          static_cast<uint32_t>(p->nic.module));
@@ -481,6 +526,7 @@ void run(void *arg) {
          static_cast<uint32_t>(nic.interface[0]), static_cast<uint32_t>(nic.interface[1]),
          static_cast<uint32_t>(nic.interface[2]), nic.reserved ? 1u : 0u);
     kpi_IOCreateThread(poll, p);
+    kpi_IOCreateThread(send_queued, p);
     kpi_IOCreateThread(list, p);
 
     bool up = false, promiscuous = false;
@@ -518,9 +564,9 @@ void run(void *arg) {
             continue;
         }
         told = given;
-        klog("[ALTRA-SFP] bnxt%u sent: trial %u given %llu singles %llu bad %u not-idle %llu | ring %llu err %llu disc %llu"
+        klog("[ALTRA-SFP] bnxt%u sent: trial %u given %llu singles %llu bad %u not-idle %llu queue %u | ring %llu err %llu disc %llu"
              " | port %llu good %llu err %llu disc %llu serr %llu under %llu\n", p->unit, trial, given, singles, bad,
-             not_idle, s.ring, s.ring_errors, s.ring_discards, s.frames, s.good, s.errors, s.stat_discards, s.stat_errors,
+             not_idle, p->queue_peak, s.ring, s.ring_errors, s.ring_discards, s.frames, s.good, s.errors, s.stat_discards, s.stat_errors,
              s.underruns);
     }
     kpi_IOLockLock(p->lock);
@@ -574,6 +620,9 @@ void find(void *) {
         }
         mem_zero(p, sizeof(Port));
         p->lock = lock;
+        p->queue_lock = kpi_IOLockAlloc();
+        p->queue = static_cast<Queued *>(kpi_IOMallocData(sizeof(Queued) * kQueue));
+        if (!p->queue_lock || !p->queue) return;
         p->unit = i;
         p->nic.init(io, memory);
         kpi_IOCreateThread(run, p);
