@@ -340,7 +340,7 @@ Not scheduled.
   - [x] Speed with a cable, at 10 and 25 Gb/s ([docs/SFP28.md](docs/SFP28.md#results)).
   - [ ] SHA-256 of large copies each way.
   - [ ] Sending and receiving at once ([issue 174](https://github.com/geerlingguy/macos-on-ampere/issues/174)).
-  - [ ] List the ports as network services in System Settings.
+  - [x] List the ports as network services in System Settings (`sfp28-3`).
   - **Done when:** macOS lists both ports, and the speed of each is measured against Linux's with checksums equal.
 
 ### Metal heaps and textures in WindfallMetal (for MPSGraph)

@@ -3,13 +3,13 @@
  * this file finds the ports, moves frames between them and XNU's network stack, and polls. The interface functions and
  * the values they take follow Malum's eth_rp1_macb.cpp.
  *
- * They are plain BSD interfaces: macOS doesn't list them as network services, so altra-setup/bnxt-dhcp.sh asks for
- * their addresses.
+ * eth_list_altra.cpp lists them for System Settings and configd, which asks for their addresses.
  *
  * Runs only if machines/NAME.conf has the ports (astra-machine). Boot-arg altra_sfp=0 leaves them alone. */
 
 #include "altra_machine.hpp"
 #include "bnxt.hpp"
+#include "eth_list_altra.hpp"
 #include "malum_platform.hpp"
 #include "vma2_kpi.hpp"
 
@@ -34,6 +34,7 @@ struct Port {
     bnxt::Link link;
     bool up, promiscuous, dead; /* what the stack wants; dead: the card has failed, for good */
     uint32_t tx_full, no_mbuf;
+    altra::ListedPort *listed; /* nullptr until list() is done */
     uint32_t errors_told, no_mbuf_told; /* what the stack's counters have */
 };
 
@@ -323,6 +324,25 @@ void report_link(Port *p, const bnxt::Link &link) {
     e.unit = p->unit;
     mem_copy(e.name, "bnxt", 5u);
     kpi_ifnet_event(p->ifp, &e);
+    if (altra::ListedPort *listed = __atomic_load_n(&p->listed, __ATOMIC_ACQUIRE))
+        altra::list_link(listed, link.up, link.mbps * 1000000ull);
+}
+
+IOLock *g_listing;
+
+/* In its own thread, so a port works even if the listing waits or fails. */
+void list(void *arg) {
+    auto *p = static_cast<Port *>(arg);
+    kpi_IOLockLock(g_listing);
+    altra::ListedPort *listed = altra::list_port(p->ifp, "bnxt", p->unit, p->nic.mac);
+    kpi_IOLockUnlock(g_listing);
+    klog("[ALTRA-SFP] bnxt%u: %s\n", p->unit, listed ? "listed" : "not listed as a network port");
+    if (!listed) return;
+    __atomic_store_n(&p->listed, listed, __ATOMIC_RELEASE);
+    kpi_IOLockLock(p->lock);
+    const bnxt::Link link = p->link;
+    kpi_IOLockUnlock(p->lock);
+    altra::list_link(listed, link.up, link.mbps * 1000000ull);
 }
 
 /* ---- Start ---- */
@@ -396,6 +416,7 @@ void run(void *arg) {
          static_cast<uint32_t>(nic.interface[0]), static_cast<uint32_t>(nic.interface[1]),
          static_cast<uint32_t>(nic.interface[2]), nic.reserved ? 1u : 0u);
     kpi_IOCreateThread(poll, p);
+    kpi_IOCreateThread(list, p);
 
     bool up = false, promiscuous = false;
     uint64_t discarded = 0;
@@ -455,6 +476,8 @@ void find(void *) {
         if (type != 1u) return;
         bridge.wr32(4u, (command & 0xFFFFu) | 6u); /* the upper half is write-1-to-clear status */
     }
+    g_listing = kpi_IOLockAlloc();
+    if (!g_listing) return;
     for (uint32_t i = 0; i < ports; ++i) {
         Io io{};
         if (!open_port(ecam + cfg[i], id, regs[i], bells[i], &io)) {
