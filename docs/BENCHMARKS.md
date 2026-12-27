@@ -197,8 +197,9 @@ The same card on 2026-12-27 with [Windfall PR 237](https://github.com/geerlinggu
 | Llama 3.2 1B Q8_0, pp512 | 3791.1 | **6429.85 ± 86.11** |
 | Same, tg128 | 160.1 | **165.39 ± 0.09** |
 | Qwen4 35B A3B UD-IQ2_XXS, all expert layers on the card, pp512 | 56.01 | **534.01 ± 48.18** |
-| Same, text generation | 8.22 | **50.83 ± 0.30** |
+| Same, tg128 on 2026-12-24, tg32 on 2026-12-27 | 8.22 | **50.83 ± 0.30** |
 
+- **Settings:** `-ngl 99 -lm none -fa on -r 2` for both Llama models; `-ngl 99 -lm mmap -fa 0 -ot per_layer_token_embd=CPU -nopo 1 -r 3` for Qwen4; `GGML_METAL_BF16=1` for all. The memory clock was on automatic. The card also drew the desktop, unlike on 2026-12-24.
 - **Prompts:** the matrix instructions do most of it. With the GCN kernel in the same round, 3B pp4096 is 926.64.
 - **Qwen4:** the second of two runs; the first gave 526.30 and 47.73. One run before them was discarded (204.09 / 37.09), because the model is larger than the Pi's memory and the first run reads it from the drive. The gain has several sources: faster lookup tables and bfloat support ([PR 226](https://github.com/geerlingguy/windfall/pull/226)) had already brought 177.41 and 34.70, and without the matrix instructions the newest Windfall reads prompts at about 487.
 - **The PRO W7700 in the Astra** hasn't run these kernels yet, so its results below are from before them.
