@@ -259,6 +259,26 @@ The owner's PowerColor RX 9070 XT 16 GB (Navi 48, `1002:7550`), in the Astra sin
 
 **Done when:** the RX 9070 XT does what the RX 6700 XT does on the Astra. Met over HDMI, up to 1080p60 and 720p120.
 
+## M21 — Nvidia bring-up: RTX 3060 (started 2026-12-26)
+
+An RTX 3060 12 GB (GA106) runs the desktop, apps and Metal compute through Windfall: Nvidia's GSP firmware, Mesa's NVK and NAK compiler, and Zink for the desktop's drawing. 36 of 100 restarts used.
+
+- [x] Desktop from boot on HDMI at 1080p60, app windows and WebGL drawn by the card.
+- [x] Metal compute at a usable speed: Llama 3.2 3B at 656 (pp512) and 59 t/s (tg128), text as on the AMD cards.
+- [x] Ten minutes with WebGL, three more apps and one llama.cpp run: no lost channels, refused draws, renderer restarts or panics.
+- [ ] Merge what runs now: Windfall `claude/nvidia-llama` ([PR 246](https://github.com/geerlingguy/windfall/pull/246)) and `claude/nvidia-displayport`, and `claude/nvidia-llama` here (`MONITOR` and `CLOCKS` in `nvidia/boot.env`).
+- [ ] DisplayPort: plug the monitor in, set `MONITOR=dp` in `/usr/local/malum-gpu/nvidia/boot.env`, restart. The code is installed and hasn't run on a DisplayPort monitor yet.
+- [ ] Geekbench 7 Metal stops in Path Tracer; the eight workloads before it finish. The card reports `SKEDCHECK06_REGISTER_COUNT` and `SKEDCHECK16_CTA_THREAD_DIMENSION_ZERO`, as if the launch description were zeros. Next: run it with `WINDFALL_NV_CHECK=1`, then with `WINDFALL_PROFILE=1` as well. Pick the card with `--gpu-device-id`, and publish a score only when every workload finishes.
+- [ ] Run Geekbench's workloads after Path Tracer; none of them has been tried.
+- [ ] Generation speed: 59 t/s at 3B against the RX 6700 XT's 124, though the card reads its memory at 350 GB/s. `kernel_mul_mv_q4_K_f32` takes 60% of the profiled time.
+- [ ] Qwen4 35B (`-ncmoe 33`) gave 82.42 and 16.04 t/s in one run right after a boot. Later runs can't get their 6.3 GB block of VRAM; the suspect is free memory split up by apps.
+- [ ] Scratch memory for Metal kernels that spill registers or index private arrays. They are refused now.
+- [ ] MPS on the default Metal device: Geekbench there fails with "the GPU driver would not allocate" and wrong results. That device also still calls itself "Malum llvmpipe", though it draws on the card.
+- [ ] Calendar's Dock icon was blank after the last restart.
+- [ ] Put the results in [docs/BENCHMARKS.md](docs/BENCHMARKS.md) and the charts, and the last boots (`nvidia-llama-1` to `-4`) in [docs/BRINGUP-LOG.md](docs/BRINGUP-LOG.md).
+
+**Done when:** DisplayPort works, Geekbench 7 Metal finishes, and the results are in the charts.
+
 ## Setup guide without AI tools (docs, in parallel with the milestones)
 
 README's [Setup](README.md#setup) tells a person how to build, install and boot everything themselves. Claude Code's setup is in [docs/CLAUDE-CODE.md](docs/CLAUDE-CODE.md).
