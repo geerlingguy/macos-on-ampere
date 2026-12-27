@@ -657,7 +657,7 @@ const void *kpi_OSData_getBytesNoCopy(const OSObject *) { return nullptr; }
 unsigned int kpi_OSData_getLength(const OSObject *) { return 0u; }
 void kpi_OSObject_release(const OSObject *) {}
 int kpi_PE_parse_boot_argn(const char *name, void *value, int) {
-    if (!g_no_join || strcmp(name, "altra_sfp_join")) return 0;
+    if (!g_no_join || (strcmp(name, "altra_sfp_join") && strcmp(name, "altra_sfp_send"))) return 0;
     *static_cast<uint32_t *>(value) = 0u;
     return 1;
 }

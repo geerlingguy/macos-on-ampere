@@ -46,7 +46,7 @@ class TestBnxt(unittest.TestCase):
         self.run_model("traffic")
 
     def test_traffic_not_joined(self) -> None:
-        self.run_model("single")  # altra_sfp_join=0
+        self.run_model("single")  # altra_sfp_join=0 altra_sfp_send=0
 
     def test_traffic_short_commands(self) -> None:
         self.run_model("short")
