@@ -6,7 +6,7 @@
  * eth_list_altra.cpp lists them for System Settings and configd, which asks for their addresses.
  *
  * Runs only if machines/NAME.conf has the ports (astra-machine). Boot-arg altra_sfp=0 leaves them alone;
- * altra_sfp_join=0 passes every received TCP frame on by itself. */
+ * altra_sfp_join=0 passes every received TCP frame on by itself; altra_sfp_send=0 sends without a thread of its own. */
 
 #include "altra_machine.hpp"
 #include "bnxt.hpp"
@@ -28,6 +28,11 @@ struct Io {
     void delay_us(uint32_t us) const { udelay(us); }
 };
 
+struct Queued {
+    mbuf_t m;
+    uint32_t length, large, mss;
+};
+
 struct Port {
     bnxt::Nic<Io> nic; /* receive() in poll(), start(), link() and listen() in run(), reserve() and send() under lock */
     IOLock *lock;
@@ -35,7 +40,12 @@ struct Port {
     uint32_t unit;
     bnxt::Link link;
     bool up, promiscuous, dead; /* what the stack wants; dead: the card has failed, for good */
-    uint32_t tx_full, no_mbuf;
+    uint32_t sends, tx_full, no_mbuf;
+    /* From the stack to send_queued(). queue_lock guards these, and is never held together with lock. */
+    IOLock *queue_lock;
+    Queued *queue;
+    uint32_t put, got, queued_bytes;
+    bool threaded; /* send_queued() takes the frames; else the stack's threads send them themselves */
     altra::ListedPort *listed; /* nullptr until list() is done */
     uint32_t errors_told, no_mbuf_told; /* what the stack's counters have */
     tcp_join::Batch batch;              /* receive()'s */
@@ -46,8 +56,10 @@ constexpr uint64_t kBusyUs = 1000u; /* after a frame, poll without sleeping for 
 constexpr uint32_t kRxBudget = 128u;
 constexpr uint32_t kGatherUs = 12u; /* between polls when frames come in numbers: 10 full ones at 10 Gbit/s */
 static_assert(tcp_join::kFrames >= bnxt::kRxHeld);
+constexpr uint32_t kQueue = 1024u, kQueueBytes = 4u << 20; /* frames, and their bytes: 3 ms at 10 Gbit/s */
+constexpr uint32_t kManySends = 16u;                       /* in about 1 ms: worth a thread that doesn't sleep */
 
-uint32_t g_join = 1u;
+uint32_t g_join = 1u, g_send = 1u;
 
 /* XNU: sys/sockio.h, net/if.h, net/if_media.h, net/kpi_interface.h, net/kpi_mbuf.h, net/net_kev.h, sys/kern_event.h */
 constexpr uint32_t kEther = 6u, kFamilyEthernet = 2u, kDltEthernet = 1u, kInet = 2u, kInet6 = 30u;
@@ -131,6 +143,71 @@ void add_tcp_length(uint8_t *f, uint32_t length, bool v6) {
     f[tcp + 17u] = static_cast<uint8_t>(sum);
 }
 
+/* Copies a frame for the card and sends it. False if there was no room, after waiting for it: with patience, as long as
+ * the link is up, else for about as long as a full buffer takes to send at 25 Gbit/s. */
+bool transmit(Port *p, const Queued &q, bool patient) {
+    const uint32_t bytes = q.length < bnxt::kPadTo ? bnxt::kPadTo : q.length;
+    kpi_IOLockLock(p->lock);
+    uint8_t *buf = nullptr;
+    bool open = false;
+    for (uint32_t i = 0; patient || i < 100u; ++i) {
+        open = p->up && p->link.up && !p->dead;
+        buf = open ? p->nic.reserve(bytes) : nullptr;
+        if (buf || !open) break;
+        kpi_IOLockUnlock(p->lock);
+        if (i < 100u) udelay(15u);
+        else kpi_IOSleep(1u);
+        kpi_IOLockLock(p->lock);
+    }
+    bool bad = false;
+    uint32_t packets = 1u;
+    if (buf) {
+        kpi_mbuf_copydata(q.m, 0u, q.length, buf);
+        for (uint32_t i = q.length; i < bytes; ++i) buf[i] = 0u;
+        bnxt::Send how{};
+        if (q.large != 0u) {
+            how.header = large_send_header(buf, bytes, (q.large & kLargeSend6) != 0u);
+            how.mss = q.mss;
+            how.flags = bnxt::kTxLargeSend;
+            bad = how.header == 0u || how.header + q.mss > bnxt::kRxFrameMax;
+            if (!bad && q.length - how.header <= q.mss) {
+                /* XNU also asks for large sends of one segment. The card sends those with the checksums left out. */
+                add_tcp_length(buf, q.length, (q.large & kLargeSend6) != 0u);
+                how = {};
+                how.flags = sums_for(buf, bytes);
+            } else if (!bad) {
+                packets = (bytes - how.header + q.mss - 1u) / q.mss;
+            }
+        } else {
+            how.flags = sums_for(buf, bytes);
+        }
+        if (!bad) p->nic.send(bytes, how);
+        ++p->sends;
+    }
+    kpi_IOLockUnlock(p->lock);
+    kpi_mbuf_freem(q.m);
+    const bool full = open && !buf, sent = buf && !bad;
+    kpi_ifnet_stat_increment_out(p->ifp, sent ? packets : 0u, sent ? q.length : 0u, full || bad ? 1u : 0u);
+    return !full;
+}
+
+enum class Offer { taken, full, not_threaded };
+
+Offer enqueue(Port *p, const Queued &q) {
+    if (!__atomic_load_n(&p->threaded, __ATOMIC_ACQUIRE)) return Offer::not_threaded;
+    kpi_IOLockLock(p->queue_lock);
+    Offer offer = Offer::not_threaded;
+    if (p->threaded) {
+        offer = p->put - p->got < kQueue && p->queued_bytes + q.length <= kQueueBytes ? Offer::taken : Offer::full;
+        if (offer == Offer::taken) {
+            p->queue[p->put++ % kQueue] = q;
+            p->queued_bytes += q.length;
+        }
+    }
+    kpi_IOLockUnlock(p->queue_lock);
+    return offer;
+}
+
 errno_t output(ifnet_t ifp, mbuf_t m) {
     if (!m) return 0;
     auto *p = static_cast<Port *>(kpi_ifnet_softc(ifp));
@@ -145,52 +222,23 @@ errno_t output(ifnet_t ifp, mbuf_t m) {
         return 0;
     }
     kpi_bpf_tap_out(ifp, kDltEthernet, m, nullptr, 0u);
-    const auto bytes = static_cast<uint32_t>(length < bnxt::kPadTo ? bnxt::kPadTo : length);
-    kpi_IOLockLock(p->lock);
-    uint8_t *buf = nullptr;
-    bool open = false;
-    /* The stack doesn't wait for room, so a burst longer than the buffer does, for about as long as that takes to
-     * send at 25 Gbit/s. */
-    for (uint32_t i = 0; i < 100u; ++i) {
-        open = p->up && p->link.up && !p->dead;
-        buf = open ? p->nic.reserve(bytes) : nullptr;
-        if (buf || !open) break;
-        kpi_IOLockUnlock(p->lock);
+    const Queued q{m, static_cast<uint32_t>(length), large, mss};
+    Offer offer = enqueue(p, q);
+    /* The stack doesn't wait for room, so a burst longer than the queue does. */
+    for (uint32_t i = 0; i < 100u && offer == Offer::full; ++i) {
         udelay(15u);
-        kpi_IOLockLock(p->lock);
+        offer = enqueue(p, q);
     }
-    bool bad = false;
-    uint32_t packets = 1u;
-    if (buf) {
-        kpi_mbuf_copydata(m, 0u, length, buf);
-        for (uint32_t i = static_cast<uint32_t>(length); i < bytes; ++i) buf[i] = 0u;
-        bnxt::Send how{};
-        if (large != 0u) {
-            how.header = large_send_header(buf, bytes, (large & kLargeSend6) != 0u);
-            how.mss = mss;
-            how.flags = bnxt::kTxLargeSend;
-            bad = how.header == 0u || how.header + mss > bnxt::kRxFrameMax;
-            if (!bad && length - how.header <= mss) {
-                /* XNU also asks for large sends of one segment. The card sends those with the checksums left out. */
-                add_tcp_length(buf, static_cast<uint32_t>(length), (large & kLargeSend6) != 0u);
-                how = {};
-                how.flags = sums_for(buf, bytes);
-            } else if (!bad) {
-                packets = (bytes - how.header + mss - 1u) / mss;
-            }
-        } else {
-            how.flags = sums_for(buf, bytes);
-        }
-        if (!bad) p->nic.send(bytes, how);
+    if (offer == Offer::taken) return 0;
+    if (offer == Offer::full) {
+        kpi_mbuf_freem(m);
+        kpi_ifnet_stat_increment_out(ifp, 0u, 0u, 1u);
+    } else if (transmit(p, q, false)) {
+        return 0;
     }
-    const uint32_t full = open && !buf ? ++p->tx_full : 0u;
-    kpi_IOLockUnlock(p->lock);
-    kpi_mbuf_freem(m);
-    if (full != 0u && worth_logging(full))
-        klog("[ALTRA-SFP] bnxt%u: transmit ring full, %u frames dropped\n", p->unit, full);
-    const bool sent = buf && !bad;
-    kpi_ifnet_stat_increment_out(ifp, sent ? packets : 0u, sent ? length : 0u, full != 0u || bad ? 1u : 0u);
-    return full != 0u ? kEnobufs : 0;
+    const uint32_t full = __atomic_add_fetch(&p->tx_full, 1u, __ATOMIC_RELAXED);
+    if (worth_logging(full)) klog("[ALTRA-SFP] bnxt%u: transmit ring full, %u frames dropped\n", p->unit, full);
+    return kEnobufs;
 }
 
 errno_t ioctl(ifnet_t ifp, unsigned long command, void *data) {
@@ -350,6 +398,42 @@ void poll(void *arg) {
     }
 }
 
+/* A port's send thread. While much is sent it takes that work, with its copying, off the stack's threads: XNU's one
+ * input thread per interface also sends, and is the first to be full. */
+void send_queued(void *arg) {
+    auto *p = static_cast<Port *>(arg);
+    const int kr = make_current_thread_realtime(2000u, 500u);
+    if (kr != 0) klog("[ALTRA-SFP] no real-time policy: %d\n", kr);
+    while (!p->dead) {
+        const uint32_t before = p->sends;
+        kpi_IOSleep(p->link.up ? 1u : 20u);
+        if (p->sends - before < kManySends) continue;
+        kpi_IOLockLock(p->queue_lock);
+        __atomic_store_n(&p->threaded, true, __ATOMIC_RELEASE);
+        kpi_IOLockUnlock(p->queue_lock);
+        uint64_t last_frame = now_usec();
+        for (bool more = true; more;) {
+            kpi_IOLockLock(p->queue_lock);
+            const bool any = p->put != p->got;
+            const Queued q = p->queue[p->got % kQueue];
+            if (any) {
+                ++p->got;
+                p->queued_bytes -= q.length;
+            } else if (now_usec() - last_frame > kBusyUs) {
+                __atomic_store_n(&p->threaded, false, __ATOMIC_RELEASE);
+                more = false;
+            }
+            kpi_IOLockUnlock(p->queue_lock);
+            if (any) {
+                transmit(p, q, true);
+                last_frame = now_usec();
+            } else if (more) {
+                udelay(1u);
+            }
+        }
+    }
+}
+
 void report_link(Port *p, const bnxt::Link &link) {
     klog("[ALTRA-SFP] bnxt%u: link %s %u Mbit/s, module status %u\n", p->unit, link.up ? "up" : "down", link.mbps,
          static_cast<uint32_t>(p->nic.module));
@@ -455,6 +539,7 @@ void run(void *arg) {
          static_cast<uint32_t>(nic.interface[0]), static_cast<uint32_t>(nic.interface[1]),
          static_cast<uint32_t>(nic.interface[2]), nic.reserved ? 1u : 0u);
     kpi_IOCreateThread(poll, p);
+    if (g_send != 0u) kpi_IOCreateThread(send_queued, p);
     kpi_IOCreateThread(list, p);
 
     bool up = false, promiscuous = false;
@@ -525,13 +610,16 @@ void find(void *) {
         }
         bnxt::Memory memory{};
         auto *p = static_cast<Port *>(kpi_IOMallocData(sizeof(Port)));
-        IOLock *lock = kpi_IOLockAlloc();
-        if (!p || !lock || !allocate_all(&memory)) {
+        IOLock *lock = kpi_IOLockAlloc(), *queue_lock = kpi_IOLockAlloc();
+        auto *queue = static_cast<Queued *>(kpi_IOMallocData(sizeof(Queued) * kQueue));
+        if (!p || !lock || !queue_lock || !queue || !allocate_all(&memory)) {
             klog("[ALTRA-SFP] no memory\n");
             return;
         }
         mem_zero(p, sizeof(Port));
         p->lock = lock;
+        p->queue_lock = queue_lock;
+        p->queue = queue;
         p->unit = i;
         p->nic.init(io, memory);
         kpi_IOCreateThread(run, p);
@@ -545,6 +633,7 @@ void altra_start_sfp() noexcept {
     uint32_t on = 1u;
     kpi_PE_parse_boot_argn("altra_sfp", &on, sizeof(on));
     kpi_PE_parse_boot_argn("altra_sfp_join", &g_join, sizeof(g_join));
+    kpi_PE_parse_boot_argn("altra_sfp_send", &g_send, sizeof(g_send));
     if (on != 0u) kpi_IOCreateThread(find, nullptr);
     else klog("[ALTRA-SFP] altra_sfp=0: left alone\n");
 }
