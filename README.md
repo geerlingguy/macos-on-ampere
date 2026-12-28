@@ -73,6 +73,7 @@ Background: [docs/AUDIT.md](docs/AUDIT.md). Hardware facts and open questions: [
 | `loader/` | UEFI loader (`MalumAmpere.efi`) |
 | `harness/` | Scripts for your computer: build, install, power, console logging, boot, recovery |
 | `.claude/settings.json` | Claude Code command allow/deny rules |
+| `machines/` | One config per machine, and the picture macOS shows of it ([credits](machines/astra/LICENSE.md)) |
 | `malum/` | Malum files used here, with the Altra target (MIT) |
 | `bench/hpl/` | HPL (Linpack) build for macOS ([docs/HPL.md](docs/HPL.md)) |
 | `third_party/ProjectMalum/` | Unmodified Malum (submodule, optional, for reference) |
@@ -377,7 +378,7 @@ The scripts in `harness/` only need Bash and a few tools, on any Linux computer 
 | Scripts | Reach | Beyond Bash, `ssh` and `rsync` |
 |---|---|---|
 | `astra-machine`, `astra-build`, `astra-pack`, `astra-gpu`, `astra-install`, `astra-install-macos`, `astra-boot`, `astra-wait-linux`, `astra-polaris build` and `record`, `astra-nvidia build` | The Astra's Linux, over SSH | `sha256sum` |
-| `astra-desktop`, the other `astra-polaris` and `astra-nvidia` commands | macOS, over SSH | `python3` |
+| `astra-desktop`, `astra-picture`, the other `astra-polaris` and `astra-nvidia` commands | macOS, over SSH | `python3` |
 | `astra-power` | The BMC, IPMI over LAN | `ipmitool` |
 | `astra-console-log`, `astra-console-send` | The BMC's console, SSH on port 2200 | `sshpass`, `setsid`, `stdbuf`, `timeout` |
 | `astra-cycle` | All of the above but macOS | The same |
@@ -398,6 +399,8 @@ With a serial cable and no BMC, the scripts in the first two rows above still wo
 ## Desktop and GPU notes
 
 Run `astra-desktop` again whenever the Metal plug-in or the renderer changes: macOS only loads the exact builds that `astra-pack --desktop` trusted, and the screen stays black with an older plug-in. When that plug-in can draw OpenGL windows, `astra-pack` also adds the boot argument `malum_opengl=1`, which puts OpenGL on the card; `--extra-args=malum_opengl=0` leaves OpenGL on the CPU. The renderer logs to `/var/log/malum_gpud.log`. `astra-desktop` also turns off three of the user's agents that spin forever without an Apple Account here, about 6 CPUs between them: `imagent`, `axassetsd` and `intelligenceflowd`. To turn one back on, run `sudo launchctl enable user/501/com.apple.imagent` on macOS and log in again.
+
+About This Mac, System Settings and System Information show a picture of the Thelio Astra, which `astra-desktop` installs with `harness/astra-picture`. For another machine, put a square 1024-pixel PNG through `machines/make-icns.py` into `machines/NAME/picture.icns`, with a `LICENSE.md` beside it whose `> ` line becomes the bundle's copyright notice; without one, macOS keeps its generic picture. `harness/astra-picture remove` brings that back.
 
 Safari runs JavaScript with JavaScriptCore's JIT: Malum's EL1 shim emulates the instructions it uses that the Neoverse N1 lacks. Older images had a `local.malum-nojit` login agent and a locked reopen list instead; `astra-desktop` removes both. Without `malum_opengl=1`, OpenGL uses Apple's software renderer, because Apple's OpenGL-on-Metal layer rejects our older Metal plug-ins.
 
@@ -525,4 +528,4 @@ Each run writes `logs/NAME-YYYYMMDD-HHMMSS.log`. Pieces: `astra-power`, `astra-c
 
 ## License
 
-GPL-3.0-or-later, except code linked into Apple's kernel or processes, which is MIT. See [LICENSING.md](LICENSING.md) for dependencies and clean-room rules. Malum is MIT (© cam396). macOS itself is not included; you supply your own IPSW.
+GPL-3.0-or-later, except code linked into Apple's kernel or processes, which is MIT. See [LICENSING.md](LICENSING.md) for dependencies and clean-room rules. Malum is MIT (© cam396). The picture in `machines/astra/`, from Jeff Geerling's photo and made into an icon with help from [Cosmo](https://github.com/Cosmo), is CC BY-SA 4.0 and contains the System76 logo, by System76, Inc., from [system76/thelio](https://github.com/system76/thelio), recolored to white ([full notice](machines/astra/LICENSE.md)). All company and product names and logos are trademarks of their owners; this project is not affiliated with or endorsed by System76, Ampere or Apple. macOS itself is not included; you supply your own IPSW.
