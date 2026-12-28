@@ -293,30 +293,37 @@ The PRO W7700 (16 GB, RDNA3) in the Astra under macOS on 2026-12-23, run `bench-
 
 ### GPU: RX 9070 XT against Radeon PRO W7700
 
-The PowerColor RX 9070 XT (16 GB, RDNA4) in the Astra under macOS on 2026-12-24, run `bench-9070xt-20261224` in the boot of `navi48-mac-4`, with Windfall 2c9fe30 and the card's own power limit. The PRO W7700 column is from the table above. Both cards had the memory clock held high. Tokens per second, unless noted:
+The PowerColor RX 9070 XT (16 GB, RDNA4) in the Astra under macOS on 2026-12-24, run `bench-9070xt-20261224` in the boot of `navi48-mac-4`, with Windfall 2c9fe30 and the card's own power limit. The PRO W7700 column is from the table above. Both cards had the memory clock held high. The last column is the same RX 9070 XT on 2026-12-28 (runs in the boot of `rx9070b-2`, Windfall 75aa7a6), when macOS had 128 CPUs instead of 64, both times with 256 GiB. Tokens per second, unless noted:
 
-| Test | PRO W7700 16 GB | RX 9070 XT 16 GB |
-|---|---|---|
-| Llama 3.2 1B Q8_0, pp512 (stock kernel) | 3999.64 ± 21.74 | **7426.87 ± 160.04** |
-| Same, tg128 | 206.33 ± 1.08 | **273.86 ± 1.55** |
-| Llama 3.2 3B Instruct Q4_K_M, pp512 (`GCN=1`) | 1382.88 ± 3.03 | **2534.24 ± 2.15** |
-| Same, tg128 | 128.86 ± 0.05 | **182.80 ± 1.31** |
-| Same, pp4096 | 927.30 ± 3.61 | **1874.93 ± 2.24** |
-| Same, pp4096 + tg128 | 752.07 ± 0.23 | **1409.72 ± 2.96** |
-| Qwen4 35B A3B UD-Q4_K_M, `-ncmoe 33 -nopo 1 -t 24`, pp512 | 122.63 | **126.59 ± 0.44** |
-| Same, tg128 | 15.92 | **18.47 ± 0.01** |
-| Same, as many experts on the card as fit, pp512 / tg128 | 142.81 / 19.28 (`-ncmoe 21`) | **153.72** / **23.12** (`-ncmoe 19`) |
-| VRAM copy, radeonsi (read + written) | 407.6 GB/s | **708.3 and 746.7 GB/s** |
-| VRAM copy, Metal, 256 MiB | 209.7 GB/s | **301.5 GB/s** |
-| Multiply-add shader | 13,460–13,811 GFLOPS | **24,900–25,274 GFLOPS** |
-| Geekbench 7.1.2 Metal | 117190 | **158304** (a second run gave 157811) |
-| Desktop: window moves in 20 s (`move.js`), with the VGA copy | 3753, later 5440 to 5741 | 5654 and 5908 |
+| Test | PRO W7700 16 GB | RX 9070 XT 16 GB | RX 9070 XT, 2026-12-28, 128 CPUs |
+|---|---|---|---|
+| Llama 3.2 1B Q8_0, pp512 (stock kernel) | 3999.64 ± 21.74 | **7426.87 ± 160.04** | 7539.11 ± 155.67 |
+| Same, tg128 | 206.33 ± 1.08 | **273.86 ± 1.55** | 282.30 ± 1.31 |
+| Llama 3.2 3B Instruct Q4_K_M, pp512 (`GCN=1`) | 1382.88 ± 3.03 | **2534.24 ± 2.15** | 2598.04 ± 2.41 |
+| Same, tg128 | 128.86 ± 0.05 | **182.80 ± 1.31** | 190.36 ± 1.50 |
+| Same, pp4096 | 927.30 ± 3.61 | **1874.93 ± 2.24** | 1907.33 ± 3.09 |
+| Same, pp4096 + tg128 | 752.07 ± 0.23 | **1409.72 ± 2.96** | not run |
+| Qwen4 35B A3B UD-Q4_K_M, `-ncmoe 33 -nopo 1 -t 24`, pp512 | 122.63 | **126.59 ± 0.44** | 124.63 ± 0.36 |
+| Same, tg128 | 15.92 | **18.47 ± 0.01** | 18.41 ± 0.02 |
+| Same, as many experts on the card as fit, pp512 / tg128 | 142.81 / 19.28 (`-ncmoe 21`) | **153.72** / **23.12** (`-ncmoe 19`) | not run |
+| VRAM copy, radeonsi (read + written) | 407.6 GB/s | **708.3 and 746.7 GB/s** | not run |
+| VRAM copy, Metal, 256 MiB | 209.7 GB/s | **301.5 GB/s** | not run |
+| Multiply-add shader | 13,460–13,811 GFLOPS | **24,900–25,274 GFLOPS** | not run |
+| Geekbench 7.1.2 Metal | 117190 | **158304** (a second run gave 157811) | 161493 ([554977](https://browser.geekbench.com/v7/gpu/554977)); 160534 ([554995](https://browser.geekbench.com/v7/gpu/554995)) in a second run |
+| Desktop: window moves in 20 s (`move.js`), with the VGA copy | 3753, later 5440 to 5741 | 5654 and 5908 | not run |
 
 - **Prompt kernels:** pp512 with the stock one, `GCN=1` and `GCN=2`: 7426.87, 7162.57 and 6821.44 at 1B, 2226.70, 2537.45 and 2241.87 at 3B.
 - **Output is right:** 24 tokens match the CPU's text for 1B with every kernel, and for 3B with `GCN=1` and `GCN=2`. 3B with the stock kernel differs late in the sentence and still reads well, as on the other cards. Qwen4's text was not compared.
 - **Qwen4** has the second of two runs. `-ncmoe 18` stops with `GGML_ASSERT(buf_src) failed`, and 17 and 0 don't fit.
 - **Clocks:** with the memory clock on automatic, 3B gives 2552.97 / 182.38 (pp512 / tg128) against 2538.44 / 182.07 with it held, and the Metal copy 254.6 instead of 301.5 GB/s. The desktop idles at 14 W on automatic and 42 W held. Geekbench ran only with it held.
 - **Power:** up to 304 W, the card's own limit, and 88 °C at the hotspot in Llama; up to 150 W and 63 °C in Geekbench.
+- **2026-12-28, settings:** llama.cpp 3e09b63 with the patch of Windfall 75aa7a6, 3 repetitions, one run for each number in the table. `-t 8` for both Llama models, as on 2026-12-24; Qwen4 Q4_K_M with that day's flags (`GCN=1`, `--repack 0 -lm none`).
+- **CPU threads:** `llama-bench` starts 128 threads by default on 128 CPUs, which slows generation. 1B gives 7017.20 ± 163.33 (pp512), 5068.76 ± 27.73 (pp4096) and 196.21 ± 2.52 (tg128) then, against 7539.11, 5174.81 ± 6.10 and 282.30 with `-t 8`; 3B 2417.96 ± 1.35, 1881.05 ± 2.63 and 137.23 ± 3.64.
+- **1B with `GCN=1`, 2026-12-28:** 7498.34 ± 145.81, 5187.60 ± 4.87 and 283.30 ± 1.82 with `-t 8`, so no clear difference to the stock kernel.
+- **Qwen4 Q4_K_M with the stock kernel, 2026-12-28**, without `--repack 0 -lm none`: 111.96 ± 0.26, 112.56 ± 1.18 and 18.04 ± 0.01 (pp512, pp4096, tg128), then 133.11 ± 0.18, 128.66 ± 0.06 and 18.32 ± 0.00 in a second run.
+- **Qwen4 35B A3B UD-IQ2_XXS, 2026-12-28:** all layers on the card, `GGML_METAL_BF16=1 -lm none -t 8`: 1431.69 ± 7.62 (pp512) and 88.89 ± 0.16 (tg128). With 128 threads 1394.93 ± 8.20 and 1384.20 ± 19.97 (pp512, two runs), 76.77 ± 1.20 (tg128). pp4096 runs out of VRAM.
+- **Output, 2026-12-28:** as on 2026-12-24: 24 tokens match the CPU's for 1B with both kernels and for 3B with `GCN=1`; 3B with the stock kernel differs and reads well. Qwen4's text was not compared.
+- **Power, 2026-12-28:** 303 W and up to 87 °C at the hotspot during 3B, up to 154 W and 62 °C in Geekbench.
 
 ### GPU: GeForce RTX 3060 against RX 6700 XT
 
