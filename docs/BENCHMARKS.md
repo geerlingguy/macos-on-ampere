@@ -320,27 +320,27 @@ The PowerColor RX 9070 XT (16 GB, RDNA4) in the Astra under macOS on 2026-12-24,
 
 ### GPU: GeForce RTX 3060 against RX 6700 XT
 
-The first Nvidia card: a Dell RTX 3060 (12 GB) in the Astra under macOS on 2026-12-27, runs `nvidia-llama-3` and, for Qwen4, `nvidia-llama-4`, with Windfall 0292b92 and e39f1ee ([PR 246](https://github.com/geerlingguy/windfall/pull/246)), llama.cpp 3e09b63 and the clocks left to the card's firmware. The RX 6700 XT column is from the tables above, with its best prompt kernel (`GCN=2`). The desktop was on the card too. Tokens per second, unless noted:
+The first Nvidia card: a Dell RTX 3060 (12 GB) in the Astra under macOS on 2026-12-27, runs `nvidia-speed-10` and, for 4096 tokens and Qwen4, `nvidia-speed-11`, with the plug-in and the llama.cpp kernels of Windfall [PR 248](https://github.com/geerlingguy/windfall/pull/248) (`GGML_METAL_NVIDIA=1`), llama.cpp 3e09b63 and the clocks held high (`CLOCKS=max`). "Before" is `nvidia-llama-3` and, for Qwen4, `nvidia-llama-4`, with [PR 246](https://github.com/geerlingguy/windfall/pull/246), `GGML_METAL_MUL_MM_GCN=1` and the clocks left to the card's firmware. The RX 6700 XT column is from the tables above, with its best prompt kernel (`GCN=2`). The desktop was on the card too. Tokens per second, unless noted:
 
-| Test | RX 6700 XT 12 GB | RTX 3060 12 GB |
-|---|---|---|
-| Llama 3.2 1B Q8_0, pp512 (`GCN=1`) | **3056.45** | 1648.71 ± 0.10 |
-| Same, tg128 | **195.07** | 127.57 ± 0.52 |
-| Llama 3.2 3B Instruct Q4_K_M, pp512 (`GCN=1`) | **1179.51** | 656.18 ± 2.37 |
-| Same, tg128 | **123.82** | 59.25 ± 0.08 |
-| Same, pp4096 | **807.87** | 476.63 ± 1.34 |
-| Same, pp4096 + tg128 | not in this table | 368.19 ± 0.45 |
-| Qwen4 35B A3B UD-Q4_K_M, `-ncmoe 33 -nopo 1 -t 24`, pp512 | **123.49** | 82.42 ± 0.15 (one run) |
-| Same, tg128 | **18.60** | 16.04 ± 0.09 (one run) |
-| VRAM read, Metal | not in this table | 346–353 GB/s |
-| Geekbench 7.1.2 Metal | **119074** | none yet: Path Tracer stops the card |
+| Test | RX 6700 XT 12 GB | RTX 3060 12 GB | RTX 3060, before |
+|---|---|---|---|
+| Llama 3.2 1B Q8_0, pp512 | 3056.45 | **4460.29 ± 5.97** | 1648.71 |
+| Same, tg128 | **195.07** | 170.74 ± 0.10 | 127.57 |
+| Llama 3.2 3B Instruct Q4_K_M, pp512 | 1179.51 | **1706.31 ± 3.17** | 656.18 |
+| Same, tg128 | **123.82** | 113.27 ± 0.28 | 59.25 |
+| Same, pp4096 | 807.87 | **1471.36 ± 7.25** | 476.63 |
+| Same, pp4096 + tg128 | not in this table | 994.69 ± 2.28 | 368.19 |
+| Qwen4 35B A3B UD-Q4_K_M, `-ncmoe 33 -nopo 1 -t 24`, pp512 | **123.49** | 100.66 ± 0.21 (one run) | 82.42 |
+| Same, tg128 | **18.60** | 16.75 ± 0.03 (one run) | 16.04 |
+| VRAM read, Metal | not in this table | 346–353 GB/s | the same |
+| Geekbench 7.1.2 Metal | **119074** | none yet: Path Tracer fails | |
 
-- **Not tuned yet.** The card reads its memory at about 350 GB/s, and at 59 tokens/s the 3B uses only about a third of that.
-- **Before the fix** in PR 246 the compiler read quantized weights a byte at a time: 3B gave 269.27 at pp512 and 7.53 at tg128 (stock kernels, `nvidia-llama-2`).
-- **Prompt kernels:** with the build before the last (a814b47), 1B gave 960.19 at pp512 with the stock one and 1650.20 with `GCN=1`.
-- **Output:** 24 tokens match the CPU's text for 1B with both kernels and for 3B with `GCN=1`. 3B with the stock kernel differs late in the sentence, as on the other cards. Qwen4's text was not compared.
+- **What helped:** loads that don't wait for each other, the card's matrix instruction for prompts and attention, kernels that read quantized rows in few large pieces, and dispatches that overlap.
+- **Writing tokens is limited by the memory.** One 3B token reads 2.0 GB of weights, which takes 5.9 ms at the 340 GB/s that the largest matrix reaches. A token takes 8.8 ms. Small matrices are furthest from full speed.
+- **Q8_0 needs its own group count:** llama.cpp counts its rows per threadgroup, those of Q4_K and Q6_K per SIMD-group. Until that was right, half the work went past the end of each matrix and the 1B wrote 105 tokens/s.
+- **Output:** 48 tokens, chosen greedily, are the same as with stock llama.cpp for 1B and 3B. Qwen4's text was not compared.
 - **Qwen4** needs a 6.3 GB block of the card's memory. It got one right after a boot, and not later with apps open.
-- **Geekbench:** eight workloads finish, then Path Tracer stops the card, in 2 of 2 tries. Nothing was uploaded.
+- **Geekbench:** eight workloads finish, then Path Tracer fails its own check of the picture, and often stops the card. Nothing was uploaded.
 
 ### GPU: the same RX 9070 XT on an M4 Mac mini
 
