@@ -101,9 +101,11 @@ void start_driver(IOService *nub) {
         return;
     }
     const bool nvidia = (g_real[0] & 0xFFFFu) == 0x10DEu; /* no driver yet: windfall-nvidia starts it by hand */
+    /* Workstation Blackwell cards have 64 MiB of registers; everything Windfall uses is in the first 16 */
+    if (nvidia && regsSize > 16u << 20) regsSize = 16u << 20;
     const int vramBar = bar_at(vram), regsBar = bar_at(regs);
     if (vramBar < 0 || regsBar < 0 || (g_real[12] & ~0x7FFu) != rom || romSize > (1u << 20) ||
-        regsSize > (nvidia ? 16u << 20 : 1u << 20)) {
+        (!nvidia && regsSize > 1u << 20)) {
         klog("[ALTRA-GPU] BARs %#llx/%#llx/%#llx not at the config's addresses: no driver\n",
              static_cast<unsigned long long>(vram), static_cast<unsigned long long>(regs),
              static_cast<unsigned long long>(rom));
