@@ -74,6 +74,10 @@ if ! air_sum | cmp -s - mesa/src/compiler/air/.air.patch.sha; then
   rm -rf mesa/src/compiler/air && mv mesa/src/compiler/air.new mesa/src/compiler/air
 fi
 
+# As in Windfall's renderer/test/test_app_copies.sh: a hint from air-draws.patch, which this front end leaves alone
+grep -q fragment_same mesa/src/compiler/air/air_metal.h ||
+  perl -0pi -e 's/^\tunsigned primitive;/\tint fragment_same;\n$&/m or die "air_metal.h: no primitive\n"' mesa/src/compiler/air/air_metal.h
+
 includes="-I$metal/rwa -I$metal -I$wf/compiler -Imesa/src/compiler/air"
 for d in include src src/gallium/include src/gallium/auxiliary src/gallium/winsys/sw src/gallium/winsys \
          src/gallium/drivers src/compiler src/compiler/nir; do includes+=" -Imesa/$d"; done
@@ -84,7 +88,7 @@ compile() {
   defs=$(ninja -C "$b" -t commands src/gallium/drivers/llvmpipe/libllvmpipe.a | awk '/lp_screen.c.o/ && !n++' |
          grep -oE "'-D[^']*'|-D[^ ']+" | grep -v PACKAGE_VERSION | sort -u | tr '\n' ' ')
   for f in "$@"; do
-    eval "$cc $defs -DTARGET_ALTRA=1 -DGALLIUM_LLVMPIPE -DGALLIUM_SOFTPIPE $includes -I$b/src -I$b/src/util \
+    eval "$cc $defs -DTARGET_ALTRA=1 '-Drwa_dispatch_from(kernel, buffer, at)=0' '-Drwa_same_pass(device)=(void)0' '-Drwa_targets_done(device)=(void)0' '-Drwa_threaded(on)=(void)0' '-Drwa_compute_reaches(kernel)=1' '-Drwa_render_reaches(render, fragment)=1' '-Drwa_compute_copies_bytes(kernel)=0' '-Drwa_picture_create(device)=NULL' '-Drwa_picture_begin(picture, texture)=-1' '-Drwa_picture_wait(picture, bytes, stride, why, size)=-1' '-Drwa_picture_end(picture)=(void)0' -DGALLIUM_LLVMPIPE -DGALLIUM_SOFTPIPE $includes -I$b/src -I$b/src/util \
       -I$b/src/compiler -I$b/src/compiler/nir -I$b/src/gallium/auxiliary -O2 -g -std=gnu11 -w -fno-math-errno \
       -fno-trapping-math -fno-sanitize=all $llvm_headers -c '$f' -o '$out/$(basename "$f" .c).o'"
   done

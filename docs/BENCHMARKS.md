@@ -9,7 +9,7 @@ macOS 27.2.1 (26B131) on the Astra (Ampere Altra Max, 128 Neoverse N1 cores, of 
 | Geekbench 7.1.2 CPU, multi-core | 1883 | 17112 | **23633** | `bench-gb7-cpu-20261220-0859`, `bench-gb7-cpu64-hide-20261220-1314` ([1141333](https://browser.geekbench.com/v7/cpu/1141333)) |
 | Cinebench 2026, multi-thread | 589 | not run | **11298** | `bench-cb-cpux64-noam-20261220-1124` |
 | Cinebench 2026, single-thread | 165 | not run | **206** | `bench-cb-cpu1-64-20261220-1140` |
-| Geekbench 7.1.2 Metal | 219 (V3D), 25463 (RX 580, [536374](https://browser.geekbench.com/v7/gpu/536374)), 90340 (RX 6700 XT, [538681](https://browser.geekbench.com/v7/gpu/538681)), 93373 (PRO W7700, [540574](https://browser.geekbench.com/v7/gpu/540574)) | crashed (RX 460) | **4682** (RX 580, no power limit), **119074** (RX 6700 XT), **117190** (PRO W7700), **158304** (RX 9070 XT) | `bench-gb7-gpu-rx460-20261220-0906`, `shared-1-20261222-133018` ([533753](https://browser.geekbench.com/v7/gpu/533753)), `navi-si-29` ([536071](https://browser.geekbench.com/v7/gpu/536071)), `bench-w7700-20261223-1938` ([537853](https://browser.geekbench.com/v7/gpu/537853)), `bench-9070xt-20261224` ([540763](https://browser.geekbench.com/v7/gpu/540763)) |
+| Geekbench 7.1.2 Metal | 219 (V3D), 25463 (RX 580, [536374](https://browser.geekbench.com/v7/gpu/536374)), 94220 (RX 6700 XT, [554843](https://browser.geekbench.com/v7/gpu/554843)), 134044 (RX 9070 XT, [554714](https://browser.geekbench.com/v7/gpu/554714)), 93373 (PRO W7700, [540574](https://browser.geekbench.com/v7/gpu/540574)) | crashed (RX 460) | **4682** (RX 580, no power limit), **119074** (RX 6700 XT), **117190** (PRO W7700), **161493** (RX 9070 XT, 128 CPUs; 158304 with 64) | `bench-gb7-gpu-rx460-20261220-0906`, `shared-1-20261222-133018` ([533753](https://browser.geekbench.com/v7/gpu/533753)), `navi-si-29` ([536071](https://browser.geekbench.com/v7/gpu/536071)), `bench-w7700-20261223-1938` ([537853](https://browser.geekbench.com/v7/gpu/537853)), `bench-9070xt-20261224` ([540763](https://browser.geekbench.com/v7/gpu/540763)), `rx9070b-2` ([554977](https://browser.geekbench.com/v7/gpu/554977)) |
 
 With 126 CPUs and 500 GiB (an experiment, see [KERNEL.md](KERNEL.md)), Geekbench 7.1.2 CPU scores 1005 single-core and **20173** multi-core, 15% less than with 64 CPUs and 256 GiB ([1167880](https://browser.geekbench.com/v7/cpu/1167880), one run, `bench-gb7-cpu126-20261224` on boot `cores126-ram500c-desk-20261224-084355`). Why was not measured. HPL gains from the same CPUs ([HPL.md](HPL.md)).
 
@@ -293,30 +293,37 @@ The PRO W7700 (16 GB, RDNA3) in the Astra under macOS on 2026-12-23, run `bench-
 
 ### GPU: RX 9070 XT against Radeon PRO W7700
 
-The PowerColor RX 9070 XT (16 GB, RDNA4) in the Astra under macOS on 2026-12-24, run `bench-9070xt-20261224` in the boot of `navi48-mac-4`, with Windfall 2c9fe30 and the card's own power limit. The PRO W7700 column is from the table above. Both cards had the memory clock held high. Tokens per second, unless noted:
+The PowerColor RX 9070 XT (16 GB, RDNA4) in the Astra under macOS on 2026-12-24, run `bench-9070xt-20261224` in the boot of `navi48-mac-4`, with Windfall 2c9fe30 and the card's own power limit. The PRO W7700 column is from the table above. Both cards had the memory clock held high. The last column is the same RX 9070 XT on 2026-12-28 (runs in the boot of `rx9070b-2`, Windfall 75aa7a6), when macOS had 128 CPUs instead of 64, both times with 256 GiB. Tokens per second, unless noted:
 
-| Test | PRO W7700 16 GB | RX 9070 XT 16 GB |
-|---|---|---|
-| Llama 3.2 1B Q8_0, pp512 (stock kernel) | 3999.64 ± 21.74 | **7426.87 ± 160.04** |
-| Same, tg128 | 206.33 ± 1.08 | **273.86 ± 1.55** |
-| Llama 3.2 3B Instruct Q4_K_M, pp512 (`GCN=1`) | 1382.88 ± 3.03 | **2534.24 ± 2.15** |
-| Same, tg128 | 128.86 ± 0.05 | **182.80 ± 1.31** |
-| Same, pp4096 | 927.30 ± 3.61 | **1874.93 ± 2.24** |
-| Same, pp4096 + tg128 | 752.07 ± 0.23 | **1409.72 ± 2.96** |
-| Qwen4 35B A3B UD-Q4_K_M, `-ncmoe 33 -nopo 1 -t 24`, pp512 | 122.63 | **126.59 ± 0.44** |
-| Same, tg128 | 15.92 | **18.47 ± 0.01** |
-| Same, as many experts on the card as fit, pp512 / tg128 | 142.81 / 19.28 (`-ncmoe 21`) | **153.72** / **23.12** (`-ncmoe 19`) |
-| VRAM copy, radeonsi (read + written) | 407.6 GB/s | **708.3 and 746.7 GB/s** |
-| VRAM copy, Metal, 256 MiB | 209.7 GB/s | **301.5 GB/s** |
-| Multiply-add shader | 13,460–13,811 GFLOPS | **24,900–25,274 GFLOPS** |
-| Geekbench 7.1.2 Metal | 117190 | **158304** (a second run gave 157811) |
-| Desktop: window moves in 20 s (`move.js`), with the VGA copy | 3753, later 5440 to 5741 | 5654 and 5908 |
+| Test | PRO W7700 16 GB | RX 9070 XT 16 GB | RX 9070 XT, 2026-12-28, 128 CPUs |
+|---|---|---|---|
+| Llama 3.2 1B Q8_0, pp512 (stock kernel) | 3999.64 ± 21.74 | **7426.87 ± 160.04** | 7539.11 ± 155.67 |
+| Same, tg128 | 206.33 ± 1.08 | **273.86 ± 1.55** | 282.30 ± 1.31 |
+| Llama 3.2 3B Instruct Q4_K_M, pp512 (`GCN=1`) | 1382.88 ± 3.03 | **2534.24 ± 2.15** | 2598.04 ± 2.41 |
+| Same, tg128 | 128.86 ± 0.05 | **182.80 ± 1.31** | 190.36 ± 1.50 |
+| Same, pp4096 | 927.30 ± 3.61 | **1874.93 ± 2.24** | 1907.33 ± 3.09 |
+| Same, pp4096 + tg128 | 752.07 ± 0.23 | **1409.72 ± 2.96** | not run |
+| Qwen4 35B A3B UD-Q4_K_M, `-ncmoe 33 -nopo 1 -t 24`, pp512 | 122.63 | **126.59 ± 0.44** | 124.63 ± 0.36 |
+| Same, tg128 | 15.92 | **18.47 ± 0.01** | 18.41 ± 0.02 |
+| Same, as many experts on the card as fit, pp512 / tg128 | 142.81 / 19.28 (`-ncmoe 21`) | **153.72** / **23.12** (`-ncmoe 19`) | not run |
+| VRAM copy, radeonsi (read + written) | 407.6 GB/s | **708.3 and 746.7 GB/s** | not run |
+| VRAM copy, Metal, 256 MiB | 209.7 GB/s | **301.5 GB/s** | not run |
+| Multiply-add shader | 13,460–13,811 GFLOPS | **24,900–25,274 GFLOPS** | not run |
+| Geekbench 7.1.2 Metal | 117190 | **158304** (a second run gave 157811) | 161493 ([554977](https://browser.geekbench.com/v7/gpu/554977)); 160534 ([554995](https://browser.geekbench.com/v7/gpu/554995)) in a second run |
+| Desktop: window moves in 20 s (`move.js`), with the VGA copy | 3753, later 5440 to 5741 | 5654 and 5908 | not run |
 
 - **Prompt kernels:** pp512 with the stock one, `GCN=1` and `GCN=2`: 7426.87, 7162.57 and 6821.44 at 1B, 2226.70, 2537.45 and 2241.87 at 3B.
 - **Output is right:** 24 tokens match the CPU's text for 1B with every kernel, and for 3B with `GCN=1` and `GCN=2`. 3B with the stock kernel differs late in the sentence and still reads well, as on the other cards. Qwen4's text was not compared.
 - **Qwen4** has the second of two runs. `-ncmoe 18` stops with `GGML_ASSERT(buf_src) failed`, and 17 and 0 don't fit.
 - **Clocks:** with the memory clock on automatic, 3B gives 2552.97 / 182.38 (pp512 / tg128) against 2538.44 / 182.07 with it held, and the Metal copy 254.6 instead of 301.5 GB/s. The desktop idles at 14 W on automatic and 42 W held. Geekbench ran only with it held.
 - **Power:** up to 304 W, the card's own limit, and 88 °C at the hotspot in Llama; up to 150 W and 63 °C in Geekbench.
+- **2026-12-28, settings:** llama.cpp 3e09b63 with the patch of Windfall 75aa7a6, 3 repetitions, one run for each number in the table. `-t 8` for both Llama models, as on 2026-12-24; Qwen4 Q4_K_M with that day's flags (`GCN=1`, `--repack 0 -lm none`).
+- **CPU threads:** `llama-bench` starts 128 threads by default on 128 CPUs, which slows generation. 1B gives 7017.20 ± 163.33 (pp512), 5068.76 ± 27.73 (pp4096) and 196.21 ± 2.52 (tg128) then, against 7539.11, 5174.81 ± 6.10 and 282.30 with `-t 8`; 3B 2417.96 ± 1.35, 1881.05 ± 2.63 and 137.23 ± 3.64.
+- **1B with `GCN=1`, 2026-12-28:** 7498.34 ± 145.81, 5187.60 ± 4.87 and 283.30 ± 1.82 with `-t 8`, so no clear difference to the stock kernel.
+- **Qwen4 Q4_K_M with the stock kernel, 2026-12-28**, without `--repack 0 -lm none`: 111.96 ± 0.26, 112.56 ± 1.18 and 18.04 ± 0.01 (pp512, pp4096, tg128), then 133.11 ± 0.18, 128.66 ± 0.06 and 18.32 ± 0.00 in a second run.
+- **Qwen4 35B A3B UD-IQ2_XXS, 2026-12-28:** all layers on the card, `GGML_METAL_BF16=1 -lm none -t 8`: 1431.69 ± 7.62 (pp512) and 88.89 ± 0.16 (tg128). With 128 threads 1394.93 ± 8.20 and 1384.20 ± 19.97 (pp512, two runs), 76.77 ± 1.20 (tg128). pp4096 runs out of VRAM.
+- **Output, 2026-12-28:** as on 2026-12-24: 24 tokens match the CPU's for 1B with both kernels and for 3B with `GCN=1`; 3B with the stock kernel differs and reads well. Qwen4's text was not compared.
+- **Power, 2026-12-28:** 303 W and up to 87 °C at the hotspot during 3B, up to 154 W and 62 °C in Geekbench.
 
 ### GPU: GeForce RTX 3060 against RX 6700 XT
 
@@ -333,15 +340,15 @@ The first Nvidia card: a Dell RTX 3060 (12 GB) in the Astra under macOS on 2026-
 | Qwen4 35B A3B UD-Q4_K_M, `-ncmoe 33 -nopo 1 -t 24`, pp512 | **123.49** | 100.66 ± 0.21 (one run) | 82.42 |
 | Same, tg128 | **18.60** | 16.75 ± 0.03 (one run) | 16.04 |
 | VRAM read, Metal | not in this table | 346–353 GB/s | the same |
-| Geekbench 7.1.2 Metal | **119074** | 74222 (2026-12-28, below) | 56174 |
+| Geekbench 7.1.2 Metal | **119074** | 79398 (2026-12-28, below) | 56174 |
 
 - **What helped:** loads that don't wait for each other, the card's matrix instruction for prompts and attention, kernels that read quantized rows in few large pieces, and dispatches that overlap.
 - **Writing tokens is limited by the memory.** One 3B token reads 2.0 GB of weights, which takes 5.9 ms at the 340 GB/s that the largest matrix reaches. A token takes 8.8 ms. Small matrices are furthest from full speed.
 - **Q8_0 needs its own group count:** llama.cpp counts its rows per threadgroup, those of Q4_K and Q6_K per SIMD-group. Until that was right, half the work went past the end of each matrix and the 1B wrote 105 tokens/s.
 - **Output:** 48 tokens, chosen greedily, are the same as with stock llama.cpp for 1B and 3B. Qwen4's text was not compared.
 - **Qwen4** needs a 6.3 GB block of the card's memory. It got one right after a boot, and not later with apps open.
-- **Geekbench on 2026-12-28:** the first complete run gave 56,174 ([552692](https://browser.geekbench.com/v7/gpu/552692)), once Path Tracer no longer wrote past a buffer (Windfall [PR 259](https://github.com/geerlingguy/windfall/pull/259)). Cheaper addresses and loops and whole vectors gave 68,425 ([552897](https://browser.geekbench.com/v7/gpu/552897)); constant buffers in the card's cache and handlers that don't wait, 71,636 ([553213](https://browser.geekbench.com/v7/gpu/553213)) and 70,992 ([553225](https://browser.geekbench.com/v7/gpu/553225), runs `nvidia-part4-5` and `-6`); shorter loops, 74,222 ([553600](https://browser.geekbench.com/v7/gpu/553600), run `nvidia-part4-10`).
-- **llama.cpp with those plug-ins** (`nvidia-part4-5` and `-6`): 3B 1701 at pp512, 1464 at pp4096 and 113.8 at tg128; 1B 4239 and 174.6.
+- **Geekbench on 2026-12-28:** the first complete run gave 56,174 ([552692](https://browser.geekbench.com/v7/gpu/552692)), once Path Tracer no longer wrote past a buffer (Windfall [PR 259](https://github.com/geerlingguy/windfall/pull/259)). Cheaper addresses and loops and whole vectors gave 68,425 ([552897](https://browser.geekbench.com/v7/gpu/552897)); constant buffers in the card's cache and handlers that don't wait, 71,636 ([553213](https://browser.geekbench.com/v7/gpu/553213)) and 70,992 ([553225](https://browser.geekbench.com/v7/gpu/553225), runs `nvidia-part4-5` and `-6`); shorter loops, 74,222 ([553600](https://browser.geekbench.com/v7/gpu/553600), run `nvidia-part4-10`); more threads on each core at once, better instruction order and guarded loads in one piece, 79,398 ([554743](https://browser.geekbench.com/v7/gpu/554743), run `nvidia-speed-6-1`, Windfall [PR 301](https://github.com/geerlingguy/windfall/pull/301)).
+- **llama.cpp with those plug-ins** (`nvidia-part4-5` and `-6`): 3B 1701 at pp512, 1464 at pp4096 and 113.8 at tg128; 1B 4239 and 174.6. In `nvidia-speed-6-1`, with the apps closed: 3B 1784, 1529 and 114.8; 1B 4543 and 174.0. The plug-in before it gave 3B 1725, 1465 and 113.4 the same way.
 
 ### GPU: the same RX 9070 XT on an M4 Mac mini
 
@@ -386,6 +393,142 @@ Geekbench 7.1.2 Metal on a stock M4 Mac mini (32 GB, macOS 27.2.1) with the card
 - **Heat:** the card's hot spot was at 89 °C at the end of a 3B run, and its board drew up to 303 W.
 - **Qwen4** ran with `-ngl 99` and no layers' experts on the CPU. This version (23.4 GB) is much smaller and less accurate than the Astra's UD-Q4_K_M.
 
+### The PRO W7700 in the same M4 Mac mini
+
+Measured on 2026-12-28 in the same dock, through a local build of Windfall (`53e87c4`: master `fe2e5fa` with PRs 278 and 279).
+
+| Test | PRO W7700 in the dock | RX 9070 XT in the dock | M4's own GPU (10 cores) |
+|---|---:|---:|---:|
+| Geekbench 7.1.2 Metal | 157198 ([554371](https://browser.geekbench.com/v7/gpu/554371)) | 225756 | 55821 |
+| Llama 3.2 1B Q8_0, pp512 | 7724.05 | 7535.85 | 1670.58 |
+| Same, tg128 | 238.72 | 300.51 | 71.94 |
+| Llama 3.2 3B Q4_K_M, pp512 | 2268.07 | 2584.13 | 555.12 |
+| Same, tg128 | 147.64 | 199.39 | 45.92 |
+| Godot's third-person shooter demo, 1280x720 window (fps) | 66 | 79 | 100 |
+
+- **Geekbench:** the memory clock was held high. A second run gave 156849 ([554375](https://browser.geekbench.com/v7/gpu/554375)). Both logs name the PRO W7700, and it was up to 76% busy.
+- **llama.cpp:** 3e09b63 with Windfall's patch, `-ngl 99 -p 512 -n 128 -r 5`, and on the card `WINDFALL_DEFAULT_DEVICE=1 GGML_METAL_SIMDGROUP_MM=1 GGML_METAL_SIMDGROUP_REDUCTION=1 GGML_METAL_NO_RESIDENCY=1 GGML_METAL_MUL_MM_WMMA=1`. The table has the average of two runs, which agree within 1%, with the memory clock on automatic. A third run, after the 3D tests, was about 2% slower (3B 2232.18 and 145.50, 1B 7569.94 and 235.47); holding the memory clock high gained nothing after that.
+- **30 minutes of Godot**, full screen on the card's own monitor at 1280x720: 67.3 fps on average, with no slowdown over time. At most 107 W and 90 °C at the hot spot; the card's limits are 150 W and 105 °C.
+- **vkQuake**, full screen there with vsync: 59.5 fps.
+- **Not run:** pp4096 and Qwen4.
+
+### The RX 6700 XT in the same M4 Mac mini
+
+Measured on 2026-12-28 in the same dock, through Windfall `a98ef73`. A short test, without a long run.
+
+| Test | RX 6700 XT in the dock | PRO W7700 in the dock | RX 9070 XT in the dock | M4's own GPU (10 cores) |
+|---|---:|---:|---:|---:|
+| Geekbench 7.1.2 Metal | 137433 ([554414](https://browser.geekbench.com/v7/gpu/554414)) | 157198 | 225756 | 55821 |
+| Llama 3.2 1B Q8_0, pp512 | 3060.16 | 7724.05 | 7535.85 | 1670.58 |
+| Same, tg128 | 202.12 | 238.72 | 300.51 | 71.94 |
+| Llama 3.2 3B Q4_K_M, pp512 | 1180.13 | 2268.07 | 2584.13 | 555.12 |
+| Same, tg128 | 127.66 | 147.64 | 199.39 | 45.92 |
+| Godot's third-person shooter demo, 1280x720 window (fps) | 69 | 66 | 79 | 100 |
+
+- **Geekbench:** the memory clock was held high. A second run gave 137397 ([554419](https://browser.geekbench.com/v7/gpu/554419)). Both results name the RX 6700 XT, and it was up to 99% busy.
+- **llama.cpp:** 3e09b63 with Windfall's patch, `-ngl 99 -p 512 -n 128 -r 5`, and on the card `WINDFALL_DEFAULT_DEVICE=1 GGML_METAL_SIMDGROUP_MM=1 GGML_METAL_SIMDGROUP_REDUCTION=1 GGML_METAL_NO_RESIDENCY=1 GGML_METAL_MUL_MM_GCN=2`. The table has the average of two runs, which agree within 2%, with the memory clock on automatic. `GCN=1` was slower at pp512 (3B 1072.99, 1B 2908.55), and so was llama.cpp's own kernel (1053.49 and 3009.81). Text generation is the same with all three.
+- **Godot:** by turns with the M4, which reached 97 fps that day. Windfall logged "VRAM is full" in each run on the card and put some buffers in the Mac's memory; the cause isn't known yet.
+- **Power and heat:** 15 to 16 W idle, at most 240 W and 87 °C at the hot spot.
+- **Not run:** pp4096, Qwen4 and vkQuake. The card's own monitor isn't supported on a Mac yet.
+
+| Geekbench 7.1.2 Metal, score per workload | Run 1 | Run 2 |
+|---|---:|---:|
+| Background Blur | 103157 | 103084 |
+| Face Tracking | 188608 | 188579 |
+| Super Resolution | 170318 | 170538 |
+| Horizon Detection | 137214 | 137248 |
+| Photo Filter | 148733 | 148746 |
+| Video Filter | 115415 | 115236 |
+| RAW | 176109 | 176139 |
+| Feature Matching | 154035 | 153992 |
+| Path Tracer | 74696 | 74603 |
+| Particle Physics | 142110 | 142113 |
+| Fluid Simulation | 146992 | 146874 |
+
+### The RX 580 in the same M4 Mac mini
+
+Measured on 2026-12-28 in the same dock, through Windfall [PR 288](https://github.com/geerlingguy/windfall/pull/288), which lets a Polaris card start on a stock Mac. A short test, without a long run.
+
+| Test | RX 580 in the dock | RX 6700 XT in the dock | M4's own GPU (10 cores) |
+|---|---:|---:|---:|
+| Geekbench 7.1.2 Metal | 45841 ([554503](https://browser.geekbench.com/v7/gpu/554503)) | 137433 | 55821 |
+| Llama 3.2 1B Q8_0, pp512 | 1268.82 | 3060.16 | 1670.58 |
+| Same, tg128 | 126.00 | 202.12 | 71.94 |
+| Llama 3.2 3B Q4_K_M, pp512 | 424.05 | 1180.13 | 555.12 |
+| Same, tg128 | 64.07 | 127.66 | 45.92 |
+
+- **Card:** Sapphire, 8 GB, 1002:67df revision e7, PCIe 3.0 x4. Its VBIOS allows at most 1200 MHz for the engine.
+- **Geekbench:** the memory clock was on automatic, because an RX 580 dropped off the bus in the Pi 5's dock with it held high. The other cards' was held high. A first run gave 45734 ([554500](https://browser.geekbench.com/v7/gpu/554500)).
+- **llama.cpp:** the same build and settings as for the RX 6700 XT, with `GGML_METAL_MUL_MM_GCN=1`. The table has the average of two runs, which agree within 1%. llama.cpp's own kernel was slower at pp512 (3B 305.97, 1B 795.13). Text generation is the same with both.
+- **Textures:** 35 of 159 Metal checks failed at first, all with textures, because nothing had set the card's tiling tables. With amdgpu's values, written by hand, all pass. Geekbench ran after that, llama.cpp before; it uses no textures. `gfx-init` now writes them itself: after a fresh start the same day, all checks passed.
+- **Power and heat:** 35 to 36 W idle, at most 156 W and 64 °C.
+- **Not run:** 3D, which needs a recording of the card from Linux, the card's own monitor, pp4096 and Qwen4.
+
+| Geekbench 7.1.2 Metal, score per workload | Run 1 | Run 2 |
+|---|---:|---:|
+| Background Blur | 35361 | 35364 |
+| Face Tracking | 83698 | 83820 |
+| Super Resolution | 108020 | 108317 |
+| Horizon Detection | 56252 | 56329 |
+| Photo Filter | 33268 | 33281 |
+| Video Filter | 43945 | 43802 |
+| RAW | 71190 | 71225 |
+| Feature Matching | 47706 | 46708 |
+| Path Tracer | 16916 | 17649 |
+| Particle Physics | 35231 | 35246 |
+| Fluid Simulation | 34403 | 34432 |
+
+### The RX 460 in the same M4 Mac mini
+
+Measured on 2026-12-28 in the same dock, through Windfall [PR 300](https://github.com/geerlingguy/windfall/pull/300), which lets a Polaris 11 card start on a stock Mac. A short test, without a long run.
+
+| Test | RX 460 in the dock | RX 580 in the dock | M4's own GPU (10 cores) |
+|---|---:|---:|---:|
+| Geekbench 7.1.2 Metal | 23329 ([554783](https://browser.geekbench.com/v7/gpu/554783)) | 45841 | 55821 |
+| Llama 3.2 1B Q8_0, pp512 | 545.01 | 1268.82 | 1670.58 |
+| Same, tg128 | 62.12 | 126.00 | 71.94 |
+| Llama 3.2 3B Q4_K_M, pp512 | 202.38 | 424.05 | 555.12 |
+| Same, tg128 | 30.94 | 64.07 | 45.92 |
+
+- **Card:** 4 GB, 14 compute units, 1002:67ef revision cf, subsystem 1682:9460, PCIe 3.0 x4. Its VBIOS allows at most 1220 MHz for the engine and 50 W.
+- **Geekbench:** the table's run had the memory clock held high (1750 MHz); the RX 580's was on automatic. On automatic the RX 460 gave 16000 ([554774](https://browser.geekbench.com/v7/gpu/554774)), with the memory at 300 MHz in 21 of 35 readings.
+- **llama.cpp:** the same settings as for the RX 580, with `GGML_METAL_MUL_MM_GCN=1`, but the memory clock held high. The table has the average of two runs, which agree within 1%. On automatic, prompts are slower (3B 161.53, 1B 423.88), because the memory stays at 300 MHz for most of the 3B prompt; text generation is the same. llama.cpp's own kernel, tried only on automatic, was slower still at pp512 (3B 126.59, 1B 321.64). 200 tokens from the 3B model match the M4's.
+- **Metal checks:** 158 passed, none failed, 3 skipped.
+- **Power and heat:** 6.5 to 9 W idle, at most 50 W and 61 °C. In llama.cpp the power limit keeps the engine at 1117 to 1179 MHz.
+- **Not run:** 3D, which needs a recording of the card from Linux, the card's own monitor, pp4096 and Qwen4.
+
+| Geekbench 7.1.2 Metal, score per workload | Memory clock held high | On automatic |
+|---|---:|---:|
+| Background Blur | 23385 | 18181 |
+| Face Tracking | 41110 | 29403 |
+| Super Resolution | 57173 | 54588 |
+| Horizon Detection | 29087 | 14966 |
+| Photo Filter | 31347 | 11455 |
+| Video Filter | 20838 | 9958 |
+| RAW | 29035 | 13598 |
+| Feature Matching | 20076 | 19868 |
+| Path Tracer | 8048 | 5613 |
+| Particle Physics | 14937 | 15281 |
+| Fluid Simulation | 15222 | 15239 |
+
+### The RTX 3060 in the same M4 Mac mini
+
+Measured on 2026-12-28 in the same dock with the 12 GB card that was in the Astra, through Windfall [PR 306](https://github.com/geerlingguy/windfall/pull/306), which starts an Nvidia card on a stock Mac. A short test, without a long run.
+
+| Test | RTX 3060 in the dock | RTX 3060 in the Altra | M4's own GPU (10 cores) |
+|---|---:|---:|---:|
+| Geekbench 7.1.2 Metal | 88869 ([554923](https://browser.geekbench.com/v7/gpu/554923)) | 79398 | 55821 |
+| Llama 3.2 1B Q8_0, pp512 | 4562 | 4543 | 1670.58 |
+| Same, tg128 | 174.2 | 174.0 | 71.94 |
+| Llama 3.2 3B Q4_K_M, pp512 | 1800 | 1784 | 555.12 |
+| Same, tg128 | 117.2 | 114.8 | 45.92 |
+
+- **Card:** Dell, `10de:2503`, PCIe 4.0 x4. The CPU reaches 204 MiB of its memory over the dock. Clocks held high (`windfall-mac start --clocks max`).
+- **Geekbench:** a second run gave 88845 ([554931](https://browser.geekbench.com/v7/gpu/554931)). The Altra's score is from before Windfall had scratch memory for Nvidia cards ([PR 305](https://github.com/geerlingguy/windfall/pull/305)), so the difference isn't only the computer's.
+- **llama.cpp:** 3e09b63 with Windfall's patch and `GGML_METAL_NVIDIA=1`, the faster of two rounds, which agree within 1%, before PR 305 was merged in. With it, one round of 3B gave 1785 and 117.0. 100 tokens from both models match the M4's.
+- **Metal checks:** 164 passed, none failed, 1 skipped (AMD's matrix instruction).
+- **Not run:** 3D and the card's own monitor, which Windfall can't do with an Nvidia card on a Mac yet, sleep, pp4096 and Qwen4. No power or temperature readings.
+
 ### Charts
 
 [charts/index.html](charts/index.html) draws one bar chart per benchmark from these tables and published results for other machines (M4 Max, MacBook Neo, HPL from [top500-benchmark](https://github.com/geerlingguy/top500-benchmark), `llama-bench` from [ai-benchmarks](https://github.com/geerlingguy/ai-benchmarks)), each with its source. Its "Download PNG" buttons save 3840×2160 images in the style of sbc-reviews' charts. "Download all PNGs" saves every chart in one zip file.
@@ -398,7 +541,7 @@ Logs are in `logs/` on the harness machine (not committed). JetKVM screenshots o
 - **Cinebench single-thread is one pass of the same scene on one core:** 1844 s (30.7 min) here, for 205.85. That's 1.25 times the Pi 5's 165, close to the ratio of their clocks (3.0 GHz against the Pi's stock 2.4).
 - **A window drawing during a run costs a little.** With Activity Monitor's CPU History open (64 graphs updating), Cinebench scored 11163 (`bench-cb-cpux64-20261220-1106`), with passes of 107–108 s. With it closed: 11298, passes of 106 s. The table uses the run with nothing open.
 - **Geekbench uploads.** Geekbench Browser drops results from pre-release hardware and answers with ID 0 ("Pre-Release Hardware Blocked"). Three things say "pre-release" here, and all three are changed: `hw.engineering_sample` (1 unless the kernel boots with `-engineering_sample_hide_status`, which `pack_altra.py` now always passes), `effective-production-status-ap` in `/chosen` (0 in the Apple VM device tree; `sysinfo_altra.cpp` sets 1) and the primary network interface (Geekbench hashes its MAC address into the result's ID; `sysinfo_altra.cpp` marks en0). With only the last two, results still came back as ID 0 (boot 86). With all three, both runs on boot 87 were kept: https://browser.geekbench.com/v7/cpu/1141284 from the GUI (1005 / 23452) and https://browser.geekbench.com/v7/cpu/1141333 from the command line (1007 / 23633, the table's). Boot 86's run, not kept, scored 1007 / 23492 (`bench-gb7-cpu64-20261220-1246`). The 32-CPU result was not kept; its scores come from the log.
-- **Geekbench Metal needed four things from Windfall** before it gave a valid score: heaps, linked visible functions (`MTLLinkedFunctions`, [PR 29](https://github.com/geerlingguy/windfall/pull/29)), overlapping buffers in a shared heap, and MPS's convolution kernel compiled right ([PR 30](https://github.com/geerlingguy/windfall/pull/30)). The first run to finish scored 406 at 110 W with three invalid workloads (`tex580-5`), so that score doesn't count. The valid run peaked at 57 °C and 154 W (`shared-1`). Textures ([PR 24](https://github.com/geerlingguy/windfall/pull/24)) didn't stop it: it failed the same way with and without them (`tex580-2`). Whether a workload uses them wasn't checked. Several Metal devices are present and their order changes between boots, so pick the card by name. The RX 460 hasn't been rerun.
+- **Geekbench Metal needed four things from Windfall** before it gave a valid score: heaps, linked visible functions (`MTLLinkedFunctions`, [PR 29](https://github.com/geerlingguy/windfall/pull/29)), overlapping buffers in a shared heap, and MPS's convolution kernel compiled right ([PR 30](https://github.com/geerlingguy/windfall/pull/30)). The first run to finish scored 406 at 110 W with three invalid workloads (`tex580-5`), so that score doesn't count. The valid run peaked at 57 °C and 154 W (`shared-1`). Textures ([PR 24](https://github.com/geerlingguy/windfall/pull/24)) didn't stop it: it failed the same way with and without them (`tex580-2`). Whether a workload uses them wasn't checked. Several Metal devices are present and their order changes between boots, so pick the card by name. The RX 460 hasn't been rerun on the Altra.
 - **Cinebench draws a blank window.** It picks the RX 460's Metal device for its UI, which can't make textures from an IOSurface. The render is CPU-only, so the score is not affected. ROADMAP has drawing its window as a goal.
 
 ## How to run
