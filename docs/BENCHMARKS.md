@@ -405,6 +405,39 @@ Measured on 2026-12-28 in the same dock, through a local build of Windfall (`53e
 - **vkQuake**, full screen there with vsync: 59.5 fps.
 - **Not run:** pp4096 and Qwen4.
 
+### The RX 6700 XT in the same M4 Mac mini
+
+Measured on 2026-12-28 in the same dock, through Windfall `a98ef73`. A short test, without a long run.
+
+| Test | RX 6700 XT in the dock | PRO W7700 in the dock | RX 9070 XT in the dock | M4's own GPU (10 cores) |
+|---|---:|---:|---:|---:|
+| Geekbench 7.1.2 Metal | 137433 ([554414](https://browser.geekbench.com/v7/gpu/554414)) | 157198 | 225756 | 55821 |
+| Llama 3.2 1B Q8_0, pp512 | 3060.16 | 7724.05 | 7535.85 | 1670.58 |
+| Same, tg128 | 202.12 | 238.72 | 300.51 | 71.94 |
+| Llama 3.2 3B Q4_K_M, pp512 | 1180.13 | 2268.07 | 2584.13 | 555.12 |
+| Same, tg128 | 127.66 | 147.64 | 199.39 | 45.92 |
+| Godot's third-person shooter demo, 1280x720 window (fps) | 69 | 66 | 79 | 100 |
+
+- **Geekbench:** the memory clock was held high. A second run gave 137397 ([554419](https://browser.geekbench.com/v7/gpu/554419)). Both results name the RX 6700 XT, and it was up to 99% busy.
+- **llama.cpp:** 3e09b63 with Windfall's patch, `-ngl 99 -p 512 -n 128 -r 5`, and on the card `WINDFALL_DEFAULT_DEVICE=1 GGML_METAL_SIMDGROUP_MM=1 GGML_METAL_SIMDGROUP_REDUCTION=1 GGML_METAL_NO_RESIDENCY=1 GGML_METAL_MUL_MM_GCN=2`. The table has the average of two runs, which agree within 2%, with the memory clock on automatic. `GCN=1` was slower at pp512 (3B 1072.99, 1B 2908.55), and so was llama.cpp's own kernel (1053.49 and 3009.81). Text generation is the same with all three.
+- **Godot:** by turns with the M4, which reached 97 fps that day. Windfall logged "VRAM is full" in each run on the card and put some buffers in the Mac's memory; the cause isn't known yet.
+- **Power and heat:** 15 to 16 W idle, at most 240 W and 87 °C at the hot spot.
+- **Not run:** pp4096, Qwen4 and vkQuake. The card's own monitor isn't supported on a Mac yet.
+
+| Geekbench 7.1.2 Metal, score per workload | Run 1 | Run 2 |
+|---|---:|---:|
+| Background Blur | 103157 | 103084 |
+| Face Tracking | 188608 | 188579 |
+| Super Resolution | 170318 | 170538 |
+| Horizon Detection | 137214 | 137248 |
+| Photo Filter | 148733 | 148746 |
+| Video Filter | 115415 | 115236 |
+| RAW | 176109 | 176139 |
+| Feature Matching | 154035 | 153992 |
+| Path Tracer | 74696 | 74603 |
+| Particle Physics | 142110 | 142113 |
+| Fluid Simulation | 146992 | 146874 |
+
 ### Charts
 
 [charts/index.html](charts/index.html) draws one bar chart per benchmark from these tables and published results for other machines (M4 Max, MacBook Neo, HPL from [top500-benchmark](https://github.com/geerlingguy/top500-benchmark), `llama-bench` from [ai-benchmarks](https://github.com/geerlingguy/ai-benchmarks)), each with its source. Its "Download PNG" buttons save 3840×2160 images in the style of sbc-reviews' charts. "Download all PNGs" saves every chart in one zip file.
