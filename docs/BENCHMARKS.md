@@ -453,7 +453,7 @@ Measured on 2026-12-28 in the same dock, through Windfall [PR 288](https://githu
 - **Card:** Sapphire, 8 GB, 1002:67df revision e7, PCIe 3.0 x4. Its VBIOS allows at most 1200 MHz for the engine.
 - **Geekbench:** the memory clock was on automatic, because an RX 580 dropped off the bus in the Pi 5's dock with it held high. The other cards' was held high. A first run gave 45734 ([554500](https://browser.geekbench.com/v7/gpu/554500)).
 - **llama.cpp:** the same build and settings as for the RX 6700 XT, with `GGML_METAL_MUL_MM_GCN=1`. The table has the average of two runs, which agree within 1%. llama.cpp's own kernel was slower at pp512 (3B 305.97, 1B 795.13). Text generation is the same with both.
-- **Textures:** 35 of 159 Metal checks failed at first, all with textures, because nothing had set the card's tiling tables. With amdgpu's values, written by hand, all pass. Geekbench ran after that, llama.cpp before; it uses no textures. `gfx-init` now writes them itself, which hasn't run on the card yet.
+- **Textures:** 35 of 159 Metal checks failed at first, all with textures, because nothing had set the card's tiling tables. With amdgpu's values, written by hand, all pass. Geekbench ran after that, llama.cpp before; it uses no textures. `gfx-init` now writes them itself: after a fresh start the same day, all checks passed.
 - **Power and heat:** 35 to 36 W idle, at most 156 W and 64 °C.
 - **Not run:** 3D, which needs a recording of the card from Linux, the card's own monitor, pp4096 and Qwen4.
 
