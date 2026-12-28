@@ -362,7 +362,7 @@ harness/astra-polaris boot MALUM_GPU_SCANOUT=16 MALUM_GPU_SCANOUT_ONLY=1   # if 
 
 **It worked if** the desktop is on the card's HDMI port, and `/var/log/malum_polaris.log` on macOS says `WindowServer's renderer runs on the card`. `harness/astra-polaris boot-off` undoes it. [Desktop and GPU notes](#desktop-and-gpu-notes) has the details, and what to do after swapping cards.
 
-An Nvidia RTX 3060 12GB can draw the desktop and apps' windows too, shown over VGA and the card's HDMI port, up to 1920x1080 at 60 Hz so far. DisplayPort works at 3840x2160 and 60 Hz with [Windfall PR 241](https://github.com/geerlingguy/windfall/pull/241), which isn't merged yet. The payload needs a machine config made with that card in the slot. After `astra-polaris install` and `boot`:
+An Nvidia RTX 3060 12GB can draw the desktop and apps' windows too, shown over VGA and the card's HDMI port, up to 1920x1080 at 60 Hz so far. DisplayPort works at 3840x2160 and 60 Hz with a newer Windfall than the submodule here. The payload needs a machine config made with that card in the slot. After `astra-polaris install` and `boot`:
 
 ```sh
 harness/astra-nvidia build
