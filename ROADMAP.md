@@ -393,7 +393,7 @@ macOS on the owner's 96-core machine, an ADLINK Ampere Altra Developer Platform.
 
 ### An AMD card in a dock on a stock Mac
 
-The owner's M4 Mac mini with an AMD card in an ADT-UT3G dock, on stock macOS with SIP off: the RX 9070 XT until 2026-12-28, then the PRO W7700, the RX 6700 XT and the RX 580 later that day. State and results: [Windfall issue 208](https://github.com/geerlingguy/windfall/issues/208) and Windfall's [hosts/mac/README.md](https://github.com/geerlingguy/windfall/blob/master/hosts/mac/README.md). On the RX 9070 XT and the PRO W7700 compute, llama.cpp, the card's own monitor, vkQuake and Godot work; on the RX 6700 XT compute, llama.cpp and Godot in a window; on the RX 580 compute and llama.cpp.
+The owner's M4 Mac mini with an AMD card in an ADT-UT3G dock, on stock macOS with SIP off: the RX 9070 XT until 2026-12-28, then the PRO W7700, the RX 6700 XT, the RX 580 and the RX 460 later that day. State and results: [Windfall issue 208](https://github.com/geerlingguy/windfall/issues/208) and Windfall's [hosts/mac/README.md](https://github.com/geerlingguy/windfall/blob/master/hosts/mac/README.md). On the RX 9070 XT and the PRO W7700 compute, llama.cpp, the card's own monitor, vkQuake and Godot work; on the RX 6700 XT compute, llama.cpp and Godot in a window; on the RX 580 and the RX 460 compute and llama.cpp.
 
 - [x] [Windfall PR 244](https://github.com/geerlingguy/windfall/pull/244) (big Metal apps on the card), also run on the RTX 3060.
 - [x] The Windfall PRs of 2026-12-28 are merged, up to [276](https://github.com/geerlingguy/windfall/pull/276) and [279](https://github.com/geerlingguy/windfall/pull/279). Together they pass on the RX 9070 XT.
@@ -401,7 +401,8 @@ The owner's M4 Mac mini with an AMD card in an ADT-UT3G dock, on stock macOS wit
 - [x] **PRO W7700 in the mini:** the Metal checks, app tests, llama.cpp, Geekbench 7 Metal (157198), its own monitor and desktop ([PR 278](https://github.com/geerlingguy/windfall/pull/278)), Godot and vkQuake all work, and Godot ran for 30 minutes without a hang ([results](docs/BENCHMARKS.md#the-pro-w7700-in-the-same-m4-mac-mini)).
 - [x] **RX 6700 XT in the mini:** the Metal checks, llama.cpp, Geekbench 7 Metal (137433) and Godot in a window work in a short test ([results](docs/BENCHMARKS.md#the-rx-6700-xt-in-the-same-m4-mac-mini)).
 - [x] **RX 580 in the mini:** the Metal checks, llama.cpp and Geekbench 7 Metal (45841) work in a short test, through [Windfall PR 288](https://github.com/geerlingguy/windfall/pull/288) ([results](docs/BENCHMARKS.md#the-rx-580-in-the-same-m4-mac-mini)).
-- [ ] RX 580 in the mini: 3D, which needs a recording of the card from Linux, and its own monitor.
+- [x] **RX 460 in the mini:** the Metal checks, llama.cpp and Geekbench 7 Metal (23329) work in a short test, through [Windfall PR 300](https://github.com/geerlingguy/windfall/pull/300) ([results](docs/BENCHMARKS.md#the-rx-460-in-the-same-m4-mac-mini)).
+- [ ] RX 580 and RX 460 in the mini: 3D, which needs a recording of the card from Linux, and their own monitors.
 - [ ] RX 6700 XT in the mini: its own monitor, which Windfall can't use on a Mac yet, and why it logs "VRAM is full" in Godot.
 - [ ] RX 9070 XT in the Raspberry Pi 5: Windfall has the code, untested.
 - [x] **The card hung once in Godot.** A shader that declares an image it never uses left another image's descriptor out, and read old memory in its place. Fixed in PR 260; ten fresh starts and all checks since then without a hang.
