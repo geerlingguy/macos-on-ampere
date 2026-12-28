@@ -144,7 +144,7 @@ def bridge_window() -> tuple[int, int]:
 
 def product_properties(cpus: int) -> list[tuple[str, bytes]]:
     """The names in About This Mac and System Settings. macOS says Apple Virtual Machine 1 and no chip without them.
-    About This Mac shows the part in parentheses on a line of its own, as it does "14-inch, 2023" on a MacBook Pro.
+    System Settings shows the part in parentheses on a line of its own; About This Mac needs desktop.sh's setting too.
     XNU also gives product-soc-name out as machdep.cpu.brand_string."""
     names = {"product-soc-name": MACHINE.get("CHIP")}
     if "MODEL" in MACHINE:
