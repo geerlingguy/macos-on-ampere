@@ -24,6 +24,7 @@ Every new source file starts with an SPDX line: `SPDX-License-Identifier: GPL-3.
 | gnu-efi | Mostly BSD-3-Clause; a few files BSD-4-Clause, one LGPL-2.1+ | Loader: two objects and headers | OK (below) |
 | HPL 2.3 (netlib) | BSD-style with an advertising clause (University of Tennessee) | Benchmark: downloaded and checked by `bench/hpl/build.sh`, never committed | OK as a separate program; see below |
 | OpenBLAS 0.3.34 | BSD-3-Clause | Benchmark: downloaded and checked by `bench/hpl/build-openblas.sh`, never committed | OK |
+| System76 logo, from [system76/thelio](https://github.com/system76/thelio) | CC BY-SA 4.0 | In the picture of the Thelio Astra in `machines/astra/`, which is therefore CC BY-SA 4.0 too, not GPL or MIT ([notice](machines/astra/LICENSE.md)) | OK as a separate file; keep the notice with every copy. No trademark license comes with it |
 | macOS (IPSW, kernelcache, DeviceTree, TrustCaches) | Apple proprietary | Supplied by the user at build time | Never commit, never distribute built images |
 
 ## Flags

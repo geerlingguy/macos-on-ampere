@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Usage: astra-picture [remove]
+# Gives the running macOS the machine's own picture (machines/NAME/picture.icns) in About This Mac, System Settings and
+# System Information, or takes it away again. Safe to run again. Log out and in, or restart, to see it everywhere.
+source "$(dirname "$0")/lib.sh"
+mac="${MACOS_HOST:-root@astra-macos}"
+art="${MACHINE_CONF%.conf}"
+[[ "${1:-}" =~ ^(remove)?$ ]] || { echo "usage: $0 [remove]" >&2; exit 2; }
+if [[ -z "${1:-}" && ! -f "$art/picture.icns" ]]; then
+  echo "no $art/picture.icns: macOS keeps its generic picture"
+  exit 0
+fi
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+if [[ -z "${1:-}" ]]; then
+  bundle="$work/MachinePicture.bundle/Contents"
+  mkdir -p "$bundle/Resources"
+  cp "$art/picture.icns" "$art/LICENSE.md" "$bundle/Resources/"
+  model="$(machine_value MODEL)"
+  # macOS looks up the picture by hw.model. Apple's own types have only the shorter VirtualMac, so this one wins.
+  python3 - "$model" "$art/LICENSE.md" > "$bundle/Info.plist" <<'PY'
+import plistlib, sys
+
+model, credits = sys.argv[1], open(sys.argv[2]).read()
+notice = next(line[2:] for line in credits.splitlines() if line.startswith("> "))
+sys.stdout.buffer.write(plistlib.dumps({
+    "CFBundleIdentifier": "org.malum.machine-picture", "CFBundleName": "MachinePicture", "CFBundlePackageType": "BNDL",
+    "CFBundleInfoDictionaryVersion": "6.0", "CFBundleShortVersionString": "1.0", "CFBundleVersion": "1",
+    "NSHumanReadableCopyright": notice,
+    "UTExportedTypeDeclarations": [{
+        "UTTypeIdentifier": "org.malum.machine", "UTTypeDescription": model,
+        "UTTypeConformsTo": ["com.apple.virtual-machine"], "UTTypeIcons": {"UTTypeIconFile": "picture.icns"},
+        "UTTypeTagSpecification": {"com.apple.device-model-code": ["VirtualMac2,1"]}}]}))
+PY
+fi
+# On the writable Data volume (/usr/share/firmlinks), beside Apple's bundles for newer Macs.
+tar c -C "$work" . | ssh "$mac" 'set -e
+  types=/System/Library/CoreServices/CoreTypes.bundle
+  place=$types/Contents/Library/MachinePicture.bundle
+  register=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+  user=$(stat -f %Su /dev/console)
+  new=$(mktemp -d /var/root/picture.XXXXXX)
+  tar x -C "$new"
+  rm -rf "$place"
+  if [ -d "$new/MachinePicture.bundle" ]; then
+    chown -R 0:0 "$new" && chmod -R u+w,go-w,a+rX "$new/MachinePicture.bundle"
+    mv "$new/MachinePicture.bundle" "$place"
+  fi
+  # lsregister refuses a bundle of types on its own (-10811); CoreTypes.bundle brings in those in its Library folder.
+  "$register" -f "$types"
+  [ "$user" = root ] || launchctl asuser "$(id -u "$user")" sudo -u "$user" "$register" -f "$types"
+  rm -rf "$new"'
+if [[ -z "${1:-}" ]]; then echo "installed $art/picture.icns as the picture of $model"; else echo "removed the picture"; fi

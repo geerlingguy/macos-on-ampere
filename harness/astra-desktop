@@ -75,6 +75,7 @@ padded = password + bytes(12 - len(password) % 12)
 print(base64.b64encode(bytes(b ^ key[i % len(key)] for i, b in enumerate(padded))).decode())
 PY
 sleep 3
+"$HARNESS_DIR/astra-picture"
 # shellcheck disable=SC2029  # user expands locally on purpose.
 cut -d: -f2- "$account" | ssh "$mac" "IFS= read -r p; dscl . -authonly $user \"\$p\"" || { echo "the password does not work" >&2; exit 1; }
 echo "$user is set up; it is logged in automatically at the next boot of astra-pack --desktop"
