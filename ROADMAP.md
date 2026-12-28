@@ -393,17 +393,20 @@ macOS on the owner's 96-core machine, an ADLINK Ampere Altra Developer Platform.
 
 ### An AMD card in a dock on a stock Mac
 
-The owner's M4 Mac mini with the RX 9070 XT in an ADT-UT3G dock, on stock macOS with SIP off. State and results: [Windfall issue 208](https://github.com/geerlingguy/windfall/issues/208) and Windfall's [hosts/mac/README.md](https://github.com/geerlingguy/windfall/blob/master/hosts/mac/README.md). Compute, llama.cpp, the card's own monitor and vkQuake work.
+The owner's M4 Mac mini with the RX 9070 XT in an ADT-UT3G dock, on stock macOS with SIP off. State and results: [Windfall issue 208](https://github.com/geerlingguy/windfall/issues/208) and Windfall's [hosts/mac/README.md](https://github.com/geerlingguy/windfall/blob/master/hosts/mac/README.md). Compute, llama.cpp, the card's own monitor, vkQuake and Godot work.
 
-- [ ] **Merge [Windfall PR 244](https://github.com/geerlingguy/windfall/pull/244)** (big Metal apps on the card). It passes everything on the RX 9070 XT. First run its renderer once on the Altra or the RTX 3060: desktop, a few apps, and the app plug-in and `malum_gpud` from the same build.
-- [ ] **Speed up big games.** Godot's [third-person shooter demo](https://godotengine.org/asset-library/asset/2710) runs at 34 fps at 1280x720 with PR 244; the M4 reaches 96. The Mac's processor preparing each draw is the limit, not the card. Profile `malum_gpud` during the timed run and make the most expensive step cheaper.
-- [ ] Godot's demo on the card's own monitor. Terminal on the mini is stuck behind an alert: close it first (cancel `trydis.command` and `trydis2.command`), then start `windfall-amdgpu desktop` from Terminal. The demo's art and music are CC-BY 3.0, so a video needs credit.
-- [ ] vkQuake's first level load pauses up to 1.4 s in a window (M4: 0.14 s). The `pipeline NAME: N ms` lines in `/tmp/windfall-3d.log` show whether it is shader compiling; PR 244 keeps translated shaders on disk, so retest with it.
-- [ ] A new virtual display holds back a frame about every 5 s the first time a game uses it. `~/windfall-test/vkquake-demo.command` starts the game twice because of that. Cause unknown.
+- [x] [Windfall PR 244](https://github.com/geerlingguy/windfall/pull/244) (big Metal apps on the card), also run on the RTX 3060.
+- [ ] **Merge the PRs of 2026-12-28**, in this order: [260](https://github.com/geerlingguy/windfall/pull/260), [253](https://github.com/geerlingguy/windfall/pull/253), [255](https://github.com/geerlingguy/windfall/pull/255), [256](https://github.com/geerlingguy/windfall/pull/256), [257](https://github.com/geerlingguy/windfall/pull/257), [258](https://github.com/geerlingguy/windfall/pull/258), and [263](https://github.com/geerlingguy/windfall/pull/263) at any time. Together they pass on the RX 9070 XT, and without 260 and 263 on the RTX 3060.
+- [x] **The card hung once in Godot.** A shader that declares an image it never uses left another image's descriptor out, and read old memory in its place. Fixed in PR 260; ten fresh starts and all checks since then without a hang.
+- [x] **Speed up big games.** Godot's [third-person shooter demo](https://godotengine.org/asset-library/asset/2710) went from 27.5 to 58 fps at 1280x720 in a window (21 s run; the M4 reaches 100). The renderer's main thread is still the limit, not the card: it was 74% busy, mostly in the driver, with a tenth of its time spent comparing memory.
+- [x] Godot's demo full screen on the card's own monitor: 48 to 72 fps by view, right picture. Start it on the mini with `~/windfall-test/godot-demo.command`. Its art and music are CC-BY 3.0, so a video needs credit.
+- [x] vkQuake's pauses in the first level load: 0.11 and 0.08 s, from 0.40 and 0.21 s (M4: 0.11 and 0.07 s). The 1.4 s seen on 2026-12-27 didn't come back.
+- [x] Three 3D apps on the card at once: the third one's renderer crashed when host memory ran out. Fixed in PR 258.
+- [ ] Games miss a few frames about every 5 s (55 to 105 ms) once a virtual display was made. This is macOS, not the card: its color service writes the main monitor's profile again and again, and the M4's own GPU has the same pauses. No setting of the virtual display that we tried avoids it.
 - [ ] Compare tinygrad's own Mac driver (TinyGPU) with Windfall: Llama 3.2 3B and Qwen4 35B A3B. The port is written but hasn't run on the card. It needs the owner at the mini to swap the driver extensions.
 - [ ] Try the mini with no monitor on its own ports, only the one on the card.
 - [ ] Untested: sleep, 1920x1080 at 60 Hz and above, DisplayPort, and other cards ([Windfall issue 212](https://github.com/geerlingguy/windfall/issues/212)).
-- [ ] llama.cpp charts for the mini. The numbers are in [ai-benchmarks issue 67](https://github.com/geerlingguy/ai-benchmarks/issues/67).
+- [x] llama.cpp on the mini, card against M4: [docs/BENCHMARKS.md](docs/BENCHMARKS.md) and the charts. Earlier numbers are in [ai-benchmarks issue 67](https://github.com/geerlingguy/ai-benchmarks/issues/67).
 - [ ] Maybe a llama.cpp patch upstream, so that it doesn't assume Apple's GPUs on macOS (notes in the same issue).
 - [ ] When testing is over: `./windfall-mac uninstall` on the mini, then turn SIP (`csrutil enable` in Recovery) and FileVault back on.
 
