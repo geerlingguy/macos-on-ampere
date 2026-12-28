@@ -336,6 +336,7 @@ The first Nvidia card: a Dell RTX 3060 (12 GB) in the Astra under macOS on 2026-
 | Geekbench 7.1.2 Metal | **119074** | 71636 (2026-12-28, below) |
 
 - **Tuned on 2026-12-28** (runs `nvidia-part4-5` and `-6`, clocks at their maximum, our own prompt and matrix kernels): 3B 1701 at pp512, 1464 at pp4096 and 113.8 at tg128; 1B 4239 and 174.6. Geekbench 7 Metal gives 71,636 ([553213](https://browser.geekbench.com/v7/gpu/553213)) and 70,992 ([553225](https://browser.geekbench.com/v7/gpu/553225)). The rest of this section is from 2026-12-27.
+- **With shorter loops, later on 2026-12-28** (run `nvidia-part4-10`, WindfallMetal 169e53c7): Geekbench 7 Metal 74,222 ([553600](https://browser.geekbench.com/v7/gpu/553600)); llama.cpp as fast as before.
 - **Not tuned yet.** The card reads its memory at about 350 GB/s, and at 59 tokens/s the 3B uses only about a third of that.
 - **Before the fix** in PR 246 the compiler read quantized weights a byte at a time: 3B gave 269.27 at pp512 and 7.53 at tg128 (stock kernels, `nvidia-llama-2`).
 - **Prompt kernels:** with the build before the last (a814b47), 1B gave 960.19 at pp512 with the stock one and 1650.20 with `GCN=1`.
