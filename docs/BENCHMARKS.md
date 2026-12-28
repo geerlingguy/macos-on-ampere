@@ -438,6 +438,39 @@ Measured on 2026-12-28 in the same dock, through Windfall `a98ef73`. A short tes
 | Particle Physics | 142110 | 142113 |
 | Fluid Simulation | 146992 | 146874 |
 
+### The RX 580 in the same M4 Mac mini
+
+Measured on 2026-12-28 in the same dock, through Windfall [PR 288](https://github.com/geerlingguy/windfall/pull/288), which lets a Polaris card start on a stock Mac. A short test, without a long run.
+
+| Test | RX 580 in the dock | RX 6700 XT in the dock | M4's own GPU (10 cores) |
+|---|---:|---:|---:|
+| Geekbench 7.1.2 Metal | 45841 ([554503](https://browser.geekbench.com/v7/gpu/554503)) | 137433 | 55821 |
+| Llama 3.2 1B Q8_0, pp512 | 1268.82 | 3060.16 | 1670.58 |
+| Same, tg128 | 126.00 | 202.12 | 71.94 |
+| Llama 3.2 3B Q4_K_M, pp512 | 424.05 | 1180.13 | 555.12 |
+| Same, tg128 | 64.07 | 127.66 | 45.92 |
+
+- **Card:** Sapphire, 8 GB, 1002:67df revision e7, PCIe 3.0 x4. Its VBIOS allows at most 1200 MHz for the engine.
+- **Geekbench:** the memory clock was on automatic, because an RX 580 dropped off the bus in the Pi 5's dock with it held high. The other cards' was held high. A first run gave 45734 ([554500](https://browser.geekbench.com/v7/gpu/554500)).
+- **llama.cpp:** the same build and settings as for the RX 6700 XT, with `GGML_METAL_MUL_MM_GCN=1`. The table has the average of two runs, which agree within 1%. llama.cpp's own kernel was slower at pp512 (3B 305.97, 1B 795.13). Text generation is the same with both.
+- **Textures:** 35 of 159 Metal checks failed at first, all with textures, because nothing had set the card's tiling tables. With amdgpu's values, written by hand, all pass. Geekbench ran after that, llama.cpp before; it uses no textures. `gfx-init` now writes them itself, which hasn't run on the card yet.
+- **Power and heat:** 35 to 36 W idle, at most 156 W and 64 °C.
+- **Not run:** 3D, which needs a recording of the card from Linux, the card's own monitor, pp4096 and Qwen4.
+
+| Geekbench 7.1.2 Metal, score per workload | Run 1 | Run 2 |
+|---|---:|---:|
+| Background Blur | 35361 | 35364 |
+| Face Tracking | 83698 | 83820 |
+| Super Resolution | 108020 | 108317 |
+| Horizon Detection | 56252 | 56329 |
+| Photo Filter | 33268 | 33281 |
+| Video Filter | 43945 | 43802 |
+| RAW | 71190 | 71225 |
+| Feature Matching | 47706 | 46708 |
+| Path Tracer | 16916 | 17649 |
+| Particle Physics | 35231 | 35246 |
+| Fluid Simulation | 34403 | 34432 |
+
 ### Charts
 
 [charts/index.html](charts/index.html) draws one bar chart per benchmark from these tables and published results for other machines (M4 Max, MacBook Neo, HPL from [top500-benchmark](https://github.com/geerlingguy/top500-benchmark), `llama-bench` from [ai-benchmarks](https://github.com/geerlingguy/ai-benchmarks)), each with its source. Its "Download PNG" buttons save 3840×2160 images in the style of sbc-reviews' charts. "Download all PNGs" saves every chart in one zip file.
