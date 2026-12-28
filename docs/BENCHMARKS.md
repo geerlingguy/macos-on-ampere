@@ -364,6 +364,27 @@ Geekbench 7.1.2 Metal on a stock M4 Mac mini (32 GB, macOS 27.2.1) with the card
 - **The card did the work.** Background Blur, Face Tracking and Super Resolution, the machine learning tests, are about twice as fast as in the Altra, and macOS can give such work to the M4's Neural Engine. A third run (224786, [548355](https://browser.geekbench.com/v7/gpu/548355)) recorded that: the Neural Engine did nothing, the M4's GPU used 0.05 W at most, Geekbench used about half a CPU core, and the card was busy in every test. Why those three gain most isn't known; the M4's faster CPU is a guess.
 - **The driver doesn't report work as done early.** A test with known answers, over output filled with junk first, found every value right as soon as the driver said it was done, and the times it reports match a clock.
 
+### llama.cpp on the M4 Mac mini, on the RX 9070 XT and on its own GPU
+
+`llama-bench` on the same mini, 2026-12-28, llama.cpp 3e09b63 with Windfall's patch. The card ran through Windfall 63c0f52 (its compute path is master's at 798fde2). Tokens per second. Two runs of 3 repetitions each; the table has the one with the faster pp512:
+
+| Test | RX 9070 XT in the dock | M4's own GPU (10 cores) | Times |
+|---|---:|---:|---:|
+| Llama 3.2 1B Q8_0, pp512 | 7535.85 | 1670.58 | 4.5 |
+| Same, pp4096 | 5188.74 | 1431.73 | 3.6 |
+| Same, tg128 | 300.51 | 71.94 | 4.2 |
+| Llama 3.2 3B Q4_K_M, pp512 | 2584.13 | 555.12 | 4.7 |
+| Same, pp4096 | 1903.28 | 487.12 | 3.9 |
+| Same, tg128 | 199.39 | 45.92 | 4.3 |
+| Qwen4 35B A3B UD-IQ2_XXS, pp512 | 1352.87 | 369.05 | 3.7 |
+| Same, pp4096 | 1256.87 | 318.02 | 4.0 |
+| Same, tg128 | 97.20 | 31.92 | 3.0 |
+
+- **Settings:** `-ngl 99 -p 512,4096 -n 128 -r 3`. On the card also `WINDFALL_DEFAULT_DEVICE=1 GGML_METAL_SIMDGROUP_MM=1 GGML_METAL_SIMDGROUP_REDUCTION=1 GGML_METAL_NO_RESIDENCY=1 GGML_METAL_MUL_MM_GCN=1`, the memory clock held high, and for Qwen4 `GGML_METAL_BF16=1` and `-lm none`. None of these on the M4.
+- **Runs agree:** the other run is within 1.4%, except for Qwen4 on the card, where the first run was slower and uneven (1239.05 ± 149.54 at pp512). On the M4, the 3B lost about 7% when it ran straight after Qwen4, so its two runs here each followed 10 minutes of rest.
+- **Heat:** the card's hot spot was at 89 °C at the end of a 3B run, and its board drew up to 303 W.
+- **Qwen4** ran with `-ngl 99` and no layers' experts on the CPU. This version (23.4 GB) is much smaller and less accurate than the Astra's UD-Q4_K_M.
+
 ### Charts
 
 [charts/index.html](charts/index.html) draws one bar chart per benchmark from these tables and published results for other machines (M4 Max, MacBook Neo, HPL from [top500-benchmark](https://github.com/geerlingguy/top500-benchmark), `llama-bench` from [ai-benchmarks](https://github.com/geerlingguy/ai-benchmarks)), each with its source. Its "Download PNG" buttons save 3840×2160 images in the style of sbc-reviews' charts. "Download all PNGs" saves every chart in one zip file.
