@@ -504,6 +504,24 @@ Measured on 2026-12-28 in the same dock, through Windfall [PR 300](https://githu
 | Particle Physics | 14937 | 15281 |
 | Fluid Simulation | 15222 | 15239 |
 
+### The RTX 3060 in the same M4 Mac mini
+
+Measured on 2026-12-28 in the same dock with the 12 GB card that was in the Astra, through Windfall [PR 306](https://github.com/geerlingguy/windfall/pull/306), which starts an Nvidia card on a stock Mac. A short test, without a long run.
+
+| Test | RTX 3060 in the dock | RTX 3060 in the Altra | M4's own GPU (10 cores) |
+|---|---:|---:|---:|
+| Geekbench 7.1.2 Metal | 88869 ([554923](https://browser.geekbench.com/v7/gpu/554923)) | 79398 | 55821 |
+| Llama 3.2 1B Q8_0, pp512 | 4562 | 4543 | 1670.58 |
+| Same, tg128 | 174.2 | 174.0 | 71.94 |
+| Llama 3.2 3B Q4_K_M, pp512 | 1800 | 1784 | 555.12 |
+| Same, tg128 | 117.2 | 114.8 | 45.92 |
+
+- **Card:** Dell, `10de:2503`, PCIe 4.0 x4. The CPU reaches 204 MiB of its memory over the dock. Clocks held high (`windfall-mac start --clocks max`).
+- **Geekbench:** a second run gave 88845 ([554931](https://browser.geekbench.com/v7/gpu/554931)). The Altra's score is from before Windfall had scratch memory for Nvidia cards ([PR 305](https://github.com/geerlingguy/windfall/pull/305)), so the difference isn't only the computer's.
+- **llama.cpp:** 3e09b63 with Windfall's patch and `GGML_METAL_NVIDIA=1`, the faster of two rounds, which agree within 1%, before PR 305 was merged in. With it, one round of 3B gave 1785 and 117.0. 100 tokens from both models match the M4's.
+- **Metal checks:** 164 passed, none failed, 1 skipped (AMD's matrix instruction).
+- **Not run:** 3D and the card's own monitor, which Windfall can't do with an Nvidia card on a Mac yet, sleep, pp4096 and Qwen4. No power or temperature readings.
+
 ### Charts
 
 [charts/index.html](charts/index.html) draws one bar chart per benchmark from these tables and published results for other machines (M4 Max, MacBook Neo, HPL from [top500-benchmark](https://github.com/geerlingguy/top500-benchmark), `llama-bench` from [ai-benchmarks](https://github.com/geerlingguy/ai-benchmarks)), each with its source. Its "Download PNG" buttons save 3840×2160 images in the style of sbc-reviews' charts. "Download all PNGs" saves every chart in one zip file.
