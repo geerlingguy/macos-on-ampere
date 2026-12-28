@@ -273,7 +273,8 @@ The owner's Dell RTX 3060 12GB (GA106, `10de:2503`), in the Astra since 2026-12-
 - [ ] Apple's MPS on the default Metal device: Geekbench there fails with "the GPU driver would not allocate" and wrong results.
 - [ ] Desktop flaws: Calendar's Dock icon is blank, icons of drives and widgets are lost when the renderer changes over, the size at login is 1280x720, and apps see the card as "Malum llvmpipe".
 - [ ] Metal on the desktop path: more than 32 textures in a shader, writes to RGB9E5 textures, raster order groups and imageblocks; `atan2` in 1 of 128 cases, `sinpi` and `tanpi` by one bit, and BC5 by up to 0.028 differ from what they should be.
-- [ ] Metal compute: scratch memory (kernels that spill or index large private arrays), GPU timestamps.
+- [x] Metal compute: scratch memory for kernels that spill or index large private arrays ([Windfall PR 305](https://github.com/geerlingguy/windfall/pull/305)).
+- [ ] Metal compute: GPU timestamps.
 - [ ] Displays: HDMI above 340 MHz (4K at 60 Hz), plugging in a monitor while macOS runs, sound.
 - [ ] Video decoding and encoding.
 - [ ] The card on the Pi 5, and the owner's other Nvidia cards (RTX 3080 first: the same generation).
