@@ -38,4 +38,12 @@ done
 rm -f /Library/LaunchAgents/local.malum-nojit.plist
 chflags nouchg "/Users/$user/Library/Group Containers/group.com.apple.loginwindow.persistent-apps/persistantApps" 2>/dev/null || true
 launchctl asuser "$uid" launchctl unsetenv __XPC_JSC_useJIT 2>/dev/null || true
+# The small About This Mac window drops the cores and the clock from the name of a Mac without a serial number, unless
+# they are in this list, which has the serial number's last characters, the language and the region as its key.
+name=$(ioreg -p IODeviceTree -n product -r -d 1 | sed -n 's/.*"product-name" = <"\(.*\)">$/\1/p')
+where=$(sudo -H -u "$user" osascript -l JavaScript -e 'ObjC.import("Foundation")' -e \
+  '$.NSLocale.preferredLanguages.js[0].js + "_" + $.NSLocale.currentLocale.countryCode.js' || true)
+if [[ "$name" == *"("* && "$where" == ?*_?* ]]; then
+  sudo -H -u "$user" defaults write com.apple.SystemProfiler "CPU Names" -dict-add "\"(null)-$where\"" "\"$name\""
+fi
 sync
