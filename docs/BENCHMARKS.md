@@ -333,14 +333,15 @@ The first Nvidia card: a Dell RTX 3060 (12 GB) in the Astra under macOS on 2026-
 | Qwen4 35B A3B UD-Q4_K_M, `-ncmoe 33 -nopo 1 -t 24`, pp512 | **123.49** | 100.66 ± 0.21 (one run) | 82.42 |
 | Same, tg128 | **18.60** | 16.75 ± 0.03 (one run) | 16.04 |
 | VRAM read, Metal | not in this table | 346–353 GB/s | the same |
-| Geekbench 7.1.2 Metal | **119074** | none yet: Path Tracer fails | |
+| Geekbench 7.1.2 Metal | **119074** | 74222 (2026-12-28, below) | 56174 |
 
 - **What helped:** loads that don't wait for each other, the card's matrix instruction for prompts and attention, kernels that read quantized rows in few large pieces, and dispatches that overlap.
 - **Writing tokens is limited by the memory.** One 3B token reads 2.0 GB of weights, which takes 5.9 ms at the 340 GB/s that the largest matrix reaches. A token takes 8.8 ms. Small matrices are furthest from full speed.
 - **Q8_0 needs its own group count:** llama.cpp counts its rows per threadgroup, those of Q4_K and Q6_K per SIMD-group. Until that was right, half the work went past the end of each matrix and the 1B wrote 105 tokens/s.
 - **Output:** 48 tokens, chosen greedily, are the same as with stock llama.cpp for 1B and 3B. Qwen4's text was not compared.
 - **Qwen4** needs a 6.3 GB block of the card's memory. It got one right after a boot, and not later with apps open.
-- **Geekbench:** eight workloads finish, then Path Tracer fails its own check of the picture, and often stops the card. Nothing was uploaded.
+- **Geekbench on 2026-12-28:** the first complete run gave 56,174 ([552692](https://browser.geekbench.com/v7/gpu/552692)), once Path Tracer no longer wrote past a buffer (Windfall [PR 259](https://github.com/geerlingguy/windfall/pull/259)). Cheaper addresses and loops and whole vectors gave 68,425 ([552897](https://browser.geekbench.com/v7/gpu/552897)); constant buffers in the card's cache and handlers that don't wait, 71,636 ([553213](https://browser.geekbench.com/v7/gpu/553213)) and 70,992 ([553225](https://browser.geekbench.com/v7/gpu/553225), runs `nvidia-part4-5` and `-6`); shorter loops, 74,222 ([553600](https://browser.geekbench.com/v7/gpu/553600), run `nvidia-part4-10`).
+- **llama.cpp with those plug-ins** (`nvidia-part4-5` and `-6`): 3B 1701 at pp512, 1464 at pp4096 and 113.8 at tg128; 1B 4239 and 174.6.
 
 ### GPU: the same RX 9070 XT on an M4 Mac mini
 
