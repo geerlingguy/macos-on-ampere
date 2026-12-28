@@ -36,21 +36,19 @@ PY
 fi
 # On the writable Data volume (/usr/share/firmlinks), beside Apple's bundles for newer Macs.
 tar c -C "$work" . | ssh "$mac" 'set -e
-  library=/System/Library/CoreServices/CoreTypes.bundle/Contents/Library place=$library/org.malum.picture
+  types=/System/Library/CoreServices/CoreTypes.bundle
+  place=$types/Contents/Library/MachinePicture.bundle
   register=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
   user=$(stat -f %Su /dev/console)
-  as_user() { [ "$user" = root ] || launchctl asuser "$(id -u "$user")" sudo -u "$user" "$@"; }
-  new=$(mktemp -d /var/root/picture.XXXXXX) && tar x -C "$new"
-  if [ -d "$place" ]; then
-    "$register" -u "$place/MachinePicture.bundle" || true
-    as_user "$register" -u "$place/MachinePicture.bundle" || true
-    rm -rf "$place"
-  fi
+  new=$(mktemp -d /var/root/picture.XXXXXX)
+  tar x -C "$new"
+  rm -rf "$place"
   if [ -d "$new/MachinePicture.bundle" ]; then
-    mkdir -p "$place" && mv "$new/MachinePicture.bundle" "$place/"
-    chown -R 0:0 "$place" && chmod -R u+w,go-w,a+rX "$place"
-    "$register" -f "$place/MachinePicture.bundle"
-    as_user "$register" -f "$place/MachinePicture.bundle"
+    chown -R 0:0 "$new" && chmod -R u+w,go-w,a+rX "$new/MachinePicture.bundle"
+    mv "$new/MachinePicture.bundle" "$place"
   fi
+  # lsregister refuses a bundle of types on its own (-10811); CoreTypes.bundle brings in those in its Library folder.
+  "$register" -f "$types"
+  [ "$user" = root ] || launchctl asuser "$(id -u "$user")" sudo -u "$user" "$register" -f "$types"
   rm -rf "$new"'
 if [[ -z "${1:-}" ]]; then echo "installed $art/picture.icns as the picture of $model"; else echo "removed the picture"; fi
