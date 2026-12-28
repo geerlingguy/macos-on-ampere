@@ -142,11 +142,17 @@ def bridge_window() -> tuple[int, int]:
     return min(eth, USB_BAR_PA), 2 * USB_BAR_SIZE
 
 
-def product_properties() -> list[tuple[str, bytes]]:
+def product_properties(cpus: int) -> list[tuple[str, bytes]]:
     """The names in About This Mac and System Settings. macOS says Apple Virtual Machine 1 and no chip without them.
+    About This Mac shows the part in parentheses on a line of its own, as it does "14-inch, 2023" on a MacBook Pro.
     XNU also gives product-soc-name out as machdep.cpu.brand_string."""
-    return [(name, MACHINE[key].encode("ascii") + b"\0") for name, key in
-            (("product-name", "MODEL"), ("product-description", "MODEL"), ("product-soc-name", "CHIP")) if key in MACHINE]
+    names = {"product-soc-name": MACHINE.get("CHIP")}
+    if "MODEL" in MACHINE:
+        details = f"{cpus} core{'s' if cpus > 1 else ''}"
+        if "CPU_MHZ" in MACHINE:
+            details += f", {int(MACHINE['CPU_MHZ']) / 1000:.1f} GHz"
+        names |= {"product-name": f"{MACHINE['MODEL']} ({details})", "product-description": MACHINE["MODEL"]}
+    return [(name, value.encode("ascii") + b"\0") for name, value in names.items() if value]
 
 
 def machine_properties() -> list[tuple[str, bytes]]:
@@ -342,10 +348,11 @@ def root_match(volume_uuid: str) -> bytes:
 
 
 def ram_size(gib: int) -> int:
-    """XNU's memory when the loader reserves gib GiB; the first 47 MiB hold the stub and other data."""
+    """XNU's memory and the framebuffer after it: gib GiB for macOS, so that it reports a round number, or what is left
+    of the machine's RAM range after the first 47 MiB, which hold the stub and other data."""
     if not 8 <= gib <= MAX_RAM_GIB:
         raise ValueError(f"ram must be 8 to {MAX_RAM_GIB} GiB")
-    return REGION_PA + (gib << 30) - PHYS_BASE
+    return min((gib << 30) + FB_SIZE, REGION_PA + (MAX_RAM_GIB << 30) - PHYS_BASE)
 
 
 def default_cpus(board: int, watch: bool = False) -> int:
@@ -413,7 +420,7 @@ def build_devicetree(stock: bytes, tc_size: int, rd_size: int = 0, root_uuid: st
     dt.put(chosen, "sepfw-load-at-boot", bytes(4))
     for name, value in machine_properties():
         dt.put(chosen, name, value)
-    for name, value in product_properties():
+    for name, value in product_properties(cpus):
         dt.put("/device-tree/product", name, value)
     # No SEP or iSC container here. IOKit treats a present property as true even when it is zero.
     dt.nodes["/device-tree/defaults"].pop("has-xart", None)
@@ -568,7 +575,7 @@ def main() -> None:
                     help=f"debug: put CPUs from N on in a second processor set, as above {MASK_BITS} CPUs")
     ap.add_argument("--ticket-patch", action="store_true",
                     help="debug: change the kernel's ticket locks as for 128 CPUs, with fewer")
-    ap.add_argument("--ram", type=int, metavar="GIB", default=min(256, MAX_RAM_GIB), help=f"8 to {MAX_RAM_GIB}; default %(default)s")
+    ap.add_argument("--ram", type=int, metavar="GIB", default=min(256, MAX_RAM_GIB), help=f"macOS's RAM: 8 to {MAX_RAM_GIB}; default %(default)s")
     ap.add_argument("--screen", action="store_true",
                     help="console on the UEFI screen; typing still comes from serial")
     ap.add_argument("--no-usb", action="store_true", help="leave the USB controller alone")

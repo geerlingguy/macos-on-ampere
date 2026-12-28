@@ -153,29 +153,29 @@ def spans(numbers: list[int]) -> str:
     return ",".join(str(a) if a == b else f"{a}-{b}" for a, b in out)
 
 
-def processor_name(smbios: bytes) -> str:
+def processor(smbios: bytes) -> tuple[str, int]:
     """The first processor's Version string (SMBIOS type 4, offset 16), such as Ampere(R) Altra(R) Max Processor,
-    without the marks and the last word. Empty if the firmware gives none."""
+    without the marks and the last word, and its Max Speed in MHz (offset 20). Empty and 0 if the firmware gives none."""
     o = 0
     while o + 4 <= len(smbios):
         kind, length = smbios[o], smbios[o + 1]
         end = smbios.find(b"\0\0", o + length)
         if length < 4 or end < 0:
             break
-        if kind == 4 and length > 16:
+        if kind == 4 and length >= 22:
             strings, number = smbios[o + length:end].split(b"\0"), smbios[o + 16]
             name = strings[number - 1].decode("ascii", "ignore") if 0 < number <= len(strings) else ""
-            return " ".join(re.sub(r"\((R|TM)\)|\bProcessor\b", " ", name).split())
+            return " ".join(re.sub(r"\((R|TM)\)|\bProcessor\b", " ", name).split()), struct.unpack_from("<H", smbios, o + 20)[0]
         o = end + 2
-    return ""
+    return "", 0
 
 
 def names() -> dict[str, str]:
-    """What About This Mac calls the machine and its chip. A name the firmware lacks is left out."""
+    """What About This Mac says about the machine and its chip. What the firmware lacks is left out."""
     model = read("/sys/class/dmi/id/product_name")
     with open("/sys/firmware/dmi/tables/DMI", "rb") as f:
-        chip = processor_name(f.read())
-    return {key: name for key, name in (("MODEL", model), ("CHIP", chip)) if name}
+        chip, mhz = processor(f.read())
+    return {key: str(value) for key, value in (("MODEL", model), ("CHIP", chip), ("CPU_MHZ", mhz)) if value}
 
 
 def pci(bdf: str) -> str:

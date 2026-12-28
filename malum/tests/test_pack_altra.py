@@ -52,23 +52,27 @@ class TestMachine(unittest.TestCase):
                          (0x27FFF0000000, 0x27FFE0000000, 4 << 20, 0x30421B21, 0x11300000, 148))
 
     def test_names_for_about_this_mac(self) -> None:
-        self.assertEqual(dict(pa.product_properties()), {
-            "product-name": b"Thelio Astra\0", "product-description": b"Thelio Astra\0",
+        self.assertEqual(dict(pa.product_properties(128)), {
+            "product-name": b"Thelio Astra (128 cores, 3.0 GHz)\0", "product-description": b"Thelio Astra\0",
             "product-soc-name": b"Ampere Altra Max\0"})
-        bare = {k: v for k, v in pa.MACHINE.items() if k not in ("MODEL", "CHIP")}  # written before these existed
+        bare = {k: v for k, v in pa.MACHINE.items() if k != "CPU_MHZ"}  # written before it existed
         with mock.patch.dict(pa.MACHINE, bare, clear=True):
-            self.assertEqual(pa.product_properties(), [])
+            self.assertEqual(dict(pa.product_properties(1))["product-name"], b"Thelio Astra (1 core)\0")
+        bare = {k: v for k, v in bare.items() if k not in ("MODEL", "CHIP")}
+        with mock.patch.dict(pa.MACHINE, bare, clear=True):
+            self.assertEqual(pa.product_properties(128), [])
 
-    def test_processor_name_from_smbios(self) -> None:
+    def test_processor_from_smbios(self) -> None:
         import machine_conf as mc
         entry = lambda kind, body, *strings: (bytes([kind, 4 + len(body), 0, 0]) + body +
                                               (b"".join(s + b"\0" for s in strings) or b"\0") + b"\0")
-        cpu = lambda version, *strings: entry(4, bytes(12) + bytes([version]) + bytes(31), *strings)
+        cpu = lambda version, mhz, *strings: entry(4, bytes(12) + bytes([version]) + bytes(3) + struct.pack("<H", mhz) +
+                                                   bytes(26), *strings)
         system = entry(1, b"\1\2", b"System76", b"Thelio Astra")
         name = b"Ampere(R) Altra(R) Max Processor"
-        self.assertEqual(mc.processor_name(system + entry(32, bytes(7)) + cpu(2, b"Ampere(R)", name)), "Ampere Altra Max")
-        self.assertEqual(mc.processor_name(system + cpu(0)), "")
-        self.assertEqual(mc.processor_name(system), "")
+        self.assertEqual(mc.processor(system + entry(32, bytes(7)) + cpu(2, 3000, b"Ampere(R)", name)), ("Ampere Altra Max", 3000))
+        self.assertEqual(mc.processor(system + cpu(0, 0)), ("", 0))
+        self.assertEqual(mc.processor(system), ("", 0))
 
     def test_default_cpus(self) -> None:
         for board, watch, cpus in ((128, False, 128), (128, True, 127), (96, False, 96), (32, True, 31), (1, True, 1)):
@@ -600,9 +604,10 @@ class TestStub(unittest.TestCase):
     def test_ram_size(self) -> None:
         mem = pa.ram_size(250)
         fields = pa.HEADER.unpack_from(pa.pack_payload([(pa.RD_PA, b"x")], 1, mem))
-        self.assertEqual(fields[4], 250 << 30)
+        self.assertEqual(fields[4], pa.PHYS_BASE - pa.REGION_PA + mem)
         args = pa.build_boot_args(1, "", mem_size=mem)
-        self.assertEqual(struct.unpack_from("<Q", args, 24)[0], mem - pa.FB_SIZE)
+        self.assertEqual((struct.unpack_from("<Q", args, 24)[0], struct.unpack_from("<Q", args, 0x478)[0]), (250 << 30,) * 2)
+        self.assertEqual(pa.PHYS_BASE + pa.ram_size(pa.MAX_RAM_GIB), pa.REGION_PA + (pa.MAX_RAM_GIB << 30))
         for gib in (7, pa.MAX_RAM_GIB + 1):
             with self.assertRaises(ValueError):
                 pa.ram_size(gib)
