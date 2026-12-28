@@ -386,6 +386,25 @@ Geekbench 7.1.2 Metal on a stock M4 Mac mini (32 GB, macOS 27.2.1) with the card
 - **Heat:** the card's hot spot was at 89 °C at the end of a 3B run, and its board drew up to 303 W.
 - **Qwen4** ran with `-ngl 99` and no layers' experts on the CPU. This version (23.4 GB) is much smaller and less accurate than the Astra's UD-Q4_K_M.
 
+### The PRO W7700 in the same M4 Mac mini
+
+Measured on 2026-12-28 in the same dock, through a local build of Windfall (`53e87c4`: master `fe2e5fa` with PRs 278 and 279).
+
+| Test | PRO W7700 in the dock | RX 9070 XT in the dock | M4's own GPU (10 cores) |
+|---|---:|---:|---:|
+| Geekbench 7.1.2 Metal | 157198 ([554371](https://browser.geekbench.com/v7/gpu/554371)) | 225756 | 55821 |
+| Llama 3.2 1B Q8_0, pp512 | 7724.05 | 7535.85 | 1670.58 |
+| Same, tg128 | 238.72 | 300.51 | 71.94 |
+| Llama 3.2 3B Q4_K_M, pp512 | 2268.07 | 2584.13 | 555.12 |
+| Same, tg128 | 147.64 | 199.39 | 45.92 |
+| Godot's third-person shooter demo, 1280x720 window (fps) | 66 | 79 | 100 |
+
+- **Geekbench:** the memory clock was held high. A second run gave 156849 ([554375](https://browser.geekbench.com/v7/gpu/554375)). Both logs name the PRO W7700, and it was up to 76% busy.
+- **llama.cpp:** 3e09b63 with Windfall's patch, `-ngl 99 -p 512 -n 128 -r 5`, and on the card `WINDFALL_DEFAULT_DEVICE=1 GGML_METAL_SIMDGROUP_MM=1 GGML_METAL_SIMDGROUP_REDUCTION=1 GGML_METAL_NO_RESIDENCY=1 GGML_METAL_MUL_MM_WMMA=1`. The table has the average of two runs, which agree within 1%, with the memory clock on automatic. A third run, after the 3D tests, was about 2% slower (3B 2232.18 and 145.50, 1B 7569.94 and 235.47); holding the memory clock high gained nothing after that.
+- **30 minutes of Godot**, full screen on the card's own monitor at 1280x720: 67.3 fps on average, with no slowdown over time. At most 107 W and 90 °C at the hot spot; the card's limits are 150 W and 105 °C.
+- **vkQuake**, full screen there with vsync: 59.5 fps.
+- **Not run:** pp4096 and Qwen4.
+
 ### Charts
 
 [charts/index.html](charts/index.html) draws one bar chart per benchmark from these tables and published results for other machines (M4 Max, MacBook Neo, HPL from [top500-benchmark](https://github.com/geerlingguy/top500-benchmark), `llama-bench` from [ai-benchmarks](https://github.com/geerlingguy/ai-benchmarks)), each with its source. Its "Download PNG" buttons save 3840×2160 images in the style of sbc-reviews' charts. "Download all PNGs" saves every chart in one zip file.
