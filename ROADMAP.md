@@ -254,8 +254,8 @@ The owner's PowerColor RX 9070 XT 16 GB (Navi 48, `1002:7550`), in the Astra sin
 - [x] The card starts under macOS and runs Metal compute with textures: `polaris-metal-test` passes 135 of 135 and `si_probe` every check (`navi48-mac-2i`), also after a cold start (`navi48-mac-4`).
 - [x] The desktop from boot, the cursor, apps' windows and the VGA copy (`navi48-mac-2`), and resolution changes over HDMI (`navi48-mac-3`).
 - [x] Power management: 14 to 15 W with an idle desktop.
-- [x] Benchmarks: Geekbench 7 Metal 158304, Llama 3.2 3B at 2534 (pp512) and 183 t/s (tg128) (`bench-9070xt-20261224`).
-- [ ] A DisplayPort monitor on this card. Waits for someone at the machine.
+- [x] Benchmarks: Geekbench 7 Metal 158304, Llama 3.2 3B at 2534 (pp512) and 183 t/s (tg128) (`bench-9070xt-20261224`). On 2026-12-28, with current Windfall and 128 CPUs: 161493, 2598 and 190 (`rx9070b-2`).
+- [x] A DisplayPort monitor on this card: 3840x2160 at 60 Hz, also right from boot (`rx9070b-4`). It sleeps while the desktop is on HDMI ([Windfall PR 303](https://github.com/geerlingguy/windfall/pull/303)).
 
 **Done when:** the RX 9070 XT does what the RX 6700 XT does on the Astra. Met over HDMI, up to 1080p60 and 720p120.
 
