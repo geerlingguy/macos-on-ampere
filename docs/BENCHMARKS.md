@@ -333,14 +333,15 @@ The first Nvidia card: a Dell RTX 3060 (12 GB) in the Astra under macOS on 2026-
 | Qwen4 35B A3B UD-Q4_K_M, `-ncmoe 33 -nopo 1 -t 24`, pp512 | **123.49** | 82.42 ± 0.15 (one run) |
 | Same, tg128 | **18.60** | 16.04 ± 0.09 (one run) |
 | VRAM read, Metal | not in this table | 346–353 GB/s |
-| Geekbench 7.1.2 Metal | **119074** | none yet: Path Tracer stops the card |
+| Geekbench 7.1.2 Metal | **119074** | 71636 (2026-12-28, below) |
 
+- **Tuned on 2026-12-28** (runs `nvidia-part4-5` and `-6`, clocks at their maximum, our own prompt and matrix kernels): 3B 1701 at pp512, 1464 at pp4096 and 113.8 at tg128; 1B 4239 and 174.6. Geekbench 7 Metal gives 71,636 ([553213](https://browser.geekbench.com/v7/gpu/553213)) and 70,992 ([553225](https://browser.geekbench.com/v7/gpu/553225)). The rest of this section is from 2026-12-27.
 - **Not tuned yet.** The card reads its memory at about 350 GB/s, and at 59 tokens/s the 3B uses only about a third of that.
 - **Before the fix** in PR 246 the compiler read quantized weights a byte at a time: 3B gave 269.27 at pp512 and 7.53 at tg128 (stock kernels, `nvidia-llama-2`).
 - **Prompt kernels:** with the build before the last (a814b47), 1B gave 960.19 at pp512 with the stock one and 1650.20 with `GCN=1`.
 - **Output:** 24 tokens match the CPU's text for 1B with both kernels and for 3B with `GCN=1`. 3B with the stock kernel differs late in the sentence, as on the other cards. Qwen4's text was not compared.
 - **Qwen4** needs a 6.3 GB block of the card's memory. It got one right after a boot, and not later with apps open.
-- **Geekbench:** eight workloads finish, then Path Tracer stops the card, in 2 of 2 tries. Nothing was uploaded.
+- **Geekbench** on 2026-12-27: eight workloads finished, then Path Tracer stopped the card, in 2 of 2 tries. Fixed since.
 
 ### GPU: the same RX 9070 XT on an M4 Mac mini
 
