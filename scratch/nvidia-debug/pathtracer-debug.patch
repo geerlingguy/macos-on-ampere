@@ -1,0 +1,327 @@
+--- a/metal/device.m
++++ b/metal/device.m
+@@ -126,6 +126,21 @@
+     fprintf(stderr, "WindfallMetal: -[%s %s] is not implemented; answered with zeros\n", object_getClassName(self),
+             sel_getName(sel));
+ }
++/* local debug: what an app asks, and its set calls once Path Tracer runs (WINDFALL_PT) */
++static int gPtSets = -1;
++static void ptlog(const char *f, ...) {
++    static int left = 400, started;
++    if (gPtSets < 0) gPtSets = getenv("WINDFALL_PT") != NULL;
++    if (!gPtSets || !left) return;
++    va_list a;
++    va_start(a, f);
++    char t[200];
++    vsnprintf(t, sizeof t, f, a);
++    va_end(a);
++    if (strstr(t, "upload_uint") || strstr(t, "generate_rays")) started = 1;
++    if (started) --left, fprintf(stderr, "[WindfallMetal] SET %s\n", t);
++}
++#define ASK(what, value) do { static int asked; static uint64_t lastv; if (getenv("WINDFALL_PT") && (asked < 3 || lastv != (uint64_t)(value)) && asked < 40) { ++asked; lastv = (uint64_t)(value); fprintf(stderr, "[WindfallMetal] ASK %s %llu\n", what, (unsigned long long)(value)); } } while (0)
+ #define WF_FORWARDING(...)                                                                                        \
+     -(NSMethodSignature *)methodSignatureForSelector : (SEL)sel {                                                      \
+         static const char *const kProtocols[] = {__VA_ARGS__, NULL};                                                   \
+@@ -551,6 +566,7 @@
+     struct WfCodeCheck *next;
+ } *gCodeCheck;
+ static pthread_mutex_t gCodeCheckLock = PTHREAD_MUTEX_INITIALIZER;
++static void dbg_ring(void);
+ static void nv_check_code(int all) {
+     static uint32_t round;
+     const uint64_t step = all ? 32 : 2048, from = all ? 0 : round++ % (step / 32) * 32;
+@@ -571,6 +587,8 @@
+     }
+     pthread_mutex_unlock(&gCodeCheckLock);
+     if (shown) fprintf(stderr, "[WindfallMetal] CHECK code changed by submission %u at the latest\n", gCompleted);
++    static int ringOnce;
++    if (shown && !ringOnce++) dbg_ring();
+ }
+ static void nv_check_add_code(uint64_t offset, uint64_t bytes, const uint32_t *code, const char *name) {
+     if (offset + bytes > gPol.vramBytes) return; /* above the aperture */
+@@ -600,6 +618,32 @@
+     }
+     pthread_mutex_unlock(&gCodeCheckLock);
+ }
++/* local debug: the last launches, whole */
++enum { kDbgRing = 256 };
++static struct { char name[40]; uint32_t sub, at, q[64], groups[3], lds, barriers, regs, args, w[3], tab[96], tabBytes; uint8_t slot, first; } gRing[kDbgRing];
++static uint32_t gRingN, gDbgArgs, gDbgW[3];
++static void dbg_ring(void) {
++    for (uint32_t i = gRingN > kDbgRing ? gRingN - kDbgRing : 0; i < gRingN; ++i) {
++        const typeof(gRing[0]) *g = &gRing[i % kDbgRing];
++        const uint32_t *q = g->q, threads = (q[18] >> 16) * (q[19] & 0xffff) * (q[19] >> 16);
++        fprintf(stderr, "[WindfallMetal] RING %u after %u slot %u +0x%x %s%s: grid %u %u %u, part %u %u %u of %u %u %u, regs %u bars %u lds %u%s", i, g->sub, g->slot,
++                g->at, g->name, g->first ? "" : " beside", g->groups[0], g->groups[1], g->groups[2], q[12], q[13] & 0xffff, q[14] & 0xffff,
++                q[18] >> 16, q[19] & 0xffff, q[19] >> 16, g->regs, g->barriers, g->lds, threads > 1024 || g->regs * threads > 65536 * 16 ? " ODD" : "");
++        if (g->args) fprintf(stderr, " INDIRECT %u %u %u", g->w[0], g->w[1], g->w[2]);
++        fprintf(stderr, "\n[WindfallMetal] RING   qmd");
++        for (int k = 0; k < 64; ++k) if (q[k]) fprintf(stderr, " %d:%x", k, q[k]);
++        uint32_t card[64];
++        vram_read_any(card, gSlotArena[g->slot] + g->at, 256);
++        if (memcmp(card, q, 256)) {
++            fprintf(stderr, "\n[WindfallMetal] RING   CARD ");
++            for (int k = 0; k < 64; ++k) if (card[k] != q[k]) fprintf(stderr, " %d:%x", k, card[k]);
++        }
++        fprintf(stderr, "\n[WindfallMetal] RING   table");
++        for (uint32_t t = 0; t < 24 && 16 * t < g->tabBytes; ++t) if (g->tab[4 * t] | g->tab[4 * t + 1]) fprintf(stderr, " [%u] %x%08x+%x", t, g->tab[4 * t + 1], g->tab[4 * t], g->tab[4 * t + 2]);
++        fprintf(stderr, "\n");
++    }
++}
++static uint32_t gTryStart[2];
+ static void nv_check(int slot, int stopped) {
+     nv_check_code(stopped);
+     if (!gCheck[slot].copy || !gCheck[slot].bytes) return;
+@@ -607,7 +651,7 @@
+     uint8_t *now = malloc(bytes);
+     vram_read_any(now, gSlotArena[slot], bytes);
+     uint32_t shown = 0;
+-    for (uint64_t i = 0; i < bytes && shown < 16; i += 16) {
++    for (uint64_t i = gTryStart[slot]; i < bytes && shown < 16; i += 16) {
+         uint32_t want[4], got[4];
+         memcpy(want, gCheck[slot].copy + i, 16);
+         memcpy(got, now + i, 16);
+@@ -623,6 +667,13 @@
+         fprintf(stderr, "[WindfallMetal] CHECK  launch %u at +0x%x: %s, %ux%ux%u groups of %ux%ux%u, %u registers%s\n", i, l->at, l->name,
+                 l->groups[0], l->groups[1], l->groups[2], l->local[0], l->local[1], l->local[2], l->registers,
+                 l->first ? "" : ", beside the one before");
++        fprintf(stderr, "[WindfallMetal] DBG  ");
++        for (uint32_t t = 0; t < 20 && l->at + 320 + 16 * t + 16 <= bytes; ++t) {
++            uint32_t e[4];
++            memcpy(e, gCheck[slot].copy + l->at + 320 + 16 * t, 16);
++            if (e[0] | e[1]) fprintf(stderr, " [%u] %x%08x+%x,%x", t, e[1], e[0], e[2], e[3]);
++        }
++        fprintf(stderr, "\n");
+     }
+     gCheck[slot].bytes = gCheck[slot].launches = 0;
+ }
+@@ -778,6 +829,7 @@
+         if (nv_check_on() && !once++) { /* whoever waits; the slots hold this submission and the one before or after it */
+             fprintf(stderr, "[WindfallMetal] CHECK slots: submissions %u and %u, arenas 0x%llx and 0x%llx\n", gSlotFence[0], gSlotFence[1],
+                     (unsigned long long)vram_mc(gSlotArena[0]), (unsigned long long)vram_mc(gSlotArena[1]));
++            dbg_ring();
+             nv_check(0, 1);
+             nv_check(1, 1);
+         }
+@@ -1029,9 +1081,23 @@
+         if (t[i + 1] >= t[i]) prof_add(gTs.name[i], (double)(t[i + 1] - t[i]) / (gPol.gfx10 ? kTsHzGfx10 : kTsHz));
+     gTs.n = 0;
+ }
++static uint32_t gTryStart[2];
++static uint32_t nv_try(void) {
++    static int on = -1;
++    if (on < 0) on = getenv("WINDFALL_NV_TRY") ? atoi(getenv("WINDFALL_NV_TRY")) : 0;
++    return (uint32_t)on;
++}
++static void nv_try_end(void) {
++    if (!gPol.nvidia || !(nv_try() & 1)) return;
++    gBatch.dw[gBatch.n++] = wf_nv_method(WF_NV_COMPUTE, 0x0110, 1);
++    gBatch.dw[gBatch.n++] = 0;
++    gBatch.dw[gBatch.n++] = wf_nv_method(WF_NV_COMPUTE, 0x0298, 1);
++    gBatch.dw[gBatch.n++] = 0;
++}
+ static int batch_flush(void) {
+     int ok = 1;
+     if (gBatch.n) {
++        nv_try_end();
+         host_fence_emit();
+         ib_pad();
+         wf_log("submit: %u dwords, %u dispatches", gBatch.n, gBatch.dispatches);
+@@ -1060,6 +1126,7 @@
+     uint32_t fence = 0;
+     *ok = 1;
+     if (gBatch.n) {
++        nv_try_end();
+         host_fence_emit();
+         ib_pad();
+         wf_log("submit (async): %u dwords, %u dispatches", gBatch.n, gBatch.dispatches);
+@@ -1099,7 +1166,15 @@
+ /* Room for one dispatch with arenaBytes of tables and data (each piece
+  * rounded to 256 bytes), and dwords of commands. */
+ static int batch_reserve_commands(uint64_t arenaBytes, uint64_t dwords) {
+-    if (!gBatch.n && !gBatch.arena) slot_ready(); /* a fresh batch: its slot's last submission must be done */
++    if (!gBatch.n && !gBatch.arena) {
++        slot_ready(); /* a fresh batch: its slot's last submission must be done */
++        static uint32_t turn;
++        gTryStart[gSlot] = 0;
++        if (nv_try() & 4 && arenaBytes < 256u << 10) {
++            gBatch.arena = gTryStart[gSlot] = turn++ % 12 * (64u << 10);
++            gCheck[gSlot].launches = 0;
++        }
++    }
+     if (gBatch.n + dwords + kListPrefix <= kIbBytes / 4 && gBatch.arena + arenaBytes <= kArenaBytes - (ts_mode() ? kTsMax * 8u : 0u)) return 1;
+     return batch_flush();
+ }
+@@ -1279,7 +1354,7 @@
+                     PACO_MAX_INLINE_SAMPLERS * PACO_SAMPLER_BYTES + 255u) / 256u * 64u];
+     const int first = !gBatch.dispatches++;
+     if (first || !gDispatchConcurrent || full_sync())
+-        gBatch.n += wf_nv_barrier(gBatch.dw + gBatch.n, first || full_sync());
++        gBatch.n += wf_nv_barrier(gBatch.dw + gBatch.n, first || full_sync() || nv_try() & 2);
+     /* every batch sets its own: other processes' run in between */
+     const uint64_t tables = first ? __atomic_load_n(&gNv.at, __ATOMIC_ACQUIRE) : 0;
+     if (tables)
+@@ -1298,6 +1373,14 @@
+             l->registers = h->num_vgprs;
+             l->first = first || !gDispatchConcurrent;
+         }
++        if (nv_check_on()) {
++            typeof(gRing[0]) *g = &gRing[gRingN++ % kDbgRing];
++            snprintf(g->name, sizeof g->name, "%s", gCheckName ? gCheckName : "(copy or fill)");
++            g->sub = gSubmitted; g->at = (uint32_t)gBatch.arena; g->slot = (uint8_t)gSlot; g->first = first || !gDispatchConcurrent;
++            memcpy(g->q, block, 256); memcpy(g->groups, groups, 12); g->lds = h->lds_bytes; g->barriers = h->rsrc1; g->regs = h->num_vgprs;
++            g->args = gCheckName ? gDbgArgs : 0; memcpy(g->w, gDbgW, 12);
++            g->tabBytes = tableBytes < 384 ? tableBytes : 384; memcpy(g->tab, entries, g->tabBytes);
++        }
+         arena_put(block, bytes);
+         if (nv_check_on() && gCheck[gSlot].launches < kCheckLaunches) ++gCheck[gSlot].launches;
+         gBatch.n += wf_nv_launch(gBatch.dw + gBatch.n, at);
+@@ -3713,13 +3796,67 @@
+     memcpy(d->groups, w + (at & 7) / 4, sizeof d->groups);
+     return 1;
+ }
+-/* Adds the dispatch to the batch; holds gpuLock. */
++/* local debug: Path Tracer's index buffers and counters around each of its dispatches */
++static uint32_t dbg_word(const struct WfDispatch *d, uint32_t s) {
++    uint32_t w[4] = {0};
++    if (!d->buf[s]) return 0xdeadbeef;
++    const uint64_t at = d->buf[s]->_offset + d->off[s];
++    return stage_download(w, at & ~7ull, sizeof w) ? w[(at & 7) / 4] : 0xdeadbeef;
++}
++static int gPtBad, gPtLines;
++static void dbg_pix(const struct WfDispatch *d, const char *when, uint32_t pix, uint32_t count, uint32_t color) {
++    if (!d->buf[pix] || !d->buf[count] || !d->buf[color] || gPtBad >= 6) return;
++    const uint32_t n = dbg_word(d, count), cap = (uint32_t)((d->buf[pix]->_length - d->off[pix]) / 4),
++                   lim = (uint32_t)((d->buf[color]->_length - d->off[color]) / 16);
++    uint32_t *v = malloc(cap * 4ull + 16);
++    if (!v || !stage_download(v, d->buf[pix]->_offset + d->off[pix], cap * 4ull)) { free(v); return; }
++    uint32_t below = 0, above = 0, first = UINT32_MAX;
++    for (uint32_t i = 0; i < cap; ++i)
++        if (v[i] >= lim) { if (first == UINT32_MAX) first = i; if (i < n) ++below; else ++above; }
++    if (below) ++gPtBad;
++    if (gPtLines++ < 12 || below) {
++        fprintf(stderr, "[WindfallMetal] PT %s %s: grid %ux%ux%u of %ux%ux%u%s, count %u, index buffer %u entries, color buffer %u; entries too large: %u below the count, %u above, first at %u (%u)\n",
++                d->pso->_name, when, d->groups[0], d->groups[1], d->groups[2], d->variant->h.local[0], d->variant->h.local[1], d->variant->h.local[2],
++                d->args ? " INDIRECT" : "", n, cap, lim, below, above, first, first == UINT32_MAX ? 0 : v[first]);
++        fprintf(stderr, "[WindfallMetal] PT   first:");
++        for (uint32_t i = 0; i < 8 && i < cap; ++i) fprintf(stderr, " %u", v[i]);
++        fprintf(stderr, "; around the count:");
++        for (uint32_t i = n > 4 ? n - 4 : 0; i < n + 4 && i < cap; ++i) fprintf(stderr, " %u", v[i]);
++        if (first != UINT32_MAX) { fprintf(stderr, "; around the first too large:"); for (uint32_t i = first > 4 ? first - 4 : 0; i < first + 8 && i < cap; ++i) fprintf(stderr, " %u", v[i]); }
++        fprintf(stderr, "\n[WindfallMetal] PT   buffers");
++        for (uint32_t s = 0; s < kSlots; ++s)
++            if (d->buf[s]) fprintf(stderr, " [%u] %llx+%llx", s, (unsigned long long)vram_mc(d->buf[s]->_offset + d->off[s]), (unsigned long long)(d->buf[s]->_length - d->off[s]));
++            else if (d->bytes[s]) fprintf(stderr, " [%u] %u bytes (%x %x)", s, d->len[s], ((const uint32_t *)d->bytes[s])[0], d->len[s] >= 8 ? ((const uint32_t *)d->bytes[s])[1] : 0);
++        fprintf(stderr, "\n");
++    }
++    free(v);
++}
++static int gPtOn = -1;
++static int record_dispatch_real(const WfOp *op);
+ static int record_dispatch(const WfOp *op) {
++    const char *k = op->dispatch->pso->_name;
++    if (gPtOn < 0) gPtOn = getenv("WINDFALL_PT") != NULL;
++    const int miss = !strcmp(k, "miss"), hit = !strcmp(k, "hit_surface"), gen = !strcmp(k, "generate_rays"), other = !strcmp(k, "clear_counter") || !strcmp(k, "trace_bvh");
++    if (!gPtOn || !(miss | hit | gen | other)) return record_dispatch_real(op);
++    if (!batch_flush()) return 0;
++    if (miss) dbg_pix(op->dispatch, "before", 1, 2, 5);
++    if (hit) dbg_pix(op->dispatch, "before", 4, 5, 13);
++    if (!record_dispatch_real(op) || !batch_flush()) return 0;
++    if (gen) dbg_pix(op->dispatch, "after", 6, 5, 7);
++    if (hit) dbg_pix(op->dispatch, "after", 15, 16, 13);
++    if (hit) dbg_pix(op->dispatch, "after, second list", 19, 18, 13);
++    if (other && gPtLines < 60) fprintf(stderr, "[WindfallMetal] PT %s: grid %ux%ux%u of %ux%ux%u, slot 0 now %u, slot 1 now %u\n", k, op->dispatch->groups[0], op->dispatch->groups[1], op->dispatch->groups[2],
++        op->dispatch->variant->h.local[0], op->dispatch->variant->h.local[1], op->dispatch->variant->h.local[2], dbg_word(op->dispatch, 0), dbg_word(op->dispatch, 1));
++    return 1;
++}
++/* Adds the dispatch to the batch; holds gpuLock. */
++static int record_dispatch_real(const WfOp *op) {
+     static const uint32_t kNone[3] = {0, 0, 0};
+     if (op->dispatch->args) {
+         if (!read_groups(op->dispatch)) return 0;
+         if (!op->dispatch->groups[0] || !op->dispatch->groups[1] || !op->dispatch->groups[2]) return 1;
+     }
++    gDbgArgs = op->dispatch->args != nil; memcpy(gDbgW, op->dispatch->groups, 12);
+     const struct WfDispatch *d = op->dispatch;
+     const uint32_t *partial = d->partial[0] | d->partial[1] | d->partial[2] ? d->partial : kNone;
+     uint64_t need = 0;
+@@ -3857,6 +3994,7 @@
+ }
+ - (MTLDispatchType)dispatchType { return _concurrent ? MTLDispatchTypeConcurrent : MTLDispatchTypeSerial; }
+ - (void)setComputePipelineState:(id)pso {
++    ptlog("pipeline %s", pso ? ((WindfallComputePipeline *)pso)->_name : "nil");
+     [_pso release];
+     _pso = [pso retain];
+ }
+@@ -3869,6 +4007,7 @@
+     _off[i] = 0;
+ }
+ - (void)setBuffer:(id)buffer offset:(NSUInteger)offset atIndex:(NSUInteger)index {
++    ptlog("  setBuffer %lu: %lu bytes + %lu", (unsigned long)index, buffer ? (unsigned long)[buffer length] : 0ul, (unsigned long)offset);
+     if (index >= kSlots) return;
+     [buffer retain];
+     [self clearSlot:index];
+@@ -3883,6 +4022,7 @@
+     if (index < kSlots) _off[index] = offset;
+ }
+ - (void)setBytes:(const void *)bytes length:(NSUInteger)length atIndex:(NSUInteger)index {
++    ptlog("  setBytes %lu: %lu", (unsigned long)index, (unsigned long)length);
+     if (index >= kSlots || !bytes || !length || length > kInlineBytes) return;
+     [self clearSlot:index];
+     _bytes[index] = malloc(length);
+@@ -3893,6 +4033,7 @@
+     if (index < PACO_MAX_TG_BUFFERS) _tgLen[index] = length > kMaxLds ? kMaxLds + 1u : (uint32_t)length;
+ }
+ - (void)setTexture:(id)texture atIndex:(NSUInteger)index {
++    ptlog("  setTexture %lu: %lux%lu format %lu", (unsigned long)index, texture ? (unsigned long)[texture width] : 0ul, texture ? (unsigned long)[texture height] : 0ul, texture ? (unsigned long)[texture pixelFormat] : 0ul);
+     if (index >= PACO_TEXTURE_SLOTS) {
+         if (texture) fprintf(stderr, "WindfallMetal: texture index %lu: only %u are supported\n", (unsigned long)index, PACO_TEXTURE_SLOTS);
+         return;
+@@ -4859,17 +5000,17 @@
+ }
+ - (id)_acceleratorService { return _wfService; }
+ - (void)_purgeDevice { }
+-- (NSString *)name { return [NSString stringWithUTF8String:gPol.model]; }
+-- (NSString *)vendorName { return gPol.nvidia ? @"NVIDIA" : @"AMD"; }
++- (NSString *)name { const char *t = getenv("WINDFALL_TEST_NAME"); ASK("name", 0); return [NSString stringWithUTF8String:t ? t : gPol.model]; }
++- (NSString *)vendorName { ASK("vendorName", 0); if (getenv("WINDFALL_TEST_VENDOR")) return @"AMD"; return gPol.nvidia ? @"NVIDIA" : @"AMD"; }
+ /* Metal asserts when this is nil (+[MTLLoader sliceIDForDevice:...], as RenderBox loads its binary archive); an empty
+  * architecture is enough there. */
+ - (id)targetDeviceArchitecture { return [[NSClassFromString(@"MTLTargetDeviceArchitecture") new] autorelease]; }
+-- (NSString *)familyName { return gPol.nvidia ? @"Ampere" : gPol.gfx10 ? @"Navi" : @"Polaris"; }
++- (NSString *)familyName { ASK("familyName", 0); if (getenv("WINDFALL_TEST_VENDOR")) return @"Navi"; return gPol.nvidia ? @"Ampere" : gPol.gfx10 ? @"Navi" : @"Polaris"; }
+ - (NSString *)productName { return [self name]; }
+-- (uint64_t)registryID { return gPol.registryID; }
++- (uint64_t)registryID { ASK("registryID", 0); return gPol.registryID; }
+ /* MTLCopyDeviceForRegistryID returns this; VFX (Weather, Memoji) crashes when it is nil. */
+ - (id)_deviceWrapper { return self; }
+-- (BOOL)hasUnifiedMemory { return NO; }
++- (BOOL)hasUnifiedMemory { ASK("hasUnifiedMemory", 0); return NO; }
+ - (BOOL)isLowPower { return NO; }
+ - (BOOL)isHeadless { return YES; }
+ - (BOOL)isRemovable { return YES; }
+@@ -4888,9 +5029,9 @@
+ }
+ - (MTLSize)maxThreadsPerThreadgroup { return MTLSizeMake(1024, 1024, 1024); }
+ - (NSUInteger)maxThreadgroupMemoryLength { return kMaxLds; }
+-- (BOOL)supportsFamily:(MTLGPUFamily)family { return family == MTLGPUFamilyCommon1; }
+-- (BOOL)supportsFeatureSet:(NSUInteger)fs { (void)fs; return NO; }
+-- (BOOL)supportsTextureSampleCount:(NSUInteger)count { return count == 1; }
++- (BOOL)supportsFamily:(MTLGPUFamily)family { ASK("supportsFamily", family); return family == MTLGPUFamilyCommon1; }
++- (BOOL)supportsFeatureSet:(NSUInteger)fs { ASK("supportsFeatureSet", fs); return NO; }
++- (BOOL)supportsTextureSampleCount:(NSUInteger)count { ASK("supportsTextureSampleCount", count); return count == 1; }
+ - (BOOL)supportsRaytracing { return NO; }
+ - (BOOL)supportsFunctionPointers { return NO; }
+ - (BOOL)supportsDynamicLibraries { return NO; }
+@@ -5122,9 +5263,9 @@
+ }
+ /* offset and bytesPerRow of a texture on a buffer: 64 texels, and 256 bytes */
+ - (NSUInteger)minimumLinearTextureAlignmentForPixelFormat:(NSUInteger)format { return paco_linear_pitch_align((uint32_t)format); }
+-- (NSUInteger)readWriteTextureSupport { return 2; /* MTLReadWriteTextureTier2: kernels load any format from its descriptor */ }
++- (NSUInteger)readWriteTextureSupport { ASK("readWriteTextureSupport", 0); return 2; /* MTLReadWriteTextureTier2: kernels load any format from its descriptor */ }
+ - (NSUInteger)maxTextureWidth1D { return 16384; }
+-- (NSUInteger)maxTextureWidth2D { return 16384; }
++- (NSUInteger)maxTextureWidth2D { ASK("maxTextureWidth2D", 0); return 16384; }
+ - (NSUInteger)maxTextureHeight2D { return 16384; }
+ - (NSUInteger)maxTextureWidth3D { return 2048; }
+ - (NSUInteger)maxTextureHeight3D { return 2048; }
