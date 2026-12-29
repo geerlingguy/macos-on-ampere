@@ -1,0 +1,493 @@
+From 02a246fd86d69a0231d5c9909112127dcba00a33 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 29 Dec 2026 00:43:57 -0600
+Subject: [PATCH] Mac desktop: compressed video goes to the card as 4:2:0,
+ which it makes RGB of
+
+A third of the bytes of BGRA. The Mac's hardware unpacks the picture to 8-bit 4:2:0 with its own matrix, MG_VIDEO brings both
+planes and the matrix, and a small compute shader of the renderer (air-video.patch, for radeonsi and Zink) writes the texture.
+Without MG_CAP_VIDEO on both sides it is BGRA as before.
+
+Not run on a card yet in this form.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ hosts/mac-desktop/desktop.m      |  64 +++++++++--
+ radeonsi/air-video.patch         | 190 +++++++++++++++++++++++++++++++
+ radeonsi/build.sh                |   4 +-
+ renderer/metal/MalumAltraMetal.m |  27 ++++-
+ renderer/metal/malum_gpu_proto.h |  10 ++
+ renderer/metal/rwa/malum_gpud.c  |  33 +++++-
+ 6 files changed, 316 insertions(+), 12 deletions(-)
+ create mode 100644 radeonsi/air-video.patch
+
+diff --git a/hosts/mac-desktop/desktop.m b/hosts/mac-desktop/desktop.m
+index b973595..4c6d887 100644
+--- a/hosts/mac-desktop/desktop.m
++++ b/hosts/mac-desktop/desktop.m
+@@ -137,10 +137,9 @@ static Boolean app_boolean(CFStringRef key, CFStringRef app, Boolean *valid) {
+     return CFPreferencesGetAppBooleanValue(key, app, valid);
+ }
+ 
+-/* Video, such as the moving wallpaper, comes compressed all the same, and the Mac's own hardware has to unpack it. Called by the
+- * device (MalumAltraMetal.m) with its lock held. The picture as BGRA8, valid until the next call, or NULL. */
+-__attribute__((visibility("default"))) const void *windfall_linear_surface(IOSurfaceRef from, size_t *pitch);
+-const void *windfall_linear_surface(IOSurfaceRef from, size_t *pitch) {
++/* Video, such as the moving wallpaper, comes compressed all the same, and the Mac's own hardware has to unpack it. The device
++ * (MalumAltraMetal.m) calls these two with its lock held; what they return is valid until the next call. */
++static CVPixelBufferRef unpack(IOSurfaceRef from, OSType type) {
+     enum { kSizes = 4 };
+     static VTPixelTransferSessionRef session;
+     static CVPixelBufferRef out[kSizes], locked;
+@@ -153,15 +152,20 @@ const void *windfall_linear_surface(IOSurfaceRef from, size_t *pitch) {
+     OSStatus r = session ? noErr : VTPixelTransferSessionCreate(NULL, &session);
+     if (!r) r = CVPixelBufferCreateWithIOSurface(NULL, from, NULL, &in);
+     for (int i = 0; i < kSizes; i++)
+-        if (out[i] && CVPixelBufferGetWidth(out[i]) == w && CVPixelBufferGetHeight(out[i]) == h) to = out[i];
++        if (out[i] && CVPixelBufferGetWidth(out[i]) == w && CVPixelBufferGetHeight(out[i]) == h && CVPixelBufferGetPixelFormatType(out[i]) == type)
++            to = out[i];
+     if (!r && !to) {
+         CVPixelBufferRef *slot = &out[next++ % kSizes];
+         if (*slot) CVPixelBufferRelease(*slot);
+         *slot = NULL;
+-        r = CVPixelBufferCreate(NULL, w, h, kCVPixelFormatType_32BGRA,
+-                                (__bridge CFDictionaryRef)@{ (id)kCVPixelBufferIOSurfacePropertiesKey : @{} }, slot);
++        r = CVPixelBufferCreate(NULL, w, h, type, (__bridge CFDictionaryRef)@{ (id)kCVPixelBufferIOSurfacePropertiesKey : @{} }, slot);
+         to = *slot;
+     }
++    if (!r && type != kCVPixelFormatType_32BGRA) { /* the same matrix, so that only the depth and the layout change */
++        CFTypeRef matrix = CVBufferCopyAttachment(in, kCVImageBufferYCbCrMatrixKey, NULL);
++        r = VTSessionSetProperty(session, kVTPixelTransferPropertyKey_DestinationYCbCrMatrix, matrix ?: kCVImageBufferYCbCrMatrix_ITU_R_709_2);
++        if (matrix) CFRelease(matrix);
++    }
+     if (!r) r = VTPixelTransferSessionTransferImage(session, in, to);
+     if (!r) r = CVPixelBufferLockBaseAddress(to, kCVPixelBufferLock_ReadOnly);
+     if (in) CVPixelBufferRelease(in);
+@@ -170,11 +174,55 @@ const void *windfall_linear_surface(IOSurfaceRef from, size_t *pitch) {
+         said = r;
+         return NULL;
+     }
+-    locked = to;
++    return locked = to;
++}
++
++/* The picture as BGRA8, or NULL. */
++__attribute__((visibility("default"))) const void *windfall_linear_surface(IOSurfaceRef from, size_t *pitch);
++const void *windfall_linear_surface(IOSurfaceRef from, size_t *pitch) {
++    CVPixelBufferRef to = unpack(from, kCVPixelFormatType_32BGRA);
++    if (!to) return NULL;
+     *pitch = CVPixelBufferGetBytesPerRow(to);
+     return CVPixelBufferGetBaseAddress(to);
+ }
+ 
++/* A 4:2:0 picture with 8 bits, a third of BGRA's bytes, and how to make RGB of it. 0 for other surfaces, and nothing is done. */
++__attribute__((visibility("default"))) int windfall_video_surface(IOSurfaceRef from, struct mg_video *m, const void *planes[2]);
++int windfall_video_surface(IOSurfaceRef from, struct mg_video *m, const void *planes[2]) {
++    bool full;
++    switch (IOSurfaceGetPixelFormat(from)) {
++    case kCVPixelFormatType_Lossless_420YpCbCr8BiPlanarVideoRange:
++    case kCVPixelFormatType_Lossless_420YpCbCr10PackedBiPlanarVideoRange:
++    case kCVPixelFormatType_Lossy_420YpCbCr8BiPlanarVideoRange:
++    case kCVPixelFormatType_Lossy_420YpCbCr10PackedBiPlanarVideoRange: full = false; break;
++    case kCVPixelFormatType_Lossless_420YpCbCr8BiPlanarFullRange:
++    case kCVPixelFormatType_Lossless_420YpCbCr10PackedBiPlanarFullRange:
++    case kCVPixelFormatType_Lossy_420YpCbCr8BiPlanarFullRange: full = true; break;
++    default: return 0;
++    }
++    CVPixelBufferRef to = unpack(from, full ? kCVPixelFormatType_420YpCbCr8BiPlanarFullRange : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange);
++    if (!to) return 0;
++    double kr = .2126, kb = .0722;
++    CFTypeRef matrix = CVBufferCopyAttachment(to, kCVImageBufferYCbCrMatrixKey, NULL);
++    if (matrix && CFEqual(matrix, kCVImageBufferYCbCrMatrix_ITU_R_601_4)) kr = .299, kb = .114;
++    if (matrix && CFEqual(matrix, kCVImageBufferYCbCrMatrix_ITU_R_2020)) kr = .2627, kb = .0593;
++    if (matrix) CFRelease(matrix);
++    const double kg = 1 - kr - kb, red = 2 * (1 - kr), blue = 2 * (1 - kb), chroma = full ? 1 : 255 / 224.0;
++    m->w = (uint32_t)CVPixelBufferGetWidth(to);
++    m->h = (uint32_t)CVPixelBufferGetHeight(to);
++    m->ypitch = (uint32_t)CVPixelBufferGetBytesPerRowOfPlane(to, 0);
++    m->cpitch = (uint32_t)CVPixelBufferGetBytesPerRowOfPlane(to, 1);
++    m->scale = full ? 1 : 255 / 219.0;
++    m->zero = full ? 0 : 16 / 255.0;
++    m->red = red * chroma;
++    m->blue = blue * chroma;
++    m->green_cb = kb * blue / kg * chroma;
++    m->green_cr = kr * red / kg * chroma;
++    planes[0] = CVPixelBufferGetBaseAddressOfPlane(to, 0);
++    planes[1] = CVPixelBufferGetBaseAddressOfPlane(to, 1);
++    return 1;
++}
++
+ /* dyld gives every other image the first function for the second. */
+ __attribute__((used, section("__DATA,__interpose"))) static const struct {
+     const void *ours, *apples;
+diff --git a/radeonsi/air-video.patch b/radeonsi/air-video.patch
+new file mode 100644
+index 0000000..d25de54
+--- /dev/null
++++ b/radeonsi/air-video.patch
+@@ -0,0 +1,190 @@
++Video pictures as YCbCr 4:2:0, which the card makes RGB of
++--- a/air_metal.c
+++++ b/air_metal.c
++@@ -197,6 +197,8 @@
++    void *resolve_cso[2][2]; /* the least or the most depth; 0: it alone, 1: and its sample's stencil */
++    void *round_cso;
++    void *changed_cso;
+++   void *video_cso; /* rwa_texture_video, and what it sends */
+++   struct pipe_resource *video_how, *video_words;
++    struct pipe_resource *round_res[32];
++ 
++    /* what has a name, by it, for shaders that follow pointers; and what buffer_names made last */
++@@ -3174,6 +3176,10 @@
++       delete_compute_state(device, device->changed_cso);
++    if (device->round_cso)
++       delete_compute_state(device, device->round_cso);
+++   if (device->video_cso)
+++      delete_compute_state(device, device->video_cso);
+++   pipe_resource_reference(&device->video_how, NULL);
+++   pipe_resource_reference(&device->video_words, NULL);
++    pipe_resource_reference(&device->names_res, NULL);
++    for (unsigned i = 0; i < device->num_names_old; i++)
++       pipe_resource_reference(&device->names_old[i], NULL);
++@@ -9673,9 +9679,147 @@
++    if (device->software)
++       pipe->flush(pipe, NULL, 0);
++    return unwaited ? 0 : finish_or_say_why(device, true, "rounding of texels", why, why_size);
+++}
+++
+++/* a word of struct rwa_video */
+++static nir_def *
+++video_word(nir_builder *b, size_t at)
+++{
+++   return nir_load_ssbo(b, 1, 32, nir_imm_int(b, 0), nir_imm_int(b, (int)at), .align_mul = 4);
+++}
+++
+++/* the word with the byte at x in a row of the picture, that byte lowest */
+++static nir_def *
+++video_bytes(nir_builder *b, nir_def *x, nir_def *row)
+++{
+++   nir_def *zero = nir_imm_int(b, 0);
+++   nir_def *word = nir_image_load(b, 4, 32, nir_imm_int(b, 1), nir_vec4(b, nir_ushr_imm(b, x, 2), row, zero, zero), zero, zero,
+++                                  .image_dim = GLSL_SAMPLER_DIM_2D, .format = PIPE_FORMAT_R32_UINT, .access = ACCESS_NON_WRITEABLE,
+++                                  .dest_type = nir_type_uint32);
+++   return nir_ushr(b, nir_channel(b, word, 0), nir_ishl_imm(b, nir_iand_imm(b, x, 3), 3));
+++}
+++
+++static void *
+++video_state(struct rwa_device *device)
+++{
+++   nir_builder nb = nir_builder_init_simple_shader(MESA_SHADER_COMPUTE, device->nir_options, "video"), *b = &nb;
+++   b->shader->info.workgroup_size[0] = b->shader->info.workgroup_size[1] = 8;
+++   b->shader->info.workgroup_size[2] = 1;
+++   b->shader->info.num_ssbos = 1;
+++#define WORD(field) video_word(b, offsetof(struct rwa_video, field))
+++   nir_def *zero = nir_imm_int(b, 0), *id = nir_load_global_invocation_id(b, 32);
+++   nir_def *x = nir_channel(b, id, 0), *y = nir_channel(b, id, 1), *w = WORD(width), *h = WORD(height);
+++   nir_push_if(b, nir_iand(b, nir_ult(b, x, w), nir_ult(b, y, h)));
+++
+++   nir_def *luma = nir_fmul_imm(b, nir_u2f32(b, nir_iand_imm(b, video_bytes(b, x, y), 255)), 1 / 255.0);
+++   luma = nir_fmul(b, nir_fsub(b, luma, WORD(luma_zero)), WORD(luma_scale));
+++
+++   /* The pairs are at the left one of two pixels and between two rows, as in nearly all video */
+++   nir_def *right = nir_iadd_imm(b, nir_ushr_imm(b, nir_iadd_imm(b, w, 1), 1), -1);
+++   nir_def *last = nir_iadd_imm(b, nir_ushr_imm(b, nir_iadd_imm(b, h, 1), 1), -1);
+++   nir_def *odd = nir_iand_imm(b, y, 1), *cx = nir_ushr_imm(b, x, 1), *cy = nir_ushr_imm(b, y, 1);
+++   nir_def *xs[2] = { cx, nir_umin(b, nir_iadd(b, cx, nir_iand_imm(b, x, 1)), right) };
+++   nir_def *ys[2] = { cy, nir_imax(b, nir_imin(b, nir_iadd(b, cy, nir_iadd_imm(b, nir_ishl_imm(b, odd, 1), -1)), last), zero) };
+++   nir_def *sum[2] = { nir_imm_float(b, 0), nir_imm_float(b, 0) };
+++   for (unsigned i = 0; i < 4; i++) {
+++      nir_def *pair = video_bytes(b, nir_ishl_imm(b, xs[i % 2], 1), nir_iadd(b, h, ys[i / 2]));
+++      for (unsigned c = 0; c < 2; c++) {
+++         nir_def *v = nir_u2f32(b, nir_iand_imm(b, nir_ushr_imm(b, pair, 8 * c), 255));
+++         sum[c] = nir_fadd(b, sum[c], nir_fmul_imm(b, v, (i < 2 ? 0.375 : 0.125) / 255.0));
+++      }
+++   }
+++   nir_def *cb = nir_fadd_imm(b, sum[0], -128 / 255.0), *cr = nir_fadd_imm(b, sum[1], -128 / 255.0);
+++   nir_def *rgba = nir_vec4(b, nir_fadd(b, luma, nir_fmul(b, cr, WORD(red))),
+++                            nir_fsub(b, nir_fsub(b, luma, nir_fmul(b, cb, WORD(green_cb))), nir_fmul(b, cr, WORD(green_cr))),
+++                            nir_fadd(b, luma, nir_fmul(b, cb, WORD(blue))), nir_imm_float(b, 1));
+++#undef WORD
+++   nir_image_store(b, zero, nir_vec4(b, x, y, zero, zero), zero, nir_fsat(b, rgba), zero, .image_dim = GLSL_SAMPLER_DIM_2D,
+++                   .access = ACCESS_NON_READABLE, .src_type = nir_type_float32);
+++   nir_pop_if(b, NULL);
+++   nir_shader_gather_info(b->shader, nir_shader_get_entrypoint(b->shader));
+++   for (unsigned i = 0; i < 2; i++) { /* as in round_state */
+++      BITSET_SET(b->shader->info.images_used, i);
+++      nir_variable *image = nir_variable_create(b->shader, nir_var_image,
+++                                                glsl_image_type(GLSL_SAMPLER_DIM_2D, false, i ? GLSL_TYPE_UINT : GLSL_TYPE_FLOAT),
+++                                                i ? "words" : "texels");
+++      image->data.binding = image->data.driver_location = i;
+++      image->data.access = i ? ACCESS_NON_WRITEABLE : ACCESS_NON_READABLE;
+++      if (i)
+++         image->data.image.format = PIPE_FORMAT_R32_UINT;
+++   }
+++   finalize_for_gallium(b->shader, device->screen);
+++   return device->pipe->create_compute_state(device->pipe, &(struct pipe_compute_state){ .ir_type = PIPE_SHADER_IR_NIR,
+++                                                                                         .prog = b->shader });
++ }
++ 
++ int
+++rwa_texture_video(struct rwa_texture *t, const struct rwa_video *how, const void *bytes, size_t size, char *why, size_t why_size)
+++{
+++   struct rwa_device *device = t->device;
+++   struct pipe_context *pipe = device->pipe;
+++   const unsigned rows = DIV_ROUND_UP(how->height, 2), across = MAX2(how->luma_pitch, how->chroma_pitch) / 4;
+++
+++   rwa_targets_done(device);
+++   if (t->res->format != PIPE_FORMAT_R8G8B8A8_UNORM || t->res->nr_samples > 1 || !(t->res->bind & PIPE_BIND_SHADER_IMAGE) ||
+++       how->width != t->res->width0 || how->height != t->res->height0) {
+++      say(why, why_size, "this texture can't take a video picture");
+++      return -1;
+++   }
+++   if ((how->luma_pitch | how->chroma_at | how->chroma_pitch) & 3 || how->luma_pitch < how->width ||
+++       how->chroma_pitch < 2 * DIV_ROUND_UP(how->width, 2) || (size_t)how->luma_pitch * how->height > how->chroma_at ||
+++       how->chroma_at + (size_t)rows * how->chroma_pitch > size) {
+++      say(why, why_size, "%zu bytes are no video picture of %ux%u", size, how->width, how->height);
+++      return -1;
+++   }
+++   if (!device->video_cso && !(device->video_cso = video_state(device))) {
+++      say(why, why_size, "no pipeline for video pictures");
+++      return -1;
+++   }
+++   struct pipe_resource *words = device->video_words;
+++   if (words && (words->width0 != across || words->height0 != how->height + rows))
+++      pipe_resource_reference(&device->video_words, NULL);
+++   if (!device->video_words)
+++      device->video_words = device->screen->resource_create(device->screen, &(struct pipe_resource){
+++         .target = PIPE_TEXTURE_2D, .format = PIPE_FORMAT_R32_UINT, .usage = PIPE_USAGE_DEFAULT,
+++         .bind = PIPE_BIND_SHADER_IMAGE | PIPE_BIND_SAMPLER_VIEW, .width0 = across, .height0 = how->height + rows, .depth0 = 1, .array_size = 1});
+++   if (!device->video_how)
+++      device->video_how = pipe_buffer_create(device->screen, PIPE_BIND_SHADER_BUFFER, PIPE_USAGE_DEFAULT, sizeof(*how));
+++   words = device->video_words;
+++   size_t at = 0;
+++   struct pipe_box luma, chroma;
+++   u_box_2d(0, 0, (int)how->luma_pitch / 4, (int)how->height, &luma);
+++   u_box_2d(0, (int)how->height, (int)how->chroma_pitch / 4, (int)rows, &chroma);
+++   pipe->memory_barrier(pipe, PIPE_BARRIER_ALL);
+++   /* a texture, not a buffer: those took NVK much longer to send in a USB4 dock */
+++   if (!words || !device->video_how || !to_card(device, device->video_how, NULL, (const uint8_t *)how, &at, sizeof(*how)) ||
+++       !texels_move(device, words, 0, &luma, (uint8_t *)bytes, how->luma_pitch, how->luma_pitch * how->height, true) ||
+++       !texels_move(device, words, 0, &chroma, (uint8_t *)bytes + how->chroma_at, how->chroma_pitch, how->chroma_pitch * rows, true)) {
+++      say(why, why_size, "no memory to send a video picture to the GPU");
+++      return -1;
+++   }
+++   const struct pipe_image_view images[2] = {
+++      { .resource = t->res, .format = PIPE_FORMAT_R8G8B8A8_UNORM, .access = PIPE_IMAGE_ACCESS_WRITE,
+++        .shader_access = PIPE_IMAGE_ACCESS_WRITE, .u.tex.level = t->view_level, .u.tex.first_layer = t->view_slice,
+++        .u.tex.last_layer = t->view_slice },
+++      { .resource = words, .format = PIPE_FORMAT_R32_UINT, .access = PIPE_IMAGE_ACCESS_READ, .shader_access = PIPE_IMAGE_ACCESS_READ },
+++   };
+++   const struct pipe_shader_buffer buffer = { .buffer = device->video_how, .buffer_size = sizeof(*how) };
+++   const struct pipe_grid_info grid = { .work_dim = 2, .block = { 8, 8, 1 },
+++                                        .grid = { DIV_ROUND_UP(how->width, 8), DIV_ROUND_UP(how->height, 8), 1 } };
+++   pipe->bind_compute_state(pipe, device->video_cso);
+++   pipe->set_shader_images(pipe, MESA_SHADER_COMPUTE, 0, 2, 0, images);
+++   pipe->set_shader_buffers(pipe, MESA_SHADER_COMPUTE, 0, 1, &buffer, 0);
+++   pipe->memory_barrier(pipe, PIPE_BARRIER_ALL);
+++   pipe->launch_grid(pipe, &grid);
+++   pipe->memory_barrier(pipe, PIPE_BARRIER_ALL);
+++   pipe->set_shader_images(pipe, MESA_SHADER_COMPUTE, 0, 0, 2, NULL);
+++   pipe->set_shader_buffers(pipe, MESA_SHADER_COMPUTE, 0, 1, NULL, 0);
+++   if (device->software)
+++      pipe->flush(pipe, NULL, 0);
+++   return 0;
+++}
+++
+++int
++ rwa_dispatch_tiles(struct rwa_compute *compute, const struct rwa_bindings *bindings,
++                    const struct rwa_buffer_bind *table, unsigned table_count,
++                    const unsigned tile[2], const unsigned threads[2], char *why, size_t why_size)
++--- a/air_metal.h
+++++ b/air_metal.h
++@@ -790,6 +790,16 @@
++ 	uint32_t codes[RWA_ROUND_SQUARES];
++ };
++ int rwa_texture_round(struct rwa_texture *texture, const struct rwa_rounding *to, const unsigned at[2], char *why,
+++		      size_t why_size);
+++
+++/* Fills an RGBA8Unorm texture with a picture in 8-bit YCbCr 4:2:0: `luma_rows` rows of `luma_pitch` bytes, then half as many
+++ * of pairs in `chroma_pitch`, both multiples of 4. Red is luma_scale * (y - luma_zero) + red * cr, with y, cb and cr from
+++ * 0 to 1 and 128 / 255 taken from the last two; the card does it, after the draws before. */
+++struct rwa_video {
+++	uint32_t width, height, luma_pitch, chroma_at, chroma_pitch, pad;
+++	float luma_scale, luma_zero, red, green_cb, green_cr, blue;
+++};
+++int rwa_texture_video(struct rwa_texture *texture, const struct rwa_video *how, const void *bytes, size_t size, char *why,
++ 		      size_t why_size);
++ 
++ /* A render pass's load actions alone, for a pass that draws nothing (air_metal.c). */
+diff --git a/radeonsi/build.sh b/radeonsi/build.sh
+index e4f9050..b13e45b 100755
+--- a/radeonsi/build.sh
++++ b/radeonsi/build.sh
+@@ -42,7 +42,7 @@ AIR_COMMIT=14c2b4894156ecd74c9a6cb4854db53e2a293688
+ AIR_FILES="air2nir.c air_bitcode.c air_bitcode.h air_intrinsics.c air_layout.c air_metal.c air_metal.h air_metallib.c
+ air_module.c air_module.h air_print.c air_private.h air_to_nir.c meson.build nir_air.h"
+ revision=$( (cat "$HERE/mesa-26.patch" "$HERE/mesa-fbfetch.patch" "$HERE/mesa-ib.patch" "$HERE/mesa-raster-order.patch" "$HERE/mesa-samples.patch" "$HERE/mesa-handles.patch" "$HERE/mesa-depth.patch" "$HERE/mesa-scratch.patch" "$HERE/mesa-memory.patch" "$HERE/mesa-quads.patch" "$HERE/mesa-image-count.patch" "$HERE/../mesa/patches/loop-entries.patch" "$HERE/mesa-zink.patch" "$HERE/mesa-nvkmd.patch" "$HERE/mesa-units.patch" "$HERE/mesa-placement.patch" "$PROJECT/mesa/patches/nak-unordered.patch" "$HERE"/nvkmd_windfall.[ch] "$PROJECT"/include/windfall_{abi,nvidia}.h; echo clear-state-3 barrier-1 blit-depth-1
+-             [ -z "${WINDFALL_AIR:-}" ] || { echo "air $AIR_COMMIT 2"; cat "$HERE/air.patch" "$HERE/air-gfx8.patch" "$HERE/air-textures.patch" "$HERE/air-submit.patch" "$HERE/air-index.patch" "$HERE/air-outputs.patch" "$HERE/air-linked-args.patch" "$HERE/air-samples.patch" "$HERE/air-compare.patch" "$HERE/air-levels.patch" "$HERE/air-depth.patch" "$HERE/air-swizzle.patch" "$HERE/air-copies.patch" "$HERE/air-results.patch" "$HERE/air-aspects.patch" "$HERE/air-provoking.patch" "$HERE/air-clip.patch" "$HERE/air-functions.patch" "$HERE/air-constants.patch" "$HERE/air-raster-order.patch" "$HERE/air-bicubic.patch" "$HERE/air-texture-buffers.patch" "$HERE/air-tiles.patch" "$HERE/air-thread-order.patch" "$HERE/air-tensors.patch" "$HERE/air-streams.patch" "$HERE/air-rays.patch" "$HERE/air-reflection.patch" "$HERE/air-features.patch" "$HERE/air-antialiasing.patch" "$HERE/air-imageblocks.patch" "$HERE/air-tessellation.patch" "$HERE/air-commands.patch" "$HERE/air-mesh.patch" "$HERE/air-layers.patch" "$HERE/air-handles.patch" "$HERE/air-numbers.patch" "$HERE/air-tables.patch" "$HERE/air-corners.patch" "$HERE/air-slots.patch" "$HERE/air-games.patch" "$HERE/air-grids.patch" "$HERE/air-conformance.patch" "$HERE/air-apps.patch" "$HERE/air-nvidia.patch" "$HERE/air-views.patch" "$HERE/air-passes.patch" "$HERE/air-lookups.patch" "$HERE/air-threads.patch" "$HERE/air-reach.patch" "$HERE/air-uploads.patch" "$HERE/air-memory.patch" "$HERE/air-image-count.patch" "$HERE/air-draws.patch" "$HERE/air-frames.patch" "$HERE/air-names.patch" "$HERE/air-image-arrays.patch" "$HERE/air-left-out.patch" "$HERE/air-units.patch" "$HERE/air-clock.patch" "$HERE/air-staging.patch" "$HERE/air-same.patch" "$HERE/air-zink-threads.patch"; }) | sha256 | cut -d' ' -f1)
++             [ -z "${WINDFALL_AIR:-}" ] || { echo "air $AIR_COMMIT 2"; cat "$HERE/air.patch" "$HERE/air-gfx8.patch" "$HERE/air-textures.patch" "$HERE/air-submit.patch" "$HERE/air-index.patch" "$HERE/air-outputs.patch" "$HERE/air-linked-args.patch" "$HERE/air-samples.patch" "$HERE/air-compare.patch" "$HERE/air-levels.patch" "$HERE/air-depth.patch" "$HERE/air-swizzle.patch" "$HERE/air-copies.patch" "$HERE/air-results.patch" "$HERE/air-aspects.patch" "$HERE/air-provoking.patch" "$HERE/air-clip.patch" "$HERE/air-functions.patch" "$HERE/air-constants.patch" "$HERE/air-raster-order.patch" "$HERE/air-bicubic.patch" "$HERE/air-texture-buffers.patch" "$HERE/air-tiles.patch" "$HERE/air-thread-order.patch" "$HERE/air-tensors.patch" "$HERE/air-streams.patch" "$HERE/air-rays.patch" "$HERE/air-reflection.patch" "$HERE/air-features.patch" "$HERE/air-antialiasing.patch" "$HERE/air-imageblocks.patch" "$HERE/air-tessellation.patch" "$HERE/air-commands.patch" "$HERE/air-mesh.patch" "$HERE/air-layers.patch" "$HERE/air-handles.patch" "$HERE/air-numbers.patch" "$HERE/air-tables.patch" "$HERE/air-corners.patch" "$HERE/air-slots.patch" "$HERE/air-games.patch" "$HERE/air-grids.patch" "$HERE/air-conformance.patch" "$HERE/air-apps.patch" "$HERE/air-nvidia.patch" "$HERE/air-views.patch" "$HERE/air-passes.patch" "$HERE/air-lookups.patch" "$HERE/air-threads.patch" "$HERE/air-reach.patch" "$HERE/air-uploads.patch" "$HERE/air-memory.patch" "$HERE/air-image-count.patch" "$HERE/air-draws.patch" "$HERE/air-frames.patch" "$HERE/air-names.patch" "$HERE/air-image-arrays.patch" "$HERE/air-left-out.patch" "$HERE/air-units.patch" "$HERE/air-clock.patch" "$HERE/air-staging.patch" "$HERE/air-same.patch" "$HERE/air-zink-threads.patch" "$HERE/air-video.patch"; }) | sha256 | cut -d' ' -f1)
+ if [[ ! -f "$MESA/.revision" || "$(cat "$MESA/.revision")" != "$revision" ]]; then
+     tmp=$(mktemp -d "$ROOT/.mesa.XXXXXX")
+     tar -xf "$ARCHIVE" -C "$tmp" --strip-components 1
+@@ -235,6 +235,8 @@ if [[ ! -f "$MESA/.revision" || "$(cat "$MESA/.revision")" != "$revision" ]]; th
+         (cd "$tmp/src/compiler/air" && GIT_CEILING_DIRECTORIES="$ROOT" git apply --whitespace=nowarn -p1 < "$HERE/air-same.patch")
+         # the driver's half of a draw in a thread of its own, on Nvidia cards too
+         (cd "$tmp/src/compiler/air" && GIT_CEILING_DIRECTORIES="$ROOT" git apply --whitespace=nowarn -p1 < "$HERE/air-zink-threads.patch")
++        # a video picture as 4:2:0, which the card makes RGB of
++        (cd "$tmp/src/compiler/air" && GIT_CEILING_DIRECTORIES="$ROOT" git apply --whitespace=nowarn -p1 < "$HERE/air-video.patch")
+         # Mesa 26.3.3 marks a function's output parameter with is_return, not main's nir_parameter_out
+         perl -pi -e 's/\.mode = nir_parameter_out,/.is_return = true,/' "$tmp/src/compiler/air/air_to_nir.c"
+         perl -0pi -e "s/^(subdir\('spirv'\)\n)/\$1subdir('air')\n/m or die \"src/compiler/meson.build: no spirv\\n\"" \
+diff --git a/renderer/metal/MalumAltraMetal.m b/renderer/metal/MalumAltraMetal.m
+index 818d903..62a1b27 100755
+--- a/renderer/metal/MalumAltraMetal.m
++++ b/renderer/metal/MalumAltraMetal.m
+@@ -3738,7 +3738,7 @@ static int malum_gpu_ready(void) {
+     gGpuHelloDeadline = now + 250000000ull;
+     uint32_t caps = MG_CAP_TEX_RELEASE
+ #if TARGET_ALTRA
+-                    | MG_CAP_SAME | MG_CAP_FRAMES | (gRingBad ? 0 : MG_CAP_RING)
++                    | MG_CAP_SAME | MG_CAP_FRAMES | MG_CAP_VIDEO | (gRingBad ? 0 : MG_CAP_RING)
+ #endif
+         ;
+     int hok = malum_gpu_msg(MG_HELLO, &caps, sizeof caps, NULL, 0) == 0 && malum_gpu_reply(&rep) == 0 &&
+@@ -3987,10 +3987,34 @@ static const void *malum_gpu_linear(RavynV3DMTLTexture *t, void *io, size_t *pit
+     return px;
+ }
+ 
++/* A whole video picture as 4:2:0, a third of the bytes; the renderer makes RGB of it. 1 when it went there, 0 when it has to go
++ * another way, -1 for an error. windfall_video_surface is beside the function above. */
++static int malum_gpu_video(RavynV3DMTLTexture *t, void *io) {
++    static int (*make)(void *, struct mg_video *, const void *[2]);
++    static int looked;
++    if (!(gGpuCaps & MG_CAP_VIDEO) || ravyn_bpp(t->_pixelFormat) <= 2 || (t->_swizzle && t->_swizzle != 0x05040302u)) return 0;
++    if (!looked) {
++        make = (int (*)(void *, struct mg_video *, const void *[2]))dlsym((void *)-2l, "windfall_video_surface");
++        looked = 1;
++    }
++    struct mg_video m;
++    memset(&m, 0, sizeof m);
++    const void *planes[2];
++    if (!make || !make(io, &m, planes) || m.w != t->_width || m.h != t->_height) return 0;
++    m.id = malum_gpu_id(t);
++    const size_t y = (size_t)m.ypitch * m.h, c = (size_t)m.cpitch * ((m.h + 1) / 2);
++    if (y + c > MG_TEX_MAX) return 0;
++    struct mg_hdr h = {MG_MAGIC, MG_VIDEO, (uint32_t)(sizeof m + y + c), ++gGpuSeq};
++    return malum_gpu_wr(&h, sizeof h) || malum_gpu_wr(&m, sizeof m) || malum_gpu_wr(planes[0], y) || malum_gpu_wr(planes[1], c) ? -1 : 1;
++}
++
+ /* as malum_gpu_texture */
+ static int malum_gpu_tiled(RavynV3DMTLTexture *t, void *io) {
+     const uint64_t tok = surface_seed(io);
+     if (t->_gpuTX == gGpuEpoch && t->_gpuTok == tok) return 2;
++    const int video = malum_gpu_video(t, io);
++    if (video < 0) return 0;
++    if (video) goto sent;
+     struct mg_tex m;
+     memset(&m, 0, sizeof m);
+     m.id = malum_gpu_id(t);
+@@ -4013,6 +4037,7 @@ static int malum_gpu_tiled(RavynV3DMTLTexture *t, void *io) {
+     }
+     free(black);
+     if (bad) return 0;
++sent:
+     t->_gpuTX = gGpuEpoch;
+     t->_gpuTok = tok;
+     ++gGpuStat[0];
+diff --git a/renderer/metal/malum_gpu_proto.h b/renderer/metal/malum_gpu_proto.h
+index e601422..9399a73 100755
+--- a/renderer/metal/malum_gpu_proto.h
++++ b/renderer/metal/malum_gpu_proto.h
+@@ -63,12 +63,14 @@ enum {
+     MG_COPY = 10, /* pixels between two textures that are here */
+     MG_MIPS = 11, /* uint64_t texture ID: its smaller levels from its largest; older renderers ignore it */
+     MG_FRAME = 12, /* texture contents that an app left in VRAM, with MG_CAP_FRAMES */
++    MG_VIDEO = 13, /* texture contents as YCbCr, with MG_CAP_VIDEO */
+ #endif
+ };
+ 
+ #define MG_CAP_TEX_RELEASE (1u << 0)
+ #define MG_CAP_SAME (1u << 1) /* draws may carry MG_SAME lengths */
+ #define MG_CAP_FRAMES (1u << 3) /* MG_FRAME (malum_frame.h) */
++#define MG_CAP_VIDEO (1u << 4) /* MG_VIDEO */
+ #define MG_CAP_RING (1u << 2) /* requests after HELLO go through MG_RING; the FIFO then only says the client has gone */
+ 
+ /* MG_RING: a shared byte ring for requests. XNU's FIFO holds 8 KB, so a frame of 1.3 MB took ~160 sleeps and wakes.
+@@ -152,6 +154,14 @@ struct mg_frame {
+     uint64_t id, at;
+     uint32_t w, h, fmt, pitch, sw, pad;
+ };
++/* 8-bit 4:2:0: h rows of ypitch bytes, then (h + 1) / 2 of cpitch with Cb and Cr in turn; both pitches are multiples of 4. With
++ * y, cb and cr from 0 to 1 and the last two less 128 / 255: red = l + red * cr, green = l - green_cb * cb - green_cr * cr,
++ * blue = l + blue * cb, l = (y - zero) * scale. */
++struct mg_video {
++    uint64_t id;
++    uint32_t w, h, ypitch, cpitch;
++    float scale, zero, red, green_cb, green_cr, blue;
++};
+ struct mg_copy {
+     uint64_t src, dst;
+     uint32_t sx, sy, dx, dy, w, h;
+diff --git a/renderer/metal/rwa/malum_gpud.c b/renderer/metal/rwa/malum_gpud.c
+index ee79e95..d2d6442 100755
+--- a/renderer/metal/rwa/malum_gpud.c
++++ b/renderer/metal/rwa/malum_gpud.c
+@@ -939,6 +939,32 @@ static void on_tex(const struct mg_tex *m, const uint8_t *bytes) {
+     free(baked);
+ }
+ 
++#if TARGET_ALTRA
++/* as on_tex, but the card makes RGB of it, in the order of the draws: nothing has to wait */
++static void on_video(const struct mg_video *m, const uint8_t *bytes, size_t len) {
++    char why[600] = "";
++    struct tex *e = tex_find(m->id);
++    if (e && (e->w != m->w || e->h != m->h || e->fmt != 70 || e->rt || e->sw)) {
++        tex_drop(e);
++        e = NULL;
++    }
++    if (!e) {
++        evict();
++        e = tex_make(m->id, m->w, m->h, 70, 0, why, sizeof why);
++    }
++    if (!e) {
++        note("video texture create", why);
++        return;
++    }
++    e->last_use = frame_no;
++    const struct rwa_video how = {.width = m->w, .height = m->h, .luma_pitch = m->ypitch, .chroma_at = m->ypitch * m->h,
++                                  .chroma_pitch = m->cpitch, .luma_scale = m->scale, .luma_zero = m->zero, .red = m->red,
++                                  .green_cb = m->green_cb, .green_cr = m->green_cr, .blue = m->blue};
++    if (rwa_texture_video(e->t, &how, bytes, len, why, sizeof why)) note("video", why);
++    dirty_since_finish = 1;
++}
++#endif
++
+ #if TARGET_ALTRA && defined(GALLIUM_RADEONSI) && defined(WINDFALL_MIRROR)
+ #define DESK_FRAMES 1
+ #include "malum_desk_frames.h"
+@@ -2398,10 +2424,10 @@ static int dispatch(const struct mg_hdr *h, uint8_t *buf, struct mg_reply *rep)
+         client_caps = 0;
+         if (h->len) memcpy(&client_caps, buf, sizeof client_caps);
+ #ifdef DESK_FRAMES
+-        client_caps &= MG_CAP_TEX_RELEASE | MG_CAP_SAME | MG_CAP_RING | MG_CAP_FRAMES;
++        client_caps &= MG_CAP_TEX_RELEASE | MG_CAP_SAME | MG_CAP_RING | MG_CAP_FRAMES | MG_CAP_VIDEO;
+         if (!frames_offer((client_caps & MG_CAP_FRAMES) != 0)) client_caps &= ~MG_CAP_FRAMES;
+ #else
+-        client_caps &= MG_CAP_TEX_RELEASE | MG_CAP_SAME | MG_CAP_RING;
++        client_caps &= MG_CAP_TEX_RELEASE | MG_CAP_SAME | MG_CAP_RING | MG_CAP_VIDEO;
+ #endif
+         memset(same_len, 0, sizeof same_len); /* MG_SAME starts again with each client */
+         printf("client hello (texture release %s, unchanged constants %s)\n", client_caps & MG_CAP_TEX_RELEASE ? "enabled" : "disabled",
+@@ -2458,6 +2484,9 @@ static int dispatch(const struct mg_hdr *h, uint8_t *buf, struct mg_reply *rep)
+         if (h->len == sizeof(struct mg_frame)) on_frame((const struct mg_frame *)buf);
+         break;
+ #endif
++    case MG_VIDEO:
++        if (h->len >= sizeof(struct mg_video)) on_video((const struct mg_video *)buf, buf + sizeof(struct mg_video), h->len - sizeof(struct mg_video));
++        break;
+     case MG_MIPS: {
+         uint64_t id;
+         if (h->len != sizeof id) return -1;
+-- 
+2.56.1
+
