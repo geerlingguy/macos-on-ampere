@@ -405,7 +405,9 @@ The owner's M4 Mac mini with a card in an ADT-UT3G dock, on stock macOS with SIP
 - [x] **RX 580 in the mini:** the Metal checks, llama.cpp and Geekbench 7 Metal (45841) work in a short test, through [Windfall PR 288](https://github.com/geerlingguy/windfall/pull/288) ([results](docs/BENCHMARKS.md#the-rx-580-in-the-same-m4-mac-mini)).
 - [x] **RX 460 in the mini:** the Metal checks, llama.cpp and Geekbench 7 Metal (23329) work in a short test, through [Windfall PR 300](https://github.com/geerlingguy/windfall/pull/300) ([results](docs/BENCHMARKS.md#the-rx-460-in-the-same-m4-mac-mini)).
 - [x] **RTX 3060 in the mini:** the Metal checks, llama.cpp and Geekbench 7 Metal (88869) work in a short test, through [Windfall PR 306](https://github.com/geerlingguy/windfall/pull/306) ([results](docs/BENCHMARKS.md#the-rtx-3060-in-the-same-m4-mac-mini)).
-- [ ] RTX 3060 in the mini: 3D and its own monitor, neither of which Windfall can do with an Nvidia card on a Mac yet, and a long run.
+- [x] **RTX 3060 in the mini, 3D and its own monitor:** a second display on its HDMI port ([Windfall PR 308](https://github.com/geerlingguy/windfall/pull/308)), and vkQuake (86 fps) and Godot (30 fps) in a window ([Windfall PR 309](https://github.com/geerlingguy/windfall/pull/309)).
+- [ ] RTX 3060 in the mini: connecting the dock while macOS runs, its DisplayPort outputs, sleep and a long run.
+- [ ] Godot on the RTX 3060 in the mini is less than half as fast as on the RX 6700 XT there. For most of a frame the card and the Mac wait for each other: Godot's second command buffer seems to wait until the first one's results are back. Copies from the Mac's memory also take about 8 ms per frame.
 - [ ] RX 580 and RX 460 in the mini: 3D, which needs a recording of the card from Linux, and their own monitors.
 - [ ] RX 6700 XT in the mini: its own monitor, which Windfall can't use on a Mac yet, and why it logs "VRAM is full" in Godot.
 - [ ] RX 9070 XT in the Raspberry Pi 5: Windfall has the code, untested.

@@ -527,7 +527,8 @@ Measured on 2026-12-28 in the same dock with the 12 GB card that was in the Astr
 - **Geekbench:** a second run gave 88845 ([554931](https://browser.geekbench.com/v7/gpu/554931)). The Altra's score is from before Windfall had scratch memory for Nvidia cards ([PR 305](https://github.com/geerlingguy/windfall/pull/305)), so the difference isn't only the computer's.
 - **llama.cpp:** 3e09b63 with Windfall's patch and `GGML_METAL_NVIDIA=1`, the faster of two rounds, which agree within 1%, before PR 305 was merged in. With it, one round of 3B gave 1785 and 117.0. 100 tokens from both models match the M4's.
 - **Metal checks:** 164 passed, none failed, 1 skipped (AMD's matrix instruction).
-- **Not run:** 3D and the card's own monitor, which Windfall can't do with an Nvidia card on a Mac yet, sleep, pp4096 and Qwen4. No power or temperature readings.
+- **3D**, on 2026-12-29 with [Windfall PR 309](https://github.com/geerlingguy/windfall/pull/309) (7b65d70), clocks at maximum, no vsync, in a window: vkQuake's `demo1` at 85.9 fps at 1920x1080 and 53.1 fps at 2560x1440, and Godot's third-person shooter demo at 1280x720 at 27.1, 27.2 and 30.2 fps. The first two Godot runs still compiled shaders. The RX 6700 XT had 69 fps in Godot.
+- **Not run:** sleep, a long run, pp4096 and Qwen4. No power or temperature readings.
 
 ### Charts
 
