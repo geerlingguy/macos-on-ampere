@@ -367,6 +367,29 @@ The first Nvidia card: a Dell RTX 3060 (12 GB) in the Astra under macOS on 2026-
 - **Geekbench on 2026-12-28:** the first complete run gave 56,174 ([552692](https://browser.geekbench.com/v7/gpu/552692)), once Path Tracer no longer wrote past a buffer (Windfall [PR 259](https://github.com/geerlingguy/windfall/pull/259)). Cheaper addresses and loops and whole vectors gave 68,425 ([552897](https://browser.geekbench.com/v7/gpu/552897)); constant buffers in the card's cache and handlers that don't wait, 71,636 ([553213](https://browser.geekbench.com/v7/gpu/553213)) and 70,992 ([553225](https://browser.geekbench.com/v7/gpu/553225), runs `nvidia-part4-5` and `-6`); shorter loops, 74,222 ([553600](https://browser.geekbench.com/v7/gpu/553600), run `nvidia-part4-10`); more threads on each core at once, better instruction order and guarded loads in one piece, 79,398 ([554743](https://browser.geekbench.com/v7/gpu/554743), run `nvidia-speed-6-1`, Windfall [PR 301](https://github.com/geerlingguy/windfall/pull/301)).
 - **llama.cpp with those plug-ins** (`nvidia-part4-5` and `-6`): 3B 1701 at pp512, 1464 at pp4096 and 113.8 at tg128; 1B 4239 and 174.6. In `nvidia-speed-6-1`, with the apps closed: 3B 1784, 1529 and 114.8; 1B 4543 and 174.0. The plug-in before it gave 3B 1725, 1465 and 113.4 the same way.
 
+### GPU: RTX A2000 against RTX 3060
+
+An RTX A2000 (12 GB, 70 W) in the Astra under macOS on 2026-12-29, run `rtxa2000-3`, with Windfall 2d62a9b, llama.cpp 3e09b63, the RTX 3060's patch and options (`GGML_METAL_NVIDIA=1`, `-t 8`) and the clocks held high. PCIe gen 4 x16, desktop on the card, apps closed. Both cards have the same chip (GA106). The RTX 3060's column has its best results, from the section above. Tokens per second, unless noted:
+
+| Test | RTX A2000 12 GB | RTX 3060 12 GB |
+|---|---|---|
+| Llama 3.2 1B Q8_0, pp512 | 3183.37 ± 79.48 | **4543** |
+| Same, tg128 | 151.20 ± 0.30 | **174.0** |
+| Llama 3.2 3B Instruct Q4_K_M, pp512 | 1201.71 ± 5.54 | **1784** |
+| Same, tg128 | 95.73 ± 0.28 | **114.8** |
+| Qwen4 35B A3B UD-Q4_K_M, `-ncmoe 33 -nopo 1 -t 24`, pp512 | 96.82 ± 0.35 (one run) | **100.66 ± 0.21** (one run) |
+| Same, tg128 | 17.03 ± 0.59 (one run) | 16.75 ± 0.03 (one run) |
+| Geekbench 7.1.2 Metal | 70070 ([558718](https://browser.geekbench.com/v7/gpu/558718)) | **79398** |
+| vkQuake, `timedemo demo1`, 1920x1080 full screen | 117.2 fps (limit 120) | not run |
+| Godot's third-person shooter demo, 1280x720 window | 15 fps (one run) | not run |
+| 4K video, encode H.264 / HEVC | 79.9 / 71.9 fps | not run |
+| 4K video, decode H.264 / HEVC | 89.8 / 132.9 fps | not run |
+
+- **Runs:** Geekbench and Llama ran twice, the better run is in the table and the other was within 1%. Geekbench's other run: 69632 ([558707](https://browser.geekbench.com/v7/gpu/558707)).
+- **Power:** the card's 70 W limit held it back in about half of the one-second readings during Llama and one in eight during Geekbench. Geekbench drew 33 W on average, and the highest temperature was 61 °C.
+- **Qwen4 UD-IQ2_XXS** doesn't fit in the card's 12 GB.
+- **Video:** the first 100 decoded pictures of each clip are the same as the CPU's. Encoding quality (PSNR) is 47.6 dB for H.264 and 48.3 dB for HEVC.
+
 ### GPU: RTX PRO 6000 Blackwell Max-Q against RX 9070 XT
 
 An Nvidia RTX PRO 6000 Blackwell Max-Q (96 GB) in the Astra under macOS on 2026-12-29, run `rtxpro6000-mac-1`, with the plug-in of Windfall 1099b6b ([PR 284](https://github.com/geerlingguy/windfall/pull/284)) and llama.cpp 3e09b63 (`-ngl 99 -t 8 -r 3`, `GGML_METAL_NVIDIA=1`, `GGML_METAL_MUL_MM_GCN=1`, `GGML_METAL_SIMDGROUP_REDUCTION=1`, `GGML_METAL_SIMDGROUP_MM=1`, `GGML_METAL_NO_RESIDENCY=1`). PCIe gen 4 x16, desktop drawn by the CPU. The RX 9070 XT's column is from its own runs of 2026-12-28, with its own kernels and settings. Tokens per second, unless noted:

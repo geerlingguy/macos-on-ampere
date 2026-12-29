@@ -48,7 +48,7 @@ What could still differ from the RX 460, by card:
 |---|---|---|---|
 | Polaris 12 | RX 540, 550 (`699f:c7`), 540X, 550X, RX 640, Pro WX 2100 / 3100 / 3200, E9170 / E9171 | `6980`–`699f` | Its own firmware and golden registers, which pectin lacks |
 | Vega M | Intel Kaby Lake-G's Radeon RX Vega M | `694c` `694e` `694f` | Not a PCIe card |
-| Others | Tonga, Fiji, Vega, RDNA and later except the RX 6700 XT, the PRO W7700 and the RX 9070 XT; Nvidia except the RTX 3060 and the RTX PRO 6000 Blackwell; Intel | | No driver |
+| Others | Tonga, Fiji, Vega, RDNA and later except the RX 6700 XT, the PRO W7700 and the RX 9070 XT; Nvidia except the RTX 3060, the RTX A2000 and the RTX PRO 6000 Blackwell; Intel | | No driver |
 
 ## RX 6700 XT (Navi 22): bring-up
 
