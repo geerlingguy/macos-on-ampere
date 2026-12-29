@@ -377,6 +377,18 @@ An Nvidia RTX PRO 6000 Blackwell Max-Q (96 GB) in the Astra under macOS on 2026-
 | Same, tg1024 (`-r 2`) | not measured | 327.33 ± 0.38 |
 | Geekbench 7.1.2 Metal | not run | 258655 ([555765](https://browser.geekbench.com/v7/gpu/555765)), **262208** with `--clocks max` ([555798](https://browser.geekbench.com/v7/gpu/555798)); RX 9070 XT 161493 |
 
+**Larger models**, same day, run `rtxpro6000-mac-24`, clocks on automatic, desktop drawn by the card. Settings as in the second table plus `GGML_METAL_BF16=1` (`-ngl 99 -t 8 -r 3`; for Qwen4 also `-lm mmap -fa 0 -ot per_layer_token_embd=CPU -nopo 1`). All layers and experts are on the card; Qwen4's per-layer embedding table (11 GiB) stays in RAM. Tokens per second:
+
+| Model | pp512 | tg128 | Model and buffers on the card |
+|---|---:|---:|---:|
+| Llama 3.1 70B Instruct Q4_K_M (4096 tokens of context) | **439.85 ± 2.58** | **29.54 ± 0.20** | 40.9 GiB |
+| Qwen4 35B A3B UD-Q4_K_M | **2014.29 ± 5.79** | **84.30 ± 0.25** | 22.3 GiB |
+| Qwen4 35B A3B UD-IQ2_XXS | **2030.70 ± 9.21** | **84.24 ± 0.14** | 12.0 GiB |
+
+- **`GGML_METAL_BF16=1` matters for Qwen4.** Without it llama.cpp keeps the model's bfloat16 matrices on the CPU and changes sides 46 times per token: 242.23 and 45.58 t/s for Q4_K_M.
+- **The 70B is limited by power:** 300 W on average, at the card's limit, while it writes and while it reads. The clock falls from about 2300 to 1650 MHz, and the temperature reached 78 °C. Qwen4 draws about 165 W, and both sizes write equally fast, so there the CPU is the likely limit.
+- **Output:** 48 greedy tokens start like the CPU's and then differ, the 70B's after 2 words ("Arm-based" instead of "Arm") and Qwen4's after 12. All read well. With stock kernels Qwen4 stops at `failed to wait for event`.
+
 Without `GGML_METAL_ADD_NORM` the 3B model writes 329.4–329.6 (`-r 3`): joining each layer's sum with the norm after it saves 56 dispatches per token. Both models' answers are the same with and without it. The notes below are about the first run.
 
 - **Holding the clocks high changes little here**, unlike on the RTX 3060.
