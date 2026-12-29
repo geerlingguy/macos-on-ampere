@@ -33,7 +33,7 @@ options="-Dbuildtype=release -Dgallium-drivers=llvmpipe,softpipe -Dvulkan-driver
 cd "$W"
 # Each patched tree keeps a sum of what it was made from, written last: without it, the tree isn't done
 # Windfall's patches for the AIR front end, in the order and choice of its renderer/test/test_app_copies.sh (llvmpipe too)
-air_patches=("$wf"/radeonsi/{air,air-textures,air-index,air-linked-args,air-compare,air-levels,air-depth,air-swizzle,air-copies,air-results,air-aspects,air-provoking,air-clip,air-functions,air-constants,air-raster-order,air-bicubic,air-texture-buffers,air-tiles,air-thread-order,air-tensors,air-streams,air-rays,air-reflection,air-features,air-antialiasing,air-imageblocks,air-tessellation,air-commands,air-mesh,air-layers,air-handles,air-numbers,air-tables,air-corners,air-slots,air-games,air-grids,air-conformance,air-apps}.patch)
+air_patches=("$wf"/radeonsi/{air,air-textures,air-index,air-linked-args,air-compare,air-levels,air-depth,air-swizzle,air-copies,air-results,air-aspects,air-provoking,air-clip,air-functions,air-constants,air-raster-order,air-bicubic,air-texture-buffers,air-tiles,air-thread-order,air-tensors,air-streams,air-rays,air-reflection,air-features,air-antialiasing,air-imageblocks,air-tessellation,air-commands,air-mesh,air-layers,air-handles,air-numbers,air-tables,air-corners,air-slots,air-games,air-grids,air-conformance,air-apps,air-set-arrays}.patch)
 air_sum() { { echo "$air_commit"; cat "${air_patches[@]}"; } | sha256sum; }
 mesa_sum() { { echo "$mesa_commit loop-entries-1"; cat "$wf/radeonsi/mesa.patch"; } | sha256sum; }
 # patch_mesa DIR: Mesa's own files as at mesa_commit, with mesa.patch applied. Rewrites only the files that change,
@@ -88,7 +88,7 @@ compile() {
   defs=$(ninja -C "$b" -t commands src/gallium/drivers/llvmpipe/libllvmpipe.a | awk '/lp_screen.c.o/ && !n++' |
          grep -oE "'-D[^']*'|-D[^ ']+" | grep -v PACKAGE_VERSION | sort -u | tr '\n' ' ')
   for f in "$@"; do
-    eval "$cc $defs -DTARGET_ALTRA=1 '-Drwa_dispatch_from(kernel, buffer, at)=0' '-Drwa_same_pass(device)=(void)0' '-Drwa_targets_done(device)=(void)0' '-Drwa_threaded(on)=(void)0' '-Drwa_compute_reaches(kernel)=1' '-Drwa_render_reaches(render, fragment)=1' '-Drwa_compute_copies_bytes(kernel)=0' '-Drwa_picture_create(device)=NULL' '-Drwa_picture_begin(picture, texture)=-1' '-Drwa_picture_wait(picture, bytes, stride, why, size)=-1' '-Drwa_picture_end(picture)=(void)0' -DGALLIUM_LLVMPIPE -DGALLIUM_SOFTPIPE $includes -I$b/src -I$b/src/util \
+    eval "$cc $defs -DTARGET_ALTRA=1 '-Drwa_dispatch_from(kernel, buffer, at)=0' '-Drwa_same_pass(device)=(void)0' '-Drwa_targets_done(device)=(void)0' '-Drwa_threaded(on)=(void)0' '-Drwa_clock_mark(device, i)=(void)0' '-Drwa_clock_read(device, i)=(uint64_t)0' '-Drwa_sent_bytes()=(uint64_t)0' -Drwa_buffer_in_changed=rwa_buffer_in_part '-Drwa_draw_from(render, buffer, at)=0' '-Drwa_compute_reaches(kernel)=1' '-Drwa_render_reaches(render, fragment)=1' '-Drwa_compute_copies_bytes(kernel)=0' '-Drwa_picture_create(device)=NULL' '-Drwa_picture_begin(picture, texture)=-1' '-Drwa_picture_wait(picture, bytes, stride, why, size)=-1' '-Drwa_picture_end(picture)=(void)0' -DGALLIUM_LLVMPIPE -DGALLIUM_SOFTPIPE $includes -I$b/src -I$b/src/util \
       -I$b/src/compiler -I$b/src/compiler/nir -I$b/src/gallium/auxiliary -O2 -g -std=gnu11 -w -fno-math-errno \
       -fno-trapping-math -fno-sanitize=all $llvm_headers -c '$f' -o '$out/$(basename "$f" .c).o'"
   done
@@ -123,8 +123,8 @@ if [ "$mode" = si ]; then
   si_defs=$(ninja -C $b -t commands src/gallium/drivers/radeonsi/libradeonsi.a | awk '/si_pipe.c.o/ && !n++' |
             grep -oE "'-D[^']*'|-D[^ ']+" | grep -v PACKAGE_VERSION | sort -u | tr '\n' ' ')
   eval "clang $si_defs -DSI_RECORD -Imesa/include -Imesa/src -Imesa/src/gallium/include -Imesa/src/gallium/auxiliary \
-    -Imesa/src/gallium/drivers -Imesa/src/amd/common -Imesa/src/amd -Imesa/src/util -Imesa/include/drm-uapi -I$b/src \
-    -I$b/src/util -I$b/src/amd/common -I$b/src/gallium/drivers/radeonsi -I$W/drm/include -I$W/drm/include/libdrm \
+    -Imesa/src/gallium/drivers -Imesa/src/compiler -Imesa/src/compiler/nir -Imesa/src/amd/common -Imesa/src/amd -Imesa/src/util -Imesa/include/drm-uapi -I$b/src \
+    -I$b/src/util -I$b/src/compiler -I$b/src/compiler/nir -I$b/src/amd/common -I$b/src/gallium/drivers/radeonsi -I$W/drm/include -I$W/drm/include/libdrm \
     -O1 -g -std=gnu11 -w -c '$wf/radeonsi/test/si_probe.c' -o ${b}obj/si_probe.o"
   wraps="-Wl,--wrap=ac_query_gpu_info"
   for f in query_info read_mm_registers query_hw_ip_count query_hw_ip_info query_firmware_version query_uq_fw_area_info \
