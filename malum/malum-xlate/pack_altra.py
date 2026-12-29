@@ -156,6 +156,11 @@ def product_properties(cpus: int) -> list[tuple[str, bytes]]:
     return [(name, value.encode("ascii") + b"\0") for name, value in names.items() if value]
 
 
+# iBoot's table of factory data (case color, region and so on), valid but without entries. Without it libMobileGestalt
+# waits 5 s for the kernel service AppleDiagnosticDataAccessReadOnly in each new process that asks for one of them.
+EMPTY_SYSCFG = b"gfCS" + bytes(20)
+
+
 def machine_properties() -> list[tuple[str, bytes]]:
     """What the Altra kext drivers read from /chosen (altra_machine.hpp)."""
     u64 = lambda key: struct.pack("<Q", int(MACHINE[key], 0))
@@ -425,6 +430,7 @@ def build_devicetree(stock: bytes, tc_size: int, rd_size: int = 0, root_uuid: st
     dt.put(chosen, "random-seed", os.urandom(256))
     dt.put(chosen, "protected-data-access", bytes(4))
     dt.put(chosen, "sepfw-load-at-boot", bytes(4))
+    dt.put(chosen, "syscfg-v2-data", EMPTY_SYSCFG)
     for name, value in machine_properties():
         dt.put(chosen, name, value)
     for name, value in product_properties(cpus):
