@@ -384,6 +384,8 @@ Without `GGML_METAL_ADD_NORM` the 3B model writes 329.4–329.6 (`-r 3`): joinin
 - **Writing tokens is not limited by the memory yet:** a 3B token reads 2.0 GB, about 1.2 ms at the measured speed, and takes 3.9 ms.
 - **Output:** 48 tokens, chosen greedily, are the same in 3 of 3 runs on the card, with stock kernels too, and differ from the CPU's near the end.
 - **Power** (the card's own reading, 2026-12-29, limit 300 W, without the desktop): 20 W idle, 241–248 W while the 3B model writes, 285 W on average and 293 W at the highest while it reads prompts. The temperature rose from 41 to 64 °C, and nothing held the clocks down.
+- **vkQuake** (`timedemo demo1`, no vsync, `-device 1`, `--clocks max`, Windfall acf5b32): 58.4 and 59.1 fps at 1920x1080 full screen, 51.1 in a window. 640x360 isn't faster and the card is about 20% busy, so the monitor's 60 Hz is the likely limit. With frames that go through the CPU instead of staying on the card: 32.6 fps.
+- **OBS**, recording 1080p60 H.264 on the card with the desktop drawn by it: 17 of 609 frames were late (2.8%), against 43% with the CPU drawing the desktop.
 
 ### GPU: the same RX 9070 XT on an M4 Mac mini
 
