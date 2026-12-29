@@ -8,7 +8,7 @@ M0 to M20 are done, except M15's last speedup for prompts (M12 became [Upstream]
 
 - **In progress:** [DisplayPort monitors](#gpu-after-m13), in a draft that has not set a new signal on a real card yet, and a verified [HPL run that fills the RAM](#m11--more-than-32-cores-after-the-desktop) on 126 cores.
 - **Next:** the board's two [25 Gb/s SFP28 ports](#the-boards-own-network-ports).
-- **Open:** the RX 580's [Geekbench Metal rerun](#later--benchmarks-owners-request-once-things-are-stable), the [RX 6700 XT's retest](#gpu-after-m13), and [SwiftUI previews and TextEdit's pause](#apps).
+- **Open:** the [RX 6700 XT's retest](#gpu-after-m13), and [SwiftUI previews and TextEdit's pause](#apps).
 - **For later:** [sending changes upstream](#upstream-to-project-malum-and-pectin-was-m12).
 
 ## M0 — Harness
@@ -304,7 +304,7 @@ README's [Setup](README.md#setup) tells a person how to build, install and boot 
   - Upstream's results on a Pi 5 after the fix: 728 / 1777 at stock 2.4 GHz (https://browser.geekbench.com/v7/cpu/1140693), 936 / 2097 at 3.4 GHz (https://browser.geekbench.com/v7/cpu/1140590).
 - [x] Geekbench 7's CPU test: 1007 single-core, 23633 multi-core ([1141333](https://browser.geekbench.com/v7/cpu/1141333)). Tables in [BENCHMARKS.md](docs/BENCHMARKS.md).
 - [x] Geekbench 7's Metal test: 4682 on the RX 580, all 11 workloads valid ([533753](https://browser.geekbench.com/v7/gpu/533753)). The owner has the claim URL.
-- [ ] Rerun it when the RX 580 is back in the Astra: 4682 is from before Windfall's faster plug-in, which scores 25463 with the Pi 5's RX 580. The RX 6700 XT scores 119074 (`navi-si-29`).
+- [x] Rerun on the RX 580 with Windfall's faster plug-in: 49889 with the memory clock held high, 37221 on automatic (`rx580-retest-2`; [558371](https://browser.geekbench.com/v7/gpu/558371), [558358](https://browser.geekbench.com/v7/gpu/558358)).
 - [x] Cinebench 2026's CPU test: 11298 multi-thread, 206 single-thread ([BENCHMARKS.md](docs/BENCHMARKS.md)). Its blank window is under "Metal heaps and textures" below.
 
 **Done when:** the tables are in `docs/` with the commands used, and the Geekbench and Cinebench results are linked or explained.
