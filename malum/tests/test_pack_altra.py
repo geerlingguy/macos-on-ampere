@@ -276,34 +276,30 @@ def fake_cpu_kernel() -> bytearray:
 
 
 class TestClock(unittest.TestCase):
-    """The shortest real-time computation, in the code clang makes from XNU's sched_realtime_timebase_init."""
+    """The shortest real-time computation, in the code of 26B131's sched_realtime_timebase_init."""
+    CODE = (0xF0006048, 0x91000108, 0xB9400108, 0x5282EB29, 0x72BA36E9, 0x9BA97D09, 0xD36EFD29, 0xB000628A, 0xB90B7549,
+            0x529999A9, 0x72B99989, 0x9BA97D09, 0xD364FD29, 0xB000628A, 0xB90B7149)
 
-    @staticmethod
-    def calls(first: int, second: int, start: int, target: int = 0x4000) -> list[int]:
-        bl = lambda i: 0x94000000 | (target // 4 - (start // 4 + i)) & 0x3FFFFFF
-        us = lambda n: 0x52800000 | n << 5
-        return [0x910023E2, us(first), 0x52807D01, bl(3),  # add x2, sp, #8; mov w0; mov w1, #1000; bl
-                0xF94007E8, 0x90000009, 0xB9000128,  # ldr x8, [sp, #8]; adrp x9; str w8, [x9]
-                0x910023E2, us(second), 0x52884801, 0x72A001E1, bl(11)]
-
-    def image(self, *places: tuple[int, int]) -> bytes:
-        kc = bytearray(0x5000)
-        for n, (first, second) in enumerate(places):
-            struct.pack_into("<12I", kc, 0x400 * (n + 1), *self.calls(first, second, 0x400 * (n + 1)))
+    def image(self, *places: int) -> bytes:
+        kc = bytearray(0x1000)
+        for at in places:
+            struct.pack_into("<15I", kc, at, *self.CODE)
         return bytes(kc)
 
     def test_limit_is_1200_ticks(self) -> None:
-        kc = self.image((100, 50), (50, 50), (50, 10))  # only the second is the one
-        out = xnu_clock.patch_clock(kc, 25_000_000)
-        self.assertEqual([i for i in range(len(kc)) if kc[i] != out[i]], [0x804])
-        us = struct.unpack_from("<I", out, 0x804)[0] >> 5 & 0xFFFF
-        self.assertEqual((us, us * 25), (48, 1200))
+        kc = bytearray(self.image(0x400))
+        struct.pack_into("<4I", kc, 0x800, *self.CODE[3:7])  # another division by 20000
+        out = xnu_clock.patch_clock(bytes(kc), 25_000_000)
+        self.assertEqual({i & ~3 for i in range(len(kc)) if kc[i] != out[i]}, {0x418})
+        insn = struct.unpack_from("<I", out, 0x418)[0]
+        self.assertEqual((insn & 0xFFE0001F, insn >> 5 & 0xFFFF), (0x52800009, 1200))  # mov w9, #1200
+        self.assertEqual(25_000_000 * 0xD1B71759 >> 46, 1250)  # what it was
 
     def test_a_macs_counter_needs_nothing(self) -> None:
         self.assertEqual(xnu_clock.patch_clock(bytes(64), 24_000_000), bytes(64))
 
     def test_refuses_none_or_two(self) -> None:
-        for kc in (self.image((50, 10)), self.image((50, 50), (50, 50))):
+        for kc in (self.image(), self.image(0x400, 0x800)):
             with self.assertRaises(ValueError):
                 xnu_clock.patch_clock(kc, 25_000_000)
 
