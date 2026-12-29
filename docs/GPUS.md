@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # GPUs for macOS on the Astra
 
-macOS on the Astra drives AMD Polaris cards (GCN 4, gfx8, display engine DCE 11.2) through pectin: `windfall-amdgpu` posts the card and starts it, the kext's `WindfallAccelerator` owns its ring, radeonsi draws WindowServer's frames, and `WindfallMetal.bundle` gives apps a Metal compute device. The RX 6700 XT (RDNA2), the Radeon PRO W7700 (RDNA3) and the RX 9070 XT (RDNA4) work the same way. Nothing else (Vega, other RDNA cards, NVIDIA, Intel) has a driver here. An RTX 3060 12GB runs a compute test under macOS with Windfall's `windfall-nvidia` (`nvidia-mac-2`), and Metal compute without textures (`nvidia-metal-1`, with [Windfall PR 210](https://github.com/geerlingguy/windfall/pull/210)). It has no desktop yet.
+macOS on the Astra drives AMD Polaris cards (GCN 4, gfx8, display engine DCE 11.2) through pectin: `windfall-amdgpu` posts the card and starts it, the kext's `WindfallAccelerator` owns its ring, radeonsi draws WindowServer's frames, and `WindfallMetal.bundle` gives apps a Metal compute device. The RX 6700 XT (RDNA2), the Radeon PRO W7700 (RDNA3) and the RX 9070 XT (RDNA4) work the same way. Nvidia's RTX 3060 and RTX PRO 6000 Blackwell Max-Q use `windfall-nvidia` with Nvidia's signed firmware instead, and Mesa's NVK and Zink for the desktop. Nothing else (Vega, other RDNA cards, other Nvidia cards, Intel) has a driver here.
 
 ## Status
 
@@ -19,6 +19,8 @@ macOS on the Astra drives AMD Polaris cards (GCN 4, gfx8, display engine DCE 11.
 | RX 6700 XT 12 GB | Navi 22 | `1002:73df` (`c1`) | **Tested on the Astra** | M17, `navi-si-14` to `-29`: desktop on HDMI and VGA, power management, Metal compute with textures; [details](#rx-6700-xt-navi-22-bring-up) |
 | Radeon PRO W7700 16 GB | Navi 32 | `1002:7470` | **Tested on the Astra** | `navi32-mac-1` to `-5`: desktop on DisplayPort (passive HDMI adapter) and VGA, display modes, power management, Metal compute with textures, apps; [details](#radeon-pro-w7700-navi-32-bring-up) |
 | RX 9070 XT 16 GB | Navi 48 | `1002:7550` (`c0`) | **Tested on the Astra** | `navi48-mac-1` to `-4`: desktop on HDMI and VGA, display modes, power management, Metal compute with textures, apps; [details](#rx-9070-xt-navi-48-bring-up) |
+| Dell RTX 3060 12 GB | GA106 | `10de:2503` | **Tested on the Astra** | `nvidia-apps-3`, `nvidia-llama-4`, `nvidia-dp-1228-110526`: desktop on HDMI, DisplayPort (4K at 60 Hz) and VGA, Metal compute with textures, apps; [Windfall's notes](https://github.com/geerlingguy/windfall/blob/master/docs/nvidia-desktop.md) |
+| RTX PRO 6000 Blackwell Max-Q 96 GB | GB202 | `10de:2bb4` | **Tested on the Astra** | `rtxpro6000-mac-1`, `-mac-2`, `rtxpro6000-desktop-1`: desktop on DisplayPort (4K at 60 Hz) and VGA, Metal compute with textures, apps; needs [Windfall PR 284](https://github.com/geerlingguy/windfall/pull/284) |
 
 ## Should work
 
@@ -45,7 +47,7 @@ What could still differ from the RX 460, by card:
 |---|---|---|---|
 | Polaris 12 | RX 540, 550 (`699f:c7`), 540X, 550X, RX 640, Pro WX 2100 / 3100 / 3200, E9170 / E9171 | `6980`–`699f` | Its own firmware and golden registers, which pectin lacks |
 | Vega M | Intel Kaby Lake-G's Radeon RX Vega M | `694c` `694e` `694f` | Not a PCIe card |
-| Others | Tonga, Fiji, Vega, RDNA and later except the RX 6700 XT, the PRO W7700 and the RX 9070 XT; other vendors | | No driver |
+| Others | Tonga, Fiji, Vega, RDNA and later except the RX 6700 XT, the PRO W7700 and the RX 9070 XT; Nvidia except the RTX 3060 and the RTX PRO 6000 Blackwell; Intel | | No driver |
 
 ## RX 6700 XT (Navi 22): bring-up
 

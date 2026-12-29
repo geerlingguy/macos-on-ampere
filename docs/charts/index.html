@@ -63,6 +63,7 @@ why and give each number's source.</p>
     m128rx9070: { name: 'Altra Max, RX 9070 XT (macOS)', hl: true },
     m128rx6700: { name: 'Altra Max, RX 6700 XT (macOS)', hl: true },
     m128w7700: { name: 'Altra Max, PRO W7700 (macOS)', hl: true },
+    m128rtx6000: { name: 'Altra Max, RTX PRO 6000 Max-Q (macOS)', hl: true },
     m128rtx3060: { name: 'Altra Max, RTX 3060 (macOS)', hl: true },
     m128rx580: { name: 'Altra Max, RX 580 (macOS)', hl: true },
     m128rx460: { name: 'Altra Max, RX 460 (macOS)', hl: true },
@@ -101,7 +102,7 @@ why and give each number's source.</p>
   // m128linux64 and m128macos126 only show where a chart lists them.
   var ALL = Object.keys(MACHINES).filter(function (k) { return k !== 'm128linux64' && k !== 'm128macos126'; });
   var GB = ['m128linux', 'm128linux64', 'm128macos', 'm4max', 'neo', 'pi5linux', 'pi5macos'];
-  var LLM = ['m4minirx9070', 'm4minirx9070iq2', 'm4miniw7700', 'm4minirx6700', 'm4minirtx3060', 'm4minirx580', 'm4minirx460', 'm128rx9070', 'm128rx9070iq2', 'm128rx6700', 'm128w7700', 'm128rtx3060', 'm128rx580', 'm128rx460', 'm128cpu', 'm3ultra', 'm4mini', 'm4miniiq2', 'neo', 'pi5rx9070', 'pi5rx9070iq2', 'pi5rx6700', 'pi5rx6700iq2', 'pi5w7700', 'pi5w7700iq2', 'pi5rx580', 'pi5rx580iq1', 'pi5rx460'];
+  var LLM = ['m128rtx6000', 'm4minirx9070', 'm4minirx9070iq2', 'm4miniw7700', 'm4minirx6700', 'm4minirtx3060', 'm4minirx580', 'm4minirx460', 'm128rx9070', 'm128rx9070iq2', 'm128rx6700', 'm128w7700', 'm128rtx3060', 'm128rx580', 'm128rx460', 'm128cpu', 'm3ultra', 'm4mini', 'm4miniiq2', 'neo', 'pi5rx9070', 'pi5rx9070iq2', 'pi5rx6700', 'pi5rx6700iq2', 'pi5w7700', 'pi5w7700iq2', 'pi5rx580', 'pi5rx580iq1', 'pi5rx460'];
   var PI = 'Pi 5: the "macOS on Pi 5" project, GCN prompt kernel and flash attention on, no added power limit; RX 9070 XT and RX 6700 XT on 2026-12-28 (Windfall 88db9ed), PRO W7700 on 2026-12-28 (Windfall PR 262, with its prompt and attention kernels for the card\'s matrix instructions; the PRO W7700 in the Altra hasn\'t run them yet), RX 580 on 2026-12-23 ' +
            '(Windfall 6746943), RX 460 on 2026-12-22 (bf3a2c6).';
 
@@ -111,6 +112,7 @@ why and give each number's source.</p>
 
   var RX9070 = 'RX 9070 XT: 2026-12-28 (rx9070b-2), Windfall 75aa7a6, macOS on 128 CPUs, -t 8 (Qwen4 UD-Q4_K_M -t 24), with the faster prompt kernel for each model. ';
 
+  var RTX6000 = 'RTX PRO 6000 Blackwell Max-Q (96 GB): 2026-12-29, Windfall PR 284, with its kernels for Nvidia cards, clocks on automatic, -t 8. ';
   var RTX3060 = 'RTX 3060 (12 GB): nvidia-speed-6-1, 2026-12-28, Windfall PR 301, with its kernels for Nvidia cards and the clocks held high; Qwen4 is from nvidia-speed-11, 2026-12-27, Windfall PR 248. ';
 
   var MINI = 'Mac mini M4 (32 GB, stock macOS 27.2.1, 2026-12-28): the same RX 9070 XT as the Altra\'s in a USB4 dock, Windfall 63c0f52, memory clock held high, and the M4\'s own GPU with no settings; of two runs each the one with the faster prompt. ';
@@ -170,26 +172,26 @@ why and give each number's source.</p>
       notes: 'bench/io/disk.c, same drive and partition, 32 threads with one request each. macOS\'s driver ' +
              'keeps up to 63 commands in flight and polls for them (before this change, one: 8,300 IOPS).' },
     { title: 'Llama 3.2 1B, Prompt Processing', unit: 'tokens/s', only: LLM,
-      values: { m4minirx9070: 7535.85, m4miniw7700: 7724.05, m4minirx6700: 3060.16, m4minirtx3060: 4562, m4minirx580: 1268.82, m4minirx460: 545.01, m4mini: 1670.58, m128rx9070: 7539.11, m128rx6700: 3056.45, m128w7700: 3999.64, m128rtx3060: 4543.13, m128rx580: 1232.97, m128cpu: 1439.6, pi5rx9070: 6524.81, pi5rx6700: 2829.45, pi5w7700: 6517.3, pi5rx580: 1183.26, pi5rx460: 504.34 },
-      notes: 'llama-bench pp512, Q8_0. ' + MINI + MINIW7700 + MINIRX6700 + MINIRTX3060 + MINIRX580 + MINIRX460 + NAVI + 'With llama.cpp\'s stock prompt kernel it reaches 3,016. ' + W7700 + RX9070 + 'For both, that is the stock one here. ' + RTX3060 + 'RX 580: shared-1, no power limit, after the card was repasted, ' +
+      values: { m128rtx6000: 19733.93, m4minirx9070: 7535.85, m4miniw7700: 7724.05, m4minirx6700: 3060.16, m4minirtx3060: 4562, m4minirx580: 1268.82, m4minirx460: 545.01, m4mini: 1670.58, m128rx9070: 7539.11, m128rx6700: 3056.45, m128w7700: 3999.64, m128rtx3060: 4543.13, m128rx580: 1232.97, m128cpu: 1439.6, pi5rx9070: 6524.81, pi5rx6700: 2829.45, pi5w7700: 6517.3, pi5rx580: 1183.26, pi5rx460: 504.34 },
+      notes: 'llama-bench pp512, Q8_0. ' + MINI + MINIW7700 + MINIRX6700 + MINIRTX3060 + MINIRX580 + MINIRX460 + NAVI + 'With llama.cpp\'s stock prompt kernel it reaches 3,016. ' + W7700 + RX9070 + 'For both, that is the stock one here. ' + RTX6000 + RTX3060 + 'RX 580: shared-1, no power limit, after the card was repasted, ' +
              'memory clock on automatic. ' +
              'CPU: m15-2. The Altra\'s RX 460 only has a 128-token run from before a flash attention fix, so it is left out. ' +
              PI },
     { title: 'Llama 3.2 1B, Text Generation', unit: 'tokens/s', only: LLM,
-      values: { m4minirx9070: 300.51, m4miniw7700: 238.72, m4minirx6700: 202.12, m4minirtx3060: 174.2, m4minirx580: 126.00, m4minirx460: 62.12, m4mini: 71.94, m128rx9070: 282.30, m128rx6700: 195.07, m128w7700: 206.33, m128rtx3060: 173.96, m128rx580: 121.48, m128rx460: 43.8, m128cpu: 42.6, pi5rx9070: 217.07, pi5rx6700: 164.73, pi5w7700: 184.50, pi5rx580: 107.26, pi5rx460: 56.73 },
-      notes: 'llama-bench, Q8_0. ' + MINI + MINIW7700 + MINIRX6700 + MINIRTX3060 + MINIRX580 + MINIRX460 + NAVI + W7700 + RX9070 + RTX3060 + 'RX 580: tg128, shared-1, no power limit, after the card was repasted. ' +
+      values: { m128rtx6000: 451.03, m4minirx9070: 300.51, m4miniw7700: 238.72, m4minirx6700: 202.12, m4minirtx3060: 174.2, m4minirx580: 126.00, m4minirx460: 62.12, m4mini: 71.94, m128rx9070: 282.30, m128rx6700: 195.07, m128w7700: 206.33, m128rtx3060: 173.96, m128rx580: 121.48, m128rx460: 43.8, m128cpu: 42.6, pi5rx9070: 217.07, pi5rx6700: 164.73, pi5w7700: 184.50, pi5rx580: 107.26, pi5rx460: 56.73 },
+      notes: 'llama-bench, Q8_0. ' + MINI + MINIW7700 + MINIRX6700 + MINIRTX3060 + MINIRX580 + MINIRX460 + NAVI + W7700 + RX9070 + RTX6000 + RTX3060 + 'RX 580: tg128, shared-1, no power limit, after the card was repasted. ' +
              'Altra\'s RX 460 (windfall5, an older ' +
              'Windfall than the Pi 5\'s) and CPU (m14-580-27): tg64. Pi 5: tg128, same runs as prompt processing.' },
     { title: 'Llama 3.2 3B, Prompt Processing', unit: 'tokens/s', only: LLM,
-      values: { m4minirx9070: 2584.13, m4miniw7700: 2268.07, m4minirx6700: 1180.13, m4minirtx3060: 1800, m4minirx580: 424.05, m4minirx460: 202.38, m4mini: 555.12, m128rx9070: 2598.04, m128rx6700: 1179.51, m128w7700: 1382.88, m128rtx3060: 1784.36, m128rx580: 423.86, m128cpu: 377.1, m3ultra: 3334.43, neo: 235.42, pi5rx9070: 2436.79, pi5rx6700: 1132.44, pi5w7700: 2152.1, pi5rx580: 417.72, pi5rx460: 191.13 },
-      notes: 'llama-bench pp512, Q4_K_M. ' + MINI + MINIW7700 + MINIRX6700 + MINIRTX3060 + MINIRX580 + MINIRX460 + NAVI + W7700 + 'Its 3B runs are from navi32-mac-6. ' + RX9070 + RTX3060 + 'Altra: m15-20 (RX 580, no power limit, after it was repasted) ' +
+      values: { m128rtx6000: 8081.63, m4minirx9070: 2584.13, m4miniw7700: 2268.07, m4minirx6700: 1180.13, m4minirtx3060: 1800, m4minirx580: 424.05, m4minirx460: 202.38, m4mini: 555.12, m128rx9070: 2598.04, m128rx6700: 1179.51, m128w7700: 1382.88, m128rtx3060: 1784.36, m128rx580: 423.86, m128cpu: 377.1, m3ultra: 3334.43, neo: 235.42, pi5rx9070: 2436.79, pi5rx6700: 1132.44, pi5w7700: 2152.1, pi5rx580: 417.72, pi5rx460: 191.13 },
+      notes: 'llama-bench pp512, Q4_K_M. ' + MINI + MINIW7700 + MINIRX6700 + MINIRTX3060 + MINIRX580 + MINIRX460 + NAVI + W7700 + 'Its 3B runs are from navi32-mac-6. ' + RX9070 + RTX6000 + RTX3060 + 'Altra: m15-20 (RX 580, no power limit, after it was repasted) ' +
              'and m14-580-27 (CPU). Others: geerlingguy/ai-benchmarks issues 42 (M3 Ultra), 55 (MacBook Neo), ' +
              'on other llama.cpp builds. ' + PI },
     { title: 'Llama 3.2 3B, Text Generation', unit: 'tokens/s', only: LLM,
-      values: { m4minirx9070: 199.39, m4miniw7700: 147.64, m4minirx6700: 127.66, m4minirtx3060: 117.2, m4minirx580: 64.07, m4minirx460: 30.94, m4mini: 45.92, m128rx9070: 190.36, m128rx6700: 123.82, m128w7700: 128.86, m128rtx3060: 114.75, m128rx580: 62.65, m128cpu: 29.1, m3ultra: 154.60, neo: 22.14, pi5rx9070: 159.19, pi5rx6700: 110.62, pi5w7700: 124.03, pi5rx580: 58.96, pi5rx460: 29.95 },
+      values: { m128rtx6000: 345.81, m4minirx9070: 199.39, m4miniw7700: 147.64, m4minirx6700: 127.66, m4minirtx3060: 117.2, m4minirx580: 64.07, m4minirx460: 30.94, m4mini: 45.92, m128rx9070: 190.36, m128rx6700: 123.82, m128w7700: 128.86, m128rtx3060: 114.75, m128rx580: 62.65, m128cpu: 29.1, m3ultra: 154.60, neo: 22.14, pi5rx9070: 159.19, pi5rx6700: 110.62, pi5w7700: 124.03, pi5rx580: 58.96, pi5rx460: 29.95 },
       notes: 'Same runs as prompt processing: tg128, except tg64 on the Altra\'s CPU.' },
     { title: 'Llama 3.2 3B, Long Prompt (4096 tokens)', unit: 'tokens/s', only: LLM,
-      values: { m4minirx9070: 1903.28, m4mini: 487.12, m128rx9070: 1907.33, m128rx6700: 807.87, m128w7700: 927.30, m128rtx3060: 1529, m128rx580: 203.80, m3ultra: 2914.72, neo: 169.54, pi5rx6700: 791.9, pi5w7700: 1989.5, pi5rx580: 200.98, pi5rx460: 88.06 },
+      values: { m128rtx6000: 5338.65, m4minirx9070: 1903.28, m4mini: 487.12, m128rx9070: 1907.33, m128rx6700: 807.87, m128w7700: 927.30, m128rtx3060: 1529, m128rx580: 203.80, m3ultra: 2914.72, neo: 169.54, pi5rx6700: 791.9, pi5w7700: 1989.5, pi5rx580: 200.98, pi5rx460: 88.06 },
       notes: 'llama-bench pp4096, same runs as the 3B charts above, except on the Pi 5: RX 6700 XT on 2026-12-24 (d675560), PRO W7700 on 2026-12-27 (Windfall PR 237). Not run on the Altra\'s CPU.' },
     { title: 'Qwen4 35B A3B, Prompt Processing', unit: 'tokens/s', only: LLM,
       values: { m4minirx9070iq2: 1352.87, m4miniiq2: 369.05, m128rx9070: 124.63, m128rx9070iq2: 1431.69, m128rx6700: 123.49, m128w7700: 122.63, m128rtx3060: 100.66, m128rx580: 81.17, m128cpu: 5.0, pi5rx9070iq2: 706.05, pi5rx6700iq2: 471.94, pi5w7700iq2: 534.01, pi5rx580iq1: 12.05 },
