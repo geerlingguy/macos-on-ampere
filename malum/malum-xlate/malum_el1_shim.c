@@ -896,3 +896,36 @@ __attribute__((section(".text.gicv2"))) uint64_t malum_gicv2_sleh_irq_hook(void)
     }
     return ic;
 }
+
+#ifdef MALUM_ROSETTA_TIMEBASE
+/* inject_el1_shim.py --rosetta-timebase points the exit of cs_validate_page (vma2 26B131) here. XNU calls it for
+ * every signed file page it reads in, so an evicted page is changed again when it comes back. x23 is the page's
+ * address in the kernel; ordinary file pages are in the direct map. The write leaves the page clean. */
+#include "rosetta_timebase.h"
+
+__asm__(".pushsection .text.rosetta, \"ax\"\n"
+        ".global rosetta_cs_exit\n"
+        "rosetta_cs_exit:\n"
+        "    mov x0, x23\n"
+        "    mov x1, x24\n"
+        "    bl rosetta_timebase_page\n"
+        "    ldp x29, x30, [sp, #80]\n" /* the instruction the hook replaced */
+        "    b cs_validate_page_exit_next\n"
+        ".popsection\n");
+
+__attribute__((used)) void rosetta_timebase_page(uint64_t kva, uint64_t file_off) {
+    uint64_t hz, par, daif;
+    if (kva == 0ULL || (kva & 0x3fffULL) != 0ULL) return;
+    __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(hz));
+    uint32_t at = rosetta_timebase_fix((volatile uint32_t *)kva, file_off, hz, 0);
+    if (at == 0u) return;
+    /* Unlike the trap handlers above, this can be preempted, and another thread's AT would replace PAR_EL1. */
+    __asm__ volatile("mrs %1, daif\nmsr daifset, #0xf\nat s1e1w, %2\nisb\nmrs %0, par_el1\nmsr daif, %1"
+                     : "=&r"(par), "=&r"(daif) : "r"(kva) : "memory");
+    if (par & 1ULL) return;
+    (void)rosetta_timebase_fix((volatile uint32_t *)kva, file_off, hz, 1);
+    __asm__ volatile("dc cvau, %0\ndc cvau, %1\ndsb ish\nic ialluis\ndsb ish\nisb"
+                     ::"r"(kva + at), "r"(kva + at + 4u) : "memory");
+    hvc_crumb(0x2500ULL, file_off + at, hz);
+}
+#endif

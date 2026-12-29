@@ -157,7 +157,7 @@ SHIM_CFLAGS = (
 )
 
 
-def compile_shim(work: Path) -> tuple[bytes, dict[str, int]]:
+def compile_shim(work: Path, flags: tuple[str, ...] = ()) -> tuple[bytes, dict[str, int]]:
     work.mkdir(parents=True, exist_ok=True)
     script = f"""
 ENTRY(malum_arm64e_el1_shim)
@@ -169,10 +169,12 @@ SECTIONS {{
 """
     sources = [SRC / "malum_el1_shim.c", SRC / "fcma_fp.S", SRC / "lse2_ops.S"]
     if clang_tools.enabled():
-        linked = clang_tools.build(work, sources, list(SHIM_CFLAGS), script)
+        cflags = [f for f in flags if not f.startswith("-Wl,")]
+        defsyms = {k: int(v, 0) for k, v in (f.split("=", 1)[1].split("=") for f in flags if f.startswith("-Wl,--defsym="))}
+        linked = clang_tools.build(work, sources, [*SHIM_CFLAGS, *cflags], script, defsyms)
         shim, syms = clang_tools.text_only(linked, "EL1 shim"), linked.symbols
     else:
-        shim, syms = gnu_shim(work, sources, script)
+        shim, syms = gnu_shim(work, sources, script, flags)
     tramp_end = ((SHIM_VA + len(shim) + 63) & ~63) + TRAMP_COUNT * TRAMP_STRIDE
     if not shim or tramp_end > IMAGE4_GATE_VA:
         raise RuntimeError(
@@ -181,13 +183,13 @@ SECTIONS {{
     return shim, syms
 
 
-def gnu_shim(work: Path, sources: list[Path], script: str) -> tuple[bytes, dict[str, int]]:
+def gnu_shim(work: Path, sources: list[Path], script: str, flags: tuple[str, ...] = ()) -> tuple[bytes, dict[str, int]]:
     ld_script = work / "el1_shim.ld"
     ld_script.write_text(script)
     elf = work / "malum_el1_shim.elf"
     subprocess.run(
         [
-            "aarch64-linux-gnu-gcc", *SHIM_CFLAGS, "-static", "-no-pie",
+            "aarch64-linux-gnu-gcc", *SHIM_CFLAGS, *flags, "-static", "-no-pie",
             "-Wl,--build-id=none", "-Wl,--no-warn-rwx-segments", "-Wl,-T," + str(ld_script),
             *map(str, sources), "-o", str(elf),
         ],
@@ -300,6 +302,35 @@ def check_injected(kc: bytearray) -> int:
     if old_tramps != [old_tramps[0] + i * TRAMP_STRIDE for i in range(TRAMP_COUNT)]:
         raise RuntimeError(f"unexpected old trampoline layout {[hex(t) for t in old_tramps]}")
     return old_tramps[-1] + TRAMP_STRIDE
+
+
+# --rosetta-timebase: cs_validate_page's only exit, where x23 still holds the page's kernel address and x24 its
+# offset in the file. rosetta_cs_exit (malum_el1_shim.c) runs the first instruction itself and returns to the second.
+CS_EXIT_VA = 0xFFFFFE000A530308
+CS_EXIT_ORIG = (
+    0xA9457BFD,  # ldp x29, x30, [sp, #80]
+    0xA9444FF4,  # ldp x20, x19, [sp, #64]
+    0xA94357F6,  # ldp x22, x21, [sp, #48]
+    0xA9425FF8,  # ldp x24, x23, [sp, #32]
+    0xA94167FA,  # ldp x26, x25, [sp, #16]
+    0x910183FF,  # add sp, sp, #0x60
+    0xD65F03C0,  # ret
+)
+
+
+# -fno-ipa-cp: Ubuntu's gcc 15.2 makes the shim 128 bytes too big for its slot without it
+ROSETTA_TIMEBASE_FLAGS = ("-DMALUM_ROSETTA_TIMEBASE", "-fno-ipa-cp", f"-Wl,--defsym=cs_validate_page_exit_next={CS_EXIT_VA + 4:#x}")
+
+
+def ensure_rosetta_timebase(kc: bytearray, syms: dict[str, int], *, allow_already_patched: bool = False) -> bool:
+    """Branch from cs_validate_page's exit to rosetta_cs_exit; return False if a branch into the shim was there."""
+    got = tuple(rd32(kc, CS_EXIT_VA + i * 4) for i in range(len(CS_EXIT_ORIG)))
+    tgt = branch_target(CS_EXIT_VA, got[0])
+    ours = allow_already_patched and tgt is not None and SHIM_VA <= tgt < SHIM_VA + SHIM_REGION
+    if got[1:] != CS_EXIT_ORIG[1:] or not (ours or got[0] == CS_EXIT_ORIG[0]):
+        raise RuntimeError(f"unexpected cs_validate_page exit @ {CS_EXIT_VA:#x}: {[hex(w) for w in got]}")
+    wr32(kc, CS_EXIT_VA, enc_b(CS_EXIT_VA, syms["rosetta_cs_exit"]))
+    return not ours
 
 
 # halt_all_cpus(reboot), found by its two printf strings: PSCI SYSTEM_RESET (reboot) or SYSTEM_OFF via the EL2 stub, which forwards them
@@ -1077,6 +1108,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--work-dir", type=Path, default=work_default)
     ap.add_argument("--reinject", action="store_true",
                     help="replace the shim in a kernelcache that already has one injected")
+    ap.add_argument("--rosetta-timebase", action="store_true",
+                    help="fit Rosetta 2's runtime to a counter that isn't 24 MHz, in memory (rosetta_timebase.h)")
     ap.add_argument(
         "--csr-config",
         default=None,
@@ -1107,7 +1140,7 @@ def main(argv: list[str] | None = None) -> None:
         except ValueError as exc:
             ap.error(str(exc))
 
-    shim, syms = compile_shim(args.work_dir)
+    shim, syms = compile_shim(args.work_dir, ROSETTA_TIMEBASE_FLAGS if args.rosetta_timebase else ())
     cache_code, cache_syms = link_cache_support(args.work_dir)
     flagm_code, flagm_syms = link_flagm_fast(args.work_dir, syms)
     gate_code, gate_syms = link_image4_gate(args.work_dir)
@@ -1142,6 +1175,12 @@ def main(argv: list[str] | None = None) -> None:
     cache_new = ensure_cache_support(kc, cache_code, cache_syms, allow_already_patched=args.reinject)
     print(f"[EL1-SHIM] A76 cache maintenance: {len(cache_code)} B @ {CACHE_VA:#x}, "
           f"{cache_new} of {len(CACHE_HOOKS) + len(CACHE_PATCHES)} sites newly patched")
+    if args.rosetta_timebase:
+        tb_new = ensure_rosetta_timebase(kc, syms, allow_already_patched=args.reinject)
+        print(f"[EL1-SHIM] Rosetta counter frequency: cs_validate_page exit @ {CS_EXIT_VA:#x} "
+              f"{'newly patched' if tb_new else 'relocated'}")
+    elif branch_target(CS_EXIT_VA, rd32(kc, CS_EXIT_VA)) is not None:
+        raise RuntimeError("the input has the Rosetta counter hook; pass --rosetta-timebase")
     flagm_new = ensure_flagm_fast(kc, flagm_code, flagm_syms, allow_already_patched=args.reinject)
     print(f"[EL1-SHIM] EL0 vector fast path (FlagM, FJCVTZS, FRINTTS): {len(flagm_code)} B @ {FLAGM_FAST_VA:#x}, "
           f"EL0 sync vector {'newly patched' if flagm_new else 'already patched'} "

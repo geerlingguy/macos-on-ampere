@@ -249,6 +249,10 @@ malum::IOReturn kpi_IOService_registerInterrupt(malum::IOService *self, int sour
 malum::IOReturn kpi_IOService_enableInterrupt(malum::IOService *self, int source);
 malum::IOReturn kpi_IOService_disableInterrupt(malum::IOService *self, int source);
 malum::IOReturn kpi_IOService_unregisterInterrupt(malum::IOService *self, int source);
+/* The boot device tree: 0 is success; a null search point is the root (xnu pexpert/device_tree.h) */
+int kpi_SecureDTLookupEntry(const void *search_point, const char *path, const void **entry);
+int kpi_SecureDTGetProperty(const void *entry, const char *name, const void **value, unsigned int *size);
+const malum::OSObject *kpi_IORegistryEntry_getProperty(const void *self, const char *key);
 char *kpi_PE_boot_args(void);
 int kpi_PE_parse_boot_argn(const char *arg_string, void *arg_ptr, int max_len);
 void kpi_clock_get_uptime(uint64_t *result);
@@ -410,6 +414,18 @@ bool kpi_IOUserClient_initWithTask4(void *self, malum::task_t task, void *securi
                                     malum::OSDictionary *properties);
 void kpi_IOAccelerator_ctor(void *self, const malum::OSMetaClass *mc);
 void kpi_IOGPU_ctor(void *self, const malum::OSMetaClass *mc);
+/* For OpenGL windows (gl_surfaces_altra.hpp). Those declared (void) are only compared or read as code, never called. */
+extern const char kpi_version[];
+malum::IOReturn kpi_IOGPU_newUserClient(void *self, malum::task_t task, void *security, uint32_t type,
+                                        malum::IOUserClient **handler);
+void kpi_IOGPUSurfaceMTLList_init(void *list);
+void kpi_IOGPUGLDrawableList_init(void *list);
+void kpi_IOGPU_isIdle(void);
+void kpi_IOGPU_surfaceLock(void);
+void kpi_IOGPUSurfaceMTL_surfaceStart(void);
+void kpi_IOGPUSurfaceMTL_isSurfaceSizeSupported(void);
+void kpi_IOGPUGLDrawable_start(void);
+void kpi_IOGPUGLDrawable_create_mach_port(void);
 void kpi_IOMobileFramebuffer_ctor(void *self, const malum::OSMetaClass *mc);
 void kpi_IOMobileFramebufferLegacy_ctor(void *self, const malum::OSMetaClass *mc);
 void kpi_IOEthernetInterface_ctor(void *self, const malum::OSMetaClass *mc);
@@ -464,6 +480,7 @@ uint32_t kpi_IOSurface_getHeight(const malum::IOSurface *surf);
 uint32_t kpi_IOSurface_getBytesPerRow(const malum::IOSurface *surf);
 uint32_t kpi_IOSurface_getBytesPerElement(const malum::IOSurface *surf);
 uint32_t kpi_IOSurface_getPixelFormat(const malum::IOSurface *surf);
+uint32_t kpi_IOSurface_getUnlockSeed(const malum::IOSurface *surf);
 /* Returns a retained object (caller releases) or null. */
 malum::OSObject *kpi_IOSurface_copyValue(const malum::IOSurface *surf, const char *key, uint32_t *err);
 /* Fills an IOSurfaceColorAndSpatialKeysStruct (private layout); *size is in/out. */
@@ -782,6 +799,8 @@ extern const uint64_t kpi_vtable_IOBlockStorageDevice[];
 extern const uint64_t kpi_vtable_IOUserClient[];
 extern const uint64_t kpi_vtable_IOAccelerator[];
 extern const uint64_t kpi_vtable_IOGPU[];
+extern const uint64_t kpi_vtable_IOGPUSurfaceMTL[];
+extern const uint64_t kpi_vtable_IOGPUGLDrawable[];
 extern const uint64_t kpi_vtable_IOMobileFramebuffer[];
 extern const uint64_t kpi_vtable_IOMobileFramebufferLegacy[];
 extern const uint64_t kpi_vtable_IOEthernetInterface[];

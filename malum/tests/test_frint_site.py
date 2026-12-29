@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 TESTS = Path(__file__).resolve().parent
-KEXT = TESTS.parent / "core/kext"
+KEXT = TESTS.parent / "malum-kext"
 
 
 class FrintSite(unittest.TestCase):
