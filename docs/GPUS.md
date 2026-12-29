@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # GPUs for macOS on the Astra
 
-macOS on the Astra drives AMD Polaris cards (GCN 4, gfx8, display engine DCE 11.2) through pectin: `windfall-amdgpu` posts the card and starts it, the kext's `WindfallAccelerator` owns its ring, radeonsi draws WindowServer's frames, and `WindfallMetal.bundle` gives apps a Metal compute device. The RX 6700 XT (RDNA2), the Radeon PRO W7700 (RDNA3) and the RX 9070 XT (RDNA4) work the same way. Nvidia's RTX 3060 and RTX PRO 6000 Blackwell Max-Q use `windfall-nvidia` with Nvidia's signed firmware instead, and Mesa's NVK and Zink for the desktop. Nothing else (Vega, other RDNA cards, other Nvidia cards, Intel) has a driver here.
+macOS on the Astra drives AMD Polaris cards (GCN 4, gfx8, display engine DCE 11.2) through pectin: `windfall-amdgpu` posts the card and starts it, the kext's `WindfallAccelerator` owns its ring, radeonsi draws WindowServer's frames, and `WindfallMetal.bundle` gives apps a Metal compute device. The RX 6700 XT (RDNA2), the Radeon PRO W7700 (RDNA3) and the RX 9070 XT (RDNA4) work the same way. Nvidia's RTX 3060, RTX A2000, RTX A4000 and RTX PRO 6000 Blackwell Max-Q use `windfall-nvidia` with Nvidia's signed firmware instead, and Mesa's NVK and Zink for the desktop. Nothing else (Vega, other RDNA cards, other Nvidia cards, Intel) has a driver here.
 
 ## Status
 
