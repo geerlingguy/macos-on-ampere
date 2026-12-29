@@ -382,7 +382,7 @@ Without `GGML_METAL_ADD_NORM` the 3B model writes 329.4–329.6 (`-r 3`): joinin
 - **After idling, the first reads are slow.** From performance state P8, `windfall-metal-test --perf` reads 43 GB/s in its first test and 1713–1734 GB/s in the next one (2 of 2 runs). Awake, both tests give the same speed. The memory clock was not read, so it is the likely cause, not a measured one.
 - **Writing tokens is not limited by the memory yet:** a 3B token reads 2.0 GB, about 1.2 ms at the measured speed, and takes 3.9 ms.
 - **Output:** 48 tokens, chosen greedily, are the same in 3 of 3 runs on the card, with stock kernels too, and differ from the CPU's near the end.
-- Power and temperature were not measured.
+- **Power** (the card's own reading, 2026-12-29, limit 300 W, without the desktop): 20 W idle, 241–248 W while the 3B model writes, 285 W on average and 293 W at the highest while it reads prompts. The temperature rose from 41 to 64 °C, and nothing held the clocks down.
 
 ### GPU: the same RX 9070 XT on an M4 Mac mini
 
