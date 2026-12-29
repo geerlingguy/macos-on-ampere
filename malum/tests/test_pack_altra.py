@@ -20,6 +20,7 @@ sys.path.insert(0, str(XLATE))
 os.environ.setdefault("MALUM_MACHINE", str(REPO_ROOT.parent / "machines" / "astra.conf"))
 
 import pack_altra as pa  # noqa: E402
+import xnu_clock  # noqa: E402
 import xnu_cpus  # noqa: E402
 import xnu_psets  # noqa: E402
 import xnu_ticket  # noqa: E402
@@ -272,6 +273,39 @@ def fake_cpu_kernel() -> bytearray:
     struct.pack_into("<Q", kc, xnu_cpus.TOPOLOGY_CPUS - base,
                      0x10000000000000 | (xnu_cpus.ARRAYS["topology_cpu_array"][0] - base))
     return kc
+
+
+class TestClock(unittest.TestCase):
+    """The shortest real-time computation, in the code clang makes from XNU's sched_realtime_timebase_init."""
+
+    @staticmethod
+    def calls(first: int, second: int, start: int, target: int = 0x4000) -> list[int]:
+        bl = lambda i: 0x94000000 | (target // 4 - (start // 4 + i)) & 0x3FFFFFF
+        us = lambda n: 0x52800000 | n << 5
+        return [0x910023E2, us(first), 0x52807D01, bl(3),  # add x2, sp, #8; mov w0; mov w1, #1000; bl
+                0xF94007E8, 0x90000009, 0xB9000128,  # ldr x8, [sp, #8]; adrp x9; str w8, [x9]
+                0x910023E2, us(second), 0x52884801, 0x72A001E1, bl(11)]
+
+    def image(self, *places: tuple[int, int]) -> bytes:
+        kc = bytearray(0x5000)
+        for n, (first, second) in enumerate(places):
+            struct.pack_into("<12I", kc, 0x400 * (n + 1), *self.calls(first, second, 0x400 * (n + 1)))
+        return bytes(kc)
+
+    def test_limit_is_1200_ticks(self) -> None:
+        kc = self.image((100, 50), (50, 50), (50, 10))  # only the second is the one
+        out = xnu_clock.patch_clock(kc, 25_000_000)
+        self.assertEqual([i for i in range(len(kc)) if kc[i] != out[i]], [0x804])
+        us = struct.unpack_from("<I", out, 0x804)[0] >> 5 & 0xFFFF
+        self.assertEqual((us, us * 25), (48, 1200))
+
+    def test_a_macs_counter_needs_nothing(self) -> None:
+        self.assertEqual(xnu_clock.patch_clock(bytes(64), 24_000_000), bytes(64))
+
+    def test_refuses_none_or_two(self) -> None:
+        for kc in (self.image((50, 10)), self.image((50, 50), (50, 50))):
+            with self.assertRaises(ValueError):
+                xnu_clock.patch_clock(kc, 25_000_000)
 
 
 class TestCpus(unittest.TestCase):

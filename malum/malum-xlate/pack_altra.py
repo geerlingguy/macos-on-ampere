@@ -26,6 +26,7 @@ from appledt import DeviceTree, Property
 from extract_ipsw import unwrap_im4p
 from malum_xlate import VMA2_VIRT_BASE
 from nvram import NVRAMBootSpec, empty_bank
+import xnu_clock
 import xnu_cpus
 import xnu_psets
 
@@ -616,7 +617,7 @@ def main() -> None:
         (HANDOFF_PA, build_handoff()),
         (EL2_PA, build_stub(args.out.parent, args.watch, args.cpus, args.pset_split)),
         (PHYS_BASE, tc),
-        (KC_PA, patch_kernel(args.kernelcache.read_bytes(), args.cpus, args.pset_split, args.ticket_patch)),
+        (KC_PA, xnu_clock.patch_clock(patch_kernel(args.kernelcache.read_bytes(), args.cpus, args.pset_split, args.ticket_patch), CNTFRQ_HZ)),
         (DT_PA, dt),
         (BA_PA, build_boot_args(len(dt), extra_args, len(rd), root_uuid, args.cpus,
                                 mem_size, args.screen, args.single_user or not args.macos)),
