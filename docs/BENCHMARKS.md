@@ -390,6 +390,32 @@ An RTX A2000 (12 GB, 70 W) in the Astra under macOS on 2026-12-29, run `rtxa2000
 - **Qwen4 UD-IQ2_XXS** doesn't fit in the card's 12 GB.
 - **Video:** the first 100 decoded pictures of each clip are the same as the CPU's. Encoding quality (PSNR) is 47.6 dB for H.264 and 48.3 dB for HEVC.
 
+### GPU: RTX A4000 against RTX A2000
+
+An RTX A4000 (16 GB, 140 W, GA104) in the Astra under macOS on 2026-12-29, run `rtxa4000-2`, the same day and with the same Windfall, llama.cpp, options and clocks as the RTX A2000 above. PCIe gen 4 x16, desktop on the card, apps closed. Tokens per second, unless noted:
+
+| Test | RTX A4000 16 GB | RTX A2000 12 GB |
+|---|---|---|
+| Llama 3.2 1B Q8_0, pp512 | **6398.33 ± 17.58** | 3183.37 |
+| Same, tg128 | **213.80 ± 0.17** | 151.20 |
+| Llama 3.2 3B Instruct Q4_K_M, pp512 | **2480.47 ± 10.92** | 1201.71 |
+| Same, tg128 | **138.15 ± 0.20** | 95.73 |
+| Qwen4 35B A3B UD-Q4_K_M, `-ncmoe 33 -nopo 1 -t 24`, pp512 | **102.32 ± 0.21** (one run) | 96.82 |
+| Same, tg128 | **18.14 ± 0.11** (one run) | 17.03 |
+| Qwen4 35B A3B UD-IQ2_XXS, per-layer embeddings on the CPU, pp512 | **669.89 ± 5.26** | doesn't fit |
+| Same, tg128 | **49.77 ± 0.25** | doesn't fit |
+| Geekbench 7.1.2 Metal | **109244** ([558872](https://browser.geekbench.com/v7/gpu/558872)) | 70070 |
+| vkQuake, `timedemo demo1`, 1920x1080 full screen | 118.9 fps (limit 120) | 117.2 fps |
+| Godot's third-person shooter demo, 1280x720 window | 16 fps | 15 fps |
+| 4K video, encode H.264 / HEVC | 79.3 / 71.3 fps | 79.9 / 71.9 fps |
+| 4K video, decode H.264 / HEVC | **98.2 / 144.7 fps** | 89.8 / 132.9 fps |
+
+- **Runs:** Geekbench (the other: 108794, [558864](https://browser.geekbench.com/v7/gpu/558864)), Llama (the other within 1%) and vkQuake (118.7) ran twice, the better run is in the table.
+- **Qwen4 UD-IQ2_XXS varies:** its prompts ran at only 337 to 443 tokens/s in the first run and through most of a later one. The cause isn't known.
+- **Power:** the 140 W limit holds the card back in Llama and for about 5% of Geekbench, which drew 49 W on average. The highest temperature was 73 °C, in short runs. Three one-second samples in Geekbench named a hardware heat slowdown at 63 to 64 °C; it didn't come back.
+- **vkQuake** used about a third of the card, so it says nothing about the card's limit.
+- **Video:** the first 100 decoded pictures of each clip are the same as the CPU's.
+
 ### GPU: RTX PRO 6000 Blackwell Max-Q against RX 9070 XT
 
 An Nvidia RTX PRO 6000 Blackwell Max-Q (96 GB) in the Astra under macOS on 2026-12-29, run `rtxpro6000-mac-1`, with the plug-in of Windfall 1099b6b ([PR 284](https://github.com/geerlingguy/windfall/pull/284)) and llama.cpp 3e09b63 (`-ngl 99 -t 8 -r 3`, `GGML_METAL_NVIDIA=1`, `GGML_METAL_MUL_MM_GCN=1`, `GGML_METAL_SIMDGROUP_REDUCTION=1`, `GGML_METAL_SIMDGROUP_MM=1`, `GGML_METAL_NO_RESIDENCY=1`). PCIe gen 4 x16, desktop drawn by the CPU. The RX 9070 XT's column is from its own runs of 2026-12-28, with its own kernels and settings. Tokens per second, unless noted:
