@@ -365,6 +365,19 @@ An Nvidia RTX PRO 6000 Blackwell Max-Q (96 GB) in the Astra under macOS on 2026-
 | VRAM copy, Metal (read + write) | not in this table | 1552 GB/s | 1548 GB/s |
 | 32-bit multiply-adds, Metal | not in this table | 55.1–55.3 trillion/s | 55.1 trillion/s |
 
+**Later the same day**, with Windfall 02a0061's llama.cpp patch, the plug-in of b9d9ead, `GGML_METAL_CHUNK=44`, `GGML_METAL_ADD_NORM=1` and the desktop drawn by the card (`-r 5`, clocks on automatic):
+
+| Test | First run | Now |
+|---|---|---|
+| Llama 3.2 1B Q8_0, pp512 (`GGML_METAL_NVIDIA_AHEAD=4`) | 19045.32 ± 133.70 | **19733.93 ± 61.56** |
+| Same, tg128 | 319.12 ± 1.76 | **451.03 ± 0.28** |
+| Llama 3.2 3B Instruct Q4_K_M, pp512 | 7985.57 ± 23.36 | **8081.63 ± 17.07** |
+| Same, tg128 | 257.96 ± 0.74 | **345.81 ± 0.42** |
+| Same, pp4096 (`-r 2`) | 5328.56 ± 5.89 | 5338.65 ± 12.75 |
+| Same, tg1024 (`-r 2`) | not measured | 327.33 ± 0.38 |
+
+Without `GGML_METAL_ADD_NORM` the 3B model writes 329.4–329.6 (`-r 3`): joining each layer's sum with the norm after it saves 56 dispatches per token. Both models' answers are the same with and without it. The notes below are about the first run.
+
 - **Holding the clocks high changes little here**, unlike on the RTX 3060.
 - **After idling, the first reads are slow.** From performance state P8, `windfall-metal-test --perf` reads 43 GB/s in its first test and 1713–1734 GB/s in the next one (2 of 2 runs). Awake, both tests give the same speed. The memory clock was not read, so it is the likely cause, not a measured one.
 - **Writing tokens is not limited by the memory yet:** a 3B token reads 2.0 GB, about 1.2 ms at the measured speed, and takes 3.9 ms.
