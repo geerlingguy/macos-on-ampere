@@ -277,7 +277,7 @@ The owner's Dell RTX 3060 12GB (GA106, `10de:2503`), in the Astra since 2026-12-
 - [ ] Metal compute: GPU timestamps.
 - [ ] Displays: HDMI above 340 MHz (4K at 60 Hz), plugging in a monitor while macOS runs, sound.
 - [ ] Video decoding and encoding.
-- [ ] The RTX PRO 6000 Blackwell Max-Q (`10de:2bb4`, 96 GB, borrowed). Compute is written in Windfall and passes on a simulated card; the real card has not been in the Astra yet. No display output.
+- [ ] The RTX PRO 6000 Blackwell Max-Q (`10de:2bb4`, 96 GB, borrowed). Metal compute and llama.cpp work on it in the Astra since 2026-12-29 ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)). Next: its DisplayPort outputs, the desktop and apps drawn by it, video.
 - [ ] The card on the Pi 5, and the owner's other Nvidia cards (RTX 3080 first: the same generation).
 
 **Done when:** the RTX 3060 does what the RX 6700 XT does on the Astra.

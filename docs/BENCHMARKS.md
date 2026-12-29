@@ -350,6 +350,27 @@ The first Nvidia card: a Dell RTX 3060 (12 GB) in the Astra under macOS on 2026-
 - **Geekbench on 2026-12-28:** the first complete run gave 56,174 ([552692](https://browser.geekbench.com/v7/gpu/552692)), once Path Tracer no longer wrote past a buffer (Windfall [PR 259](https://github.com/geerlingguy/windfall/pull/259)). Cheaper addresses and loops and whole vectors gave 68,425 ([552897](https://browser.geekbench.com/v7/gpu/552897)); constant buffers in the card's cache and handlers that don't wait, 71,636 ([553213](https://browser.geekbench.com/v7/gpu/553213)) and 70,992 ([553225](https://browser.geekbench.com/v7/gpu/553225), runs `nvidia-part4-5` and `-6`); shorter loops, 74,222 ([553600](https://browser.geekbench.com/v7/gpu/553600), run `nvidia-part4-10`); more threads on each core at once, better instruction order and guarded loads in one piece, 79,398 ([554743](https://browser.geekbench.com/v7/gpu/554743), run `nvidia-speed-6-1`, Windfall [PR 301](https://github.com/geerlingguy/windfall/pull/301)).
 - **llama.cpp with those plug-ins** (`nvidia-part4-5` and `-6`): 3B 1701 at pp512, 1464 at pp4096 and 113.8 at tg128; 1B 4239 and 174.6. In `nvidia-speed-6-1`, with the apps closed: 3B 1784, 1529 and 114.8; 1B 4543 and 174.0. The plug-in before it gave 3B 1725, 1465 and 113.4 the same way.
 
+### GPU: RTX PRO 6000 Blackwell Max-Q against RX 9070 XT
+
+An Nvidia RTX PRO 6000 Blackwell Max-Q (96 GB) in the Astra under macOS on 2026-12-29, run `rtxpro6000-mac-1`, with the plug-in of Windfall 1099b6b ([PR 284](https://github.com/geerlingguy/windfall/pull/284)) and llama.cpp 3e09b63 (`-ngl 99 -t 8 -r 3`, `GGML_METAL_NVIDIA=1`, `GGML_METAL_MUL_MM_GCN=1`, `GGML_METAL_SIMDGROUP_REDUCTION=1`, `GGML_METAL_SIMDGROUP_MM=1`, `GGML_METAL_NO_RESIDENCY=1`). PCIe gen 4 x16, desktop drawn by the CPU. The RX 9070 XT's column is from its own runs of 2026-12-28, with its own kernels and settings. Tokens per second, unless noted:
+
+| Test | RX 9070 XT 16 GB | RTX PRO 6000 Max-Q 96 GB | Same, `--clocks max` |
+|---|---|---|---|
+| Llama 3.2 1B Q8_0, pp512 | 7539.11 | **19045.32 ± 133.70** | 19195.97 ± 83.40 |
+| Same, tg128 | 282.30 | **319.12 ± 1.76** | 320.42 ± 0.93 |
+| Llama 3.2 3B Instruct Q4_K_M, pp512 | 2598.04 | **7985.57 ± 23.36** | 7999.64 ± 5.99 |
+| Same, tg128 | 190.36 | **257.96 ± 0.74** | 257.14 ± 0.59 |
+| Same, pp4096 | not in this table | 5328.56 ± 5.89 | 5290.06 ± 0.61 |
+| VRAM read, Metal | not in this table | 1667–1689 GB/s | 1667–1684 GB/s |
+| VRAM copy, Metal (read + write) | not in this table | 1552 GB/s | 1548 GB/s |
+| 32-bit multiply-adds, Metal | not in this table | 55.1–55.3 trillion/s | 55.1 trillion/s |
+
+- **Holding the clocks high changes little here**, unlike on the RTX 3060.
+- **After idling, the first reads are slow.** From performance state P8, `windfall-metal-test --perf` reads 43 GB/s in its first test and 1713–1734 GB/s in the next one (2 of 2 runs). Awake, both tests give the same speed. The memory clock was not read, so it is the likely cause, not a measured one.
+- **Writing tokens is not limited by the memory yet:** a 3B token reads 2.0 GB, about 1.2 ms at the measured speed, and takes 3.9 ms.
+- **Output:** 48 tokens, chosen greedily, are the same in 3 of 3 runs on the card, with stock kernels too, and differ from the CPU's near the end.
+- Power and temperature were not measured.
+
 ### GPU: the same RX 9070 XT on an M4 Mac mini
 
 Geekbench 7.1.2 Metal on a stock M4 Mac mini (32 GB, macOS 27.2.1) with the card in a USB4 dock, through Windfall, on 2026-12-27. The second of two runs each; the first gave [225212](https://browser.geekbench.com/v7/gpu/548256) and [54667](https://browser.geekbench.com/v7/gpu/548248). The card's memory clock was held high in the mini and in the Altra.
