@@ -69,7 +69,7 @@ class TestMachine(unittest.TestCase):
         log = "\n".join(f"pci {bdf}: BAR {n} [mem {r}]" for n, r in (
             (0, "0x00000000-0x03ffffff"), (1, "0x00000000-0x1fffffffff 64bit pref"), (3, "0x00000000-0x01ffffff 64bit pref")))
         bars = [0x20000000, 0xC, 0x2800, 0xC, 0x2820, 1]
-        windows = [0x25F02000, 0x0001FFF1 | 0x02000000, 0x2800, 0x2820]
+        windows = [0x24002000, 0x01F10001, 0x2800, 0x2820]  # as Linux left them
         with tempfile.TemporaryDirectory() as root:
             bridge = Path(root, "pci0004:00", up)
             card = bridge / bdf
