@@ -16,6 +16,13 @@ for t in $tc; do trust+=" --trustcache build/macos27-rootfs/$t.trustcache"; done
 # The RX 460's Metal bundle, once astra-polaris build has made it: rebuild the payload after rebuilding the bundle.
 polaris=../polaris-build/WindfallMetal.bundle/Contents/MacOS/WindfallMetal
 ! ssh "$ASTRA" test -f "malum/$polaris" || trust+=" --trust-binary $polaris"
+# The sound plug-in, once astra-polaris sound has made it: coreaudiod loads nothing else either.
+sound="$REPO_DIR/build/polaris/WindfallSound.driver"
+if [[ -d "$sound" ]]; then
+  ssh "$ASTRA" mkdir -p polaris-build
+  rsync -a --delete "$sound" "$ASTRA:polaris-build/"
+  trust+=" --trust-binary ../polaris-build/WindfallSound.driver/Contents/MacOS/WindfallSound"
+fi
 rsync -a --delete --exclude build "$REPO_DIR/malum/" "$ASTRA:malum/"
 ssh "$ASTRA" "mkdir -p malum/build && cat > malum/build/machine.conf" < "$MACHINE_CONF"
 args=""

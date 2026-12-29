@@ -79,7 +79,11 @@ class TestMachine(unittest.TestCase):
             (card / "resource").write_text("\n".join(f"{lo:#018x} {hi:#018x} {flags:#018x}" for lo, hi, flags in (
                 (0x20000000, 0x23FFFFFF, 0x40200), (0x280000000000, 0x281FFFFFFFFF, 0x14220C), (0, 0, 0),
                 (0x282000000000, 0x282001FFFFFF, 0x14220C), (0, 0, 0), (0, 0x7F, 0x40101), (0x24000000, 0x2407FFFF, 0x46200))) + "\n")
+            sound = bridge / "0004:01:00.1"
             with mock.patch.object(mc, "pci", lambda b: str({bdf: card, up: bridge}[b])):
+                self.assertNotIn("GPU_SOUND_BARS", mc.gpu_bars(bdf, log))
+                sound.mkdir()
+                (sound / "config").write_bytes(struct.pack("<16I", 0x22E810DE, 6, 0x040300A1, 0x800000, 0x24080000, *[0] * 11))
                 conf = mc.gpu_bars(bdf, log)
         self.assertEqual((conf["GPU_VRAM_PA"], conf["GPU_VRAM_SIZE"], conf["GPU_REGS_PA"], conf["GPU_REGS_SIZE"],
                           conf["GPU_ROM_PA"], conf["GPU_ROM_SIZE"], conf["GPU_BRIDGE"]),
@@ -88,6 +92,7 @@ class TestMachine(unittest.TestCase):
             props = dict(pa.machine_properties())
         self.assertEqual(struct.unpack("<6I", props["malum-gpu-bars"]), tuple(bars))
         self.assertEqual(struct.unpack("<4I", props["malum-gpu-windows"]), tuple(windows))
+        self.assertEqual(struct.unpack("<2I", props["malum-gpu-sound-bars"]), (0x24080000, 0))
         self.assertEqual(props["malum-gpu-bridge"], struct.pack("<Q", 1 << 15))
         self.assertNotIn("malum-gpu-bridge", dict(pa.machine_properties()))
 

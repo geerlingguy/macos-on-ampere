@@ -177,6 +177,8 @@ def machine_properties() -> list[tuple[str, bytes]]:
           ("malum-gpu-windows", b"".join(struct.pack("<I", int(a, 0)) for a in MACHINE["GPU_BRIDGE_WINDOWS"].split(","))),
           ("malum-gpu-bars", b"".join(struct.pack("<I", int(a, 0)) for a in MACHINE["GPU_BARS"].split(",")))]
          if "GPU_BRIDGE" in MACHINE else []) \
+      + ([("malum-gpu-sound-bars", b"".join(struct.pack("<I", int(a, 0)) for a in MACHINE["GPU_SOUND_BARS"].split(",")))]
+         if "GPU_SOUND_BARS" in MACHINE else []) \
       + ([("malum-gpu-smmu", u64("GPU_SMMU")), ("malum-gpu-dma", u64("GPU_DMA_PA")),
           ("malum-gpu-dma-size", u64("GPU_DMA_SIZE"))] if "GPU_DMA_PA" in MACHINE else []) \
       + ([("malum-eth-ecam", u64("ETH_ECAM")), ("malum-eth-smmu", u64("ETH_SMMU")), ("malum-eth-cfg", off("ETH")),

@@ -257,9 +257,24 @@ def assigned_bars(bdf: str) -> dict[str, int | str]:
         sys.exit(f"neither UEFI nor Linux gave {bdf} addresses for its registers, memory and ROM")
     if any((card[4 + i] & ~0xF) != r[0] & 0xFFFFFFFF for i, r in enumerate(res[:6]) if r in mem):
         sys.exit(f"{bdf}'s BARs aren't what sysfs says: is a driver resetting it?")
-    return {"GPU_VRAM_PA": vram[0], "GPU_VRAM_SIZE": size(*vram), "GPU_REGS_PA": regs[0], "GPU_REGS_SIZE": size(*regs),
+    conf = {"GPU_VRAM_PA": vram[0], "GPU_VRAM_SIZE": size(*vram), "GPU_REGS_PA": regs[0], "GPU_REGS_SIZE": size(*regs),
             "GPU_ROM_PA": res[6][0], "GPU_ROM_SIZE": size(*res[6]), "GPU_BRIDGE": bridges[0],
             "GPU_BRIDGE_WINDOWS": ",".join(f"{x:#x}" for x in bridge[8:12]), "GPU_BARS": ",".join(f"{x:#x}" for x in card[4:10])}
+    sound = sound_bars(f"{dev[:-1]}1") if bdf.endswith(".0") else None
+    if sound:
+        conf["GPU_SOUND_BARS"] = ",".join(f"{x:#x}" for x in sound)
+    return conf
+
+
+def sound_bars(dev: str) -> tuple[int, int] | None:
+    """BAR0 and 1 of the card's HD Audio function, or None if there is none or Linux gave it no address."""
+    if not os.path.isdir(dev):
+        return None
+    with open(dev + "/config", "rb") as f:
+        head = struct.unpack("<16I", f.read(64))
+    if head[2] >> 16 != 0x0403 or not head[4] & ~0xF or head[4] & 1:
+        return None
+    return head[4], head[5]
 
 
 I210_ID = 0x15338086  # the only Ethernet chip malum-kext/i210_pci_altra.cpp lists
