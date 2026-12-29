@@ -187,6 +187,53 @@ void name_slot(void *) {
     klog("[ALTRA-GPU] no nub for 00:01.0 after 60 s\n");
 }
 
+uint32_t dword(const uint8_t *b, uint32_t i) {
+    return b[4 * i] | b[4 * i + 1] << 8 | b[4 * i + 2] << 16 | static_cast<uint32_t>(b[4 * i + 3]) << 24;
+}
+
+/* UEFI leaves a card without addresses if it can't place one of its BARs, such as 128 GiB. Then the machine config has
+ * what Linux chose for the card and for the bridge above it, and nothing has used either yet. False: don't touch the card. */
+bool assign(uint64_t ecam, uint64_t cfg) {
+    uint64_t at = 0, rom = 0;
+    if (!machine::number("malum-gpu-bridge", &at)) return true; /* UEFI did it */
+    uint8_t windows[16], bars[24];
+    if (machine::property("malum-gpu-windows", windows, sizeof windows) != sizeof windows ||
+        machine::property("malum-gpu-bars", bars, sizeof bars) != sizeof bars || !machine::number("malum-gpu-rom", &rom))
+        return false;
+    MmioRegion bridge{};
+    if (!bridge.map(ecam + at, 0x1000u)) return false;
+    const uint32_t command = bridge.rd32(4u) & 0xFFFFu, buses = bridge.rd32(0x18u);
+    if ((bridge.rd32(0xCu) >> 16 & 0x7Fu) != 1u || (buses >> 8 & 0xFFu) != (cfg >> 20 & 0xFFu)) {
+        klog("[ALTRA-GPU] %#llx is not the bridge above the card, buses %#x\n", static_cast<unsigned long long>(at), buses);
+        return false;
+    }
+    klog("[ALTRA-GPU] no addresses from UEFI: BAR0 %#x BAR1 %#x, bridge command %#x windows %#x %#x\n", g_ecam.rd32(0x10u),
+         g_ecam.rd32(0x14u), command, bridge.rd32(0x20u), bridge.rd32(0x24u));
+    /* Decode off everywhere first. The card's other functions (sound) stay off: their BARs may lie in the way. */
+    if (g_ecam.rd32(0xCu) >> 16 & 0x80u) {
+        for (uint32_t f = 1u; f < 8u; ++f) {
+            MmioRegion other{};
+            if (other.map(ecam + cfg + f * 0x1000u, 0x1000u) && (other.rd32(0u) & 0xFFFFu) != 0xFFFFu)
+                other.wr16(4u, static_cast<uint16_t>(other.rd16(4u) & ~7u));
+        }
+    }
+    g_ecam.wr16(4u, static_cast<uint16_t>(g_ecam.rd16(4u) & ~7u));
+    bridge.wr16(4u, static_cast<uint16_t>(command & ~7u));
+    for (uint32_t i = 0; i < 4u; ++i)
+        bridge.wr32(0x20u + 4u * i, dword(windows, i));
+    for (uint32_t i = 0; i < 6u; ++i)
+        g_ecam.wr32(0x10u + 4u * i, dword(bars, i));
+    g_ecam.wr32(0x30u, static_cast<uint32_t>(rom)); /* decode off */
+    bool good = true;
+    for (uint32_t i = 0; i < 4u; ++i)
+        good = good && bridge.rd32(0x20u + 4u * i) == dword(windows, i);
+    for (uint32_t i = 0; i < 6u; ++i)
+        good = good && (dword(bars, i) & 1u || g_ecam.rd32(0x10u + 4u * i) == dword(bars, i)); /* I/O: nothing uses it */
+    bridge.wr16(4u, static_cast<uint16_t>(command | 6u)); /* the card's own decode goes on in start_driver */
+    klog("[ALTRA-GPU] addresses from the machine config: %s\n", good ? "set" : "NOT taken");
+    return good;
+}
+
 bool prepare() {
     if (g_state != 0) return g_state == 1;
     g_state = -1;
@@ -195,6 +242,8 @@ bool prepare() {
         !machine::number("malum-gpu-id", &id))
         return false; /* no GPU in machines/NAME.conf */
     if (!g_ecam.map(ecam + cfg, 0x1000u)) return false;
+    if (g_ecam.rd32(0u) != static_cast<uint32_t>(id)) return false; /* not the card Linux saw, or not answering */
+    if (!assign(ecam, cfg)) return false;
     for (uint32_t i = 0; i < 64u; ++i)
         g_real[i] = g_cfg[i] = g_ecam.rd32(4u * i);
     klog("[ALTRA-GPU] id %#x class %#x BAR0 %#x:%#x BAR5 %#x\n", g_cfg[0], g_cfg[2] >> 8, g_cfg[5], g_cfg[4], g_cfg[9]);
