@@ -14,6 +14,9 @@ How smooth, fast and responsive the desktop is, by rendering path: CPU (llvmpipe
 
 | Date | Run | Path | Where | Metric | Value | Notes |
 |---|---|---|---|---|---|---|
+| 2026-12-29 | `rx580-retest-2` | GPU straight to the screen and copied to VGA, RX 580 | macOS, HDMI at 1920x1080, 60 Hz | window move, `move.js 20 1000` | 5761 moves in 20 s, longest step 46.6 ms, presents every 17.2–17.4 ms, 4–8 gaps over 25 ms per 300, longest 99.9 ms | one run; per present: scanout 0.21 ms, draws' wait 0.37 ms; memory clock held high |
+| 2026-12-29 | `rx580-retest-2` | Apps on the card, RX 580, Windfall 2a0942b | macOS, HDMI at 1920x1080, 60 Hz | vkQuake `timedemo demo1`, 1920x1080 full screen, no vsync | 117.5 fps | one run; the limit there is 120; memory clock held high |
+| 2026-12-29 | `rx580-retest-2` | Apps on the card, RX 580, Windfall 2a0942b | macOS, HDMI at 1920x1080, 60 Hz | Godot's third-person shooter demo, 1280x720 window, no vsync | 14–16 fps once loaded | one run of 60 s; memory clock held high |
 | 2026-12-18 | `m12-speed1-20261218-131545` | CPU | macOS | scripted window move | 24–27 fps | was 18–19 before M12 |
 | 2026-12-18 | `m12-speed1-20261218-131545` | CPU | macOS | renderer wait per frame | 2.7–4.4 ms | plug-in timing |
 | 2026-12-18 | `m12-speed1-20261218-131545` | CPU | macOS | frame copy into the drawable | 0.43 ms | all cores |

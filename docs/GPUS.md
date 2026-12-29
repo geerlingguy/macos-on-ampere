@@ -15,7 +15,7 @@ macOS on the Astra drives AMD Polaris cards (GCN 4, gfx8, display engine DCE 11.
 | Card | Chip | PCI ID (revision) | Status | Evidence |
 |---|---|---|---|---|
 | XFX RX 460 4 GB | Polaris 11 | `1002:67ef` (`cf`) | **Tested on the Astra** | M13, boots 1–58; `m13-polany1-20261219-193330`: radeonsi checks, GPU direct HDMI at 57 fps |
-| RX 580 8 GB | Polaris 20 | `1002:67df` (`e7`) | **Tested on the Astra** | M14, `m14-580-8` (power management, Metal compute), `m14-580-11` to `-13` (radeonsi desktop on HDMI from boot); also on the Pi 5 (pectin fork, 2026-12-18 to 20) |
+| RX 580 8 GB | Polaris 20 | `1002:67df` (`e7`) | **Tested on the Astra** | M14, `m14-580-8` (power management, Metal compute), `m14-580-11` to `-13` (radeonsi desktop on HDMI from boot), `rx580-retest-2` (HDMI and DisplayPort at once at 1080p60, apps and games); also on the Pi 5 (pectin fork, 2026-12-18 to 20) |
 | RX 6700 XT 12 GB | Navi 22 | `1002:73df` (`c1`) | **Tested on the Astra** | M17, `navi-si-14` to `-29`: desktop on HDMI and VGA, power management, Metal compute with textures; [details](#rx-6700-xt-navi-22-bring-up) |
 | Radeon PRO W7700 16 GB | Navi 32 | `1002:7470` | **Tested on the Astra** | `navi32-mac-1` to `-5`: desktop on DisplayPort (passive HDMI adapter) and VGA, display modes, power management, Metal compute with textures, apps; [details](#radeon-pro-w7700-navi-32-bring-up) |
 | RX 9070 XT 16 GB | Navi 48 | `1002:7550` (`c0`) | **Tested on the Astra** | `navi48-mac-1` to `-4`: desktop on HDMI and VGA, display modes, power management, Metal compute with textures, apps; [details](#rx-9070-xt-navi-48-bring-up) |
