@@ -64,6 +64,7 @@ why and give each number's source.</p>
     m128rx6700: { name: 'Altra Max, RX 6700 XT (macOS)', hl: true },
     m128w7700: { name: 'Altra Max, PRO W7700 (macOS)', hl: true },
     m128rtx6000: { name: 'Altra Max, RTX PRO 6000 Max-Q (macOS)', hl: true },
+    m128rtx6000iq2: { name: 'Altra Max, RTX PRO 6000 Max-Q, IQ2_XXS (macOS)', hl: true },
     m128rtx3060: { name: 'Altra Max, RTX 3060 (macOS)', hl: true },
     m128rx580: { name: 'Altra Max, RX 580 (macOS)', hl: true },
     m128rx460: { name: 'Altra Max, RX 460 (macOS)', hl: true },
@@ -102,7 +103,7 @@ why and give each number's source.</p>
   // m128linux64 and m128macos126 only show where a chart lists them.
   var ALL = Object.keys(MACHINES).filter(function (k) { return k !== 'm128linux64' && k !== 'm128macos126'; });
   var GB = ['m128linux', 'm128linux64', 'm128macos', 'm4max', 'neo', 'pi5linux', 'pi5macos'];
-  var LLM = ['m128rtx6000', 'm4minirx9070', 'm4minirx9070iq2', 'm4miniw7700', 'm4minirx6700', 'm4minirtx3060', 'm4minirx580', 'm4minirx460', 'm128rx9070', 'm128rx9070iq2', 'm128rx6700', 'm128w7700', 'm128rtx3060', 'm128rx580', 'm128rx460', 'm128cpu', 'm3ultra', 'm4mini', 'm4miniiq2', 'neo', 'pi5rx9070', 'pi5rx9070iq2', 'pi5rx6700', 'pi5rx6700iq2', 'pi5w7700', 'pi5w7700iq2', 'pi5rx580', 'pi5rx580iq1', 'pi5rx460'];
+  var LLM = ['m128rtx6000', 'm128rtx6000iq2', 'm4minirx9070', 'm4minirx9070iq2', 'm4miniw7700', 'm4minirx6700', 'm4minirtx3060', 'm4minirx580', 'm4minirx460', 'm128rx9070', 'm128rx9070iq2', 'm128rx6700', 'm128w7700', 'm128rtx3060', 'm128rx580', 'm128rx460', 'm128cpu', 'm3ultra', 'm4mini', 'm4miniiq2', 'neo', 'pi5rx9070', 'pi5rx9070iq2', 'pi5rx6700', 'pi5rx6700iq2', 'pi5w7700', 'pi5w7700iq2', 'pi5rx580', 'pi5rx580iq1', 'pi5rx460'];
   var PI = 'Pi 5: the "macOS on Pi 5" project, GCN prompt kernel and flash attention on, no added power limit; RX 9070 XT and RX 6700 XT on 2026-12-28 (Windfall 88db9ed), PRO W7700 on 2026-12-28 (Windfall PR 262, with its prompt and attention kernels for the card\'s matrix instructions; the PRO W7700 in the Altra hasn\'t run them yet), RX 580 on 2026-12-23 ' +
            '(Windfall 6746943), RX 460 on 2026-12-22 (bf3a2c6).';
 
@@ -194,14 +195,14 @@ why and give each number's source.</p>
       values: { m128rtx6000: 5338.65, m4minirx9070: 1903.28, m4mini: 487.12, m128rx9070: 1907.33, m128rx6700: 807.87, m128w7700: 927.30, m128rtx3060: 1529, m128rx580: 203.80, m3ultra: 2914.72, neo: 169.54, pi5rx6700: 791.9, pi5w7700: 1989.5, pi5rx580: 200.98, pi5rx460: 88.06 },
       notes: 'llama-bench pp4096, same runs as the 3B charts above, except on the Pi 5: RX 6700 XT on 2026-12-24 (d675560), PRO W7700 on 2026-12-27 (Windfall PR 237). Not run on the Altra\'s CPU.' },
     { title: 'Qwen4 35B A3B, Prompt Processing', unit: 'tokens/s', only: LLM,
-      values: { m4minirx9070iq2: 1352.87, m4miniiq2: 369.05, m128rx9070: 124.63, m128rx9070iq2: 1431.69, m128rx6700: 123.49, m128w7700: 122.63, m128rtx3060: 100.66, m128rx580: 81.17, m128cpu: 5.0, pi5rx9070iq2: 706.05, pi5rx6700iq2: 471.94, pi5w7700iq2: 534.01, pi5rx580iq1: 12.05 },
-      notes: 'llama-bench pp512. ' + MINI + 'It runs UD-IQ2_XXS (23.4 GB), much smaller and less accurate than the Altra\'s version, so compare it only with the other IQ2_XXS bars. ' + NAVI + W7700 + RX9070 + 'Its Qwen4 bars are one run each: UD-Q4_K_M with -ncmoe 33 like the other cards, and UD-IQ2_XXS with the whole model on the card (-t 8). ' + RTX3060 + 'Its Qwen4 is one run. The cards in the Altra use the same settings, apart from the prompt kernel, and the others have the second of two runs; the RX 6700 XT\'s first gave 103.6 and the PRO W7700\'s 100.8. Altra: UD-Q4_K_M (33 GiB), shared-1 (RX 580, no power limit, after it was repasted; ' +
+      values: { m128rtx6000: 2014.29, m128rtx6000iq2: 2030.70, m4minirx9070iq2: 1352.87, m4miniiq2: 369.05, m128rx9070: 124.63, m128rx9070iq2: 1431.69, m128rx6700: 123.49, m128w7700: 122.63, m128rtx3060: 100.66, m128rx580: 81.17, m128cpu: 5.0, pi5rx9070iq2: 706.05, pi5rx6700iq2: 471.94, pi5w7700iq2: 534.01, pi5rx580iq1: 12.05 },
+      notes: 'llama-bench pp512. ' + RTX6000 + 'It holds all layers and experts of both Qwen4 versions (rtxpro6000-mac-24, GGML_METAL_BF16=1), so its UD-Q4_K_M bar has no experts on the CPU, unlike the other cards\'. ' + MINI + 'It runs UD-IQ2_XXS (23.4 GB), much smaller and less accurate than the Altra\'s version, so compare it only with the other IQ2_XXS bars. ' + NAVI + W7700 + RX9070 + 'Its Qwen4 bars are one run each: UD-Q4_K_M with -ncmoe 33 like the other cards, and UD-IQ2_XXS with the whole model on the card (-t 8). ' + RTX3060 + 'Its Qwen4 is one run. The cards in the Altra use the same settings, apart from the prompt kernel, and the others have the second of two runs; the RX 6700 XT\'s first gave 103.6 and the PRO W7700\'s 100.8. Altra: UD-Q4_K_M (33 GiB), shared-1 (RX 580, no power limit, after it was repasted; ' +
              'the second of two runs, the first gave 71.5) and m15-17 (CPU). The card holds 7 of 40 layers\' experts and the CPU runs the ' +
              'rest (-ncmoe 33 -nopo 1 -t 24). CPU only: --repack 0, held back by steps llama.cpp runs on one thread. ' +
              'Pi 5 (8 GB): UD-IQ1_M on the RX 580 and UD-IQ2_XXS on the others, much smaller and less accurate versions, so not directly comparable; flash attention off. The RX 9070 XT (2026-12-28, Windfall 88db9ed; the second run, because the first reads the model from disk), the RX 6700 XT (the same) and the PRO W7700 (2026-12-27, Windfall PR 237; the second of two runs, the first gave 526.3) hold the whole model; ' +
              'the RX 580 (2026-12-23, 6746943) needs 14 layers\' experts on the CPU.' },
     { title: 'Qwen4 35B A3B, Text Generation', unit: 'tokens/s', only: LLM,
-      values: { m4minirx9070iq2: 97.20, m4miniiq2: 31.92, m128rx9070: 18.41, m128rx9070iq2: 88.89, m128rx6700: 18.60, m128w7700: 15.92, m128rtx3060: 16.75, m128rx580: 14.37, m128cpu: 8.3, pi5rx9070iq2: 55.32, pi5rx6700iq2: 48.85, pi5w7700iq2: 50.83, pi5rx580iq1: 5.32 },
+      values: { m128rtx6000: 84.30, m128rtx6000iq2: 84.24, m4minirx9070iq2: 97.20, m4miniiq2: 31.92, m128rx9070: 18.41, m128rx9070iq2: 88.89, m128rx6700: 18.60, m128w7700: 15.92, m128rtx3060: 16.75, m128rx580: 14.37, m128cpu: 8.3, pi5rx9070iq2: 55.32, pi5rx6700iq2: 48.85, pi5w7700iq2: 50.83, pi5rx580iq1: 5.32 },
       notes: 'Same runs as prompt processing, tg128. The RX 580\'s first run gave 14.0. The RX 6700 XT\'s first gave 18.2; with 15 layers\' experts on it (-ncmoe 25) it reaches 21.0. The PRO W7700 reaches 19.3 with 19 layers\' (-ncmoe 21), the RX 9070 XT 23.1 with 21 (-ncmoe 19, 2026-12-24). The Pi 5 runs much smaller versions: UD-IQ2_XXS on the RX 9070 XT (tg32), the RX 6700 XT and the PRO W7700 (tg32; the first run gave 47.7), and UD-IQ1_M on the RX 580, which ran before Windfall\'s faster lookup tables and bfloat support.' }
   ];
 
