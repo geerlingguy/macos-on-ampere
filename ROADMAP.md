@@ -275,8 +275,8 @@ The owner's Dell RTX 3060 12GB (GA106, `10de:2503`), in the Astra since 2026-12-
 - [ ] Metal on the desktop path: more than 32 textures in a shader, writes to RGB9E5 textures, raster order groups and imageblocks; `atan2` in 1 of 128 cases, `sinpi` and `tanpi` by one bit, and BC5 by up to 0.028 differ from what they should be.
 - [x] Metal compute: scratch memory for kernels that spill or index large private arrays ([Windfall PR 305](https://github.com/geerlingguy/windfall/pull/305)).
 - [ ] Metal compute: GPU timestamps.
-- [ ] Displays: HDMI above 340 MHz (4K at 60 Hz), plugging in a monitor while macOS runs, sound on the RTX 3060 (it works on the RTX PRO 6000).
-- [ ] Video decoding and encoding: H.264 and HEVC up to 4K work on the RTX PRO 6000, not tried on the RTX 3060.
+- [ ] Displays: HDMI above 340 MHz (4K at 60 Hz), plugging in a monitor while macOS runs, sound on the RTX 3060 (it works on the RTX A2000, RTX A4000 and RTX PRO 6000).
+- [ ] Video decoding and encoding: H.264 and HEVC up to 4K work on the RTX A2000, RTX A4000 and RTX PRO 6000, not tried on the RTX 3060.
 - [ ] The RTX PRO 6000 Blackwell Max-Q (`10de:2bb4`, 96 GB, borrowed). Metal compute and llama.cpp work on it in the Astra since 2026-12-29 ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)). The desktop and apps run on it from boot, on DisplayPort at 4K and 60 Hz. Llama 3.2 3B runs at 8082 (pp512) and 346 t/s (tg128). Video encoding and decoding (H.264, HEVC, decoding in 10 bits too), power readings, vkQuake (119 fps, macOS's limit on a 60 Hz display) and OBS work. Godot's shooter demo runs at 16 fps, limited by the CPU. macOS's sound plays on the DisplayPort monitor. Next: more speed in games with many draws, the M4 mini's dock.
 - [ ] The card on the Pi 5, and the owner's other Nvidia cards (RTX 3080 first: the same generation).
 
