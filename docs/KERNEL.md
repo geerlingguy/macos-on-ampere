@@ -148,6 +148,12 @@ The loader copies UEFI's graphics mode (GOP) into `boot_args.Video`; on the Astr
 
 `initialize_screen` maps the framebuffer write-combining. On the Astra that left wrong pixels all over the screen (`vga-console3-20261217-015400`). `SCREEN_PATCHES` asks for a device mapping instead.
 
+## Real-time threads: a limit in microseconds
+
+macOS converts counter ticks to time with the counter's real rate, 25 MHz on the Altra and 24 MHz on a Mac. coreaudiod's sound threads ask for a real-time policy (`thread_policy_set`, `THREAD_TIME_CONSTRAINT_POLICY`) of 1200 ticks, measured on the Astra. That is 50 us on a Mac and 48 us here, and the kernel refuses less than 50 us of computation (`min_rt_quantum`, `osfmk/kern/sched_rt.c` and `thread_policy.c`). So no sound output could start: `AudioDeviceStart` returned 35. The limit is 1250 ticks here: 1250 are accepted and 1248 refused. `sched_realtime_timebase_init` (`0xfffffe0009f65988`) divides the counter's rate by 20000 to get it, and `malum-xlate/xnu_clock.py` replaces the last step of that (`lsr x9, x9, #46` at `0xfffffe0009f659a0`) with `mov w9, #1200`. The check is `computation < min_rt_quantum`, so 1200 passes. It finds the place by the code around it, and packing stops if there isn't exactly one. `python3 malum-xlate/xnu_clock.py KERNELCACHE` prints it.
+
+The policy's other checks have no such problem: the longest computation is 50 ms, 1,250,000 ticks here against a Mac's 1,200,000 (40 ms accepted, 60 ms refused), and the constraint is only compared with the computation. Booted as `rtxpro6000-mac-12`: 1200 ticks are accepted, 1199 refused, and 30 s of silence plays to its end on the card's DisplayPort and on a USB output.
+
 ## Registering IOKit classes: take OSKext's lock first
 
 `OSMetaClass::postModLoad` (`0xfffffe000a659fbc`) looks up the kext while it still holds the lock `preModLoad` took, and the lookup (`0xfffffe000a683380`) takes OSKext's lock (`0xfffffe000ac7cb08`). Kext loading takes the two in the other order. Our NVMe driver registers its classes while other kexts load, so with several CPUs three of five boots hung right after its "Online!" line. It now takes OSKext's lock first. [pectin](https://github.com/Cosmo/pectin) found this on the Pi 5.

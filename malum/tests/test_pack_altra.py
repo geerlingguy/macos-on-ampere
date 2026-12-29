@@ -20,6 +20,7 @@ sys.path.insert(0, str(XLATE))
 os.environ.setdefault("MALUM_MACHINE", str(REPO_ROOT.parent / "machines" / "astra.conf"))
 
 import pack_altra as pa  # noqa: E402
+import xnu_clock  # noqa: E402
 import xnu_cpus  # noqa: E402
 import xnu_psets  # noqa: E402
 import xnu_ticket  # noqa: E402
@@ -79,7 +80,11 @@ class TestMachine(unittest.TestCase):
             (card / "resource").write_text("\n".join(f"{lo:#018x} {hi:#018x} {flags:#018x}" for lo, hi, flags in (
                 (0x20000000, 0x23FFFFFF, 0x40200), (0x280000000000, 0x281FFFFFFFFF, 0x14220C), (0, 0, 0),
                 (0x282000000000, 0x282001FFFFFF, 0x14220C), (0, 0, 0), (0, 0x7F, 0x40101), (0x24000000, 0x2407FFFF, 0x46200))) + "\n")
+            sound = bridge / "0004:01:00.1"
             with mock.patch.object(mc, "pci", lambda b: str({bdf: card, up: bridge}[b])):
+                self.assertNotIn("GPU_SOUND_BARS", mc.gpu_bars(bdf, log))
+                sound.mkdir()
+                (sound / "config").write_bytes(struct.pack("<16I", 0x22E810DE, 6, 0x040300A1, 0x800000, 0x24080000, *[0] * 11))
                 conf = mc.gpu_bars(bdf, log)
         self.assertEqual((conf["GPU_VRAM_PA"], conf["GPU_VRAM_SIZE"], conf["GPU_REGS_PA"], conf["GPU_REGS_SIZE"],
                           conf["GPU_ROM_PA"], conf["GPU_ROM_SIZE"], conf["GPU_BRIDGE"]),
@@ -88,6 +93,7 @@ class TestMachine(unittest.TestCase):
             props = dict(pa.machine_properties())
         self.assertEqual(struct.unpack("<6I", props["malum-gpu-bars"]), tuple(bars))
         self.assertEqual(struct.unpack("<4I", props["malum-gpu-windows"]), tuple(windows))
+        self.assertEqual(struct.unpack("<2I", props["malum-gpu-sound-bars"]), (0x24080000, 0))
         self.assertEqual(props["malum-gpu-bridge"], struct.pack("<Q", 1 << 15))
         self.assertNotIn("malum-gpu-bridge", dict(pa.machine_properties()))
 
@@ -267,6 +273,35 @@ def fake_cpu_kernel() -> bytearray:
     struct.pack_into("<Q", kc, xnu_cpus.TOPOLOGY_CPUS - base,
                      0x10000000000000 | (xnu_cpus.ARRAYS["topology_cpu_array"][0] - base))
     return kc
+
+
+class TestClock(unittest.TestCase):
+    """The shortest real-time computation, in the code of 26B131's sched_realtime_timebase_init."""
+    CODE = (0xF0006048, 0x91000108, 0xB9400108, 0x5282EB29, 0x72BA36E9, 0x9BA97D09, 0xD36EFD29, 0xB000628A, 0xB90B7549,
+            0x529999A9, 0x72B99989, 0x9BA97D09, 0xD364FD29, 0xB000628A, 0xB90B7149)
+
+    def image(self, *places: int) -> bytes:
+        kc = bytearray(0x1000)
+        for at in places:
+            struct.pack_into("<15I", kc, at, *self.CODE)
+        return bytes(kc)
+
+    def test_limit_is_1200_ticks(self) -> None:
+        kc = bytearray(self.image(0x400))
+        struct.pack_into("<4I", kc, 0x800, *self.CODE[3:7])  # another division by 20000
+        out = xnu_clock.patch_clock(bytes(kc), 25_000_000)
+        self.assertEqual({i & ~3 for i in range(len(kc)) if kc[i] != out[i]}, {0x418})
+        insn = struct.unpack_from("<I", out, 0x418)[0]
+        self.assertEqual((insn & 0xFFE0001F, insn >> 5 & 0xFFFF), (0x52800009, 1200))  # mov w9, #1200
+        self.assertEqual(25_000_000 * 0xD1B71759 >> 46, 1250)  # what it was
+
+    def test_a_macs_counter_needs_nothing(self) -> None:
+        self.assertEqual(xnu_clock.patch_clock(bytes(64), 24_000_000), bytes(64))
+
+    def test_refuses_none_or_two(self) -> None:
+        for kc in (self.image(), self.image(0x400, 0x800)):
+            with self.assertRaises(ValueError):
+                xnu_clock.patch_clock(kc, 25_000_000)
 
 
 class TestCpus(unittest.TestCase):

@@ -275,9 +275,9 @@ The owner's Dell RTX 3060 12GB (GA106, `10de:2503`), in the Astra since 2026-12-
 - [ ] Metal on the desktop path: more than 32 textures in a shader, writes to RGB9E5 textures, raster order groups and imageblocks; `atan2` in 1 of 128 cases, `sinpi` and `tanpi` by one bit, and BC5 by up to 0.028 differ from what they should be.
 - [x] Metal compute: scratch memory for kernels that spill or index large private arrays ([Windfall PR 305](https://github.com/geerlingguy/windfall/pull/305)).
 - [ ] Metal compute: GPU timestamps.
-- [ ] Displays: HDMI above 340 MHz (4K at 60 Hz), plugging in a monitor while macOS runs, sound.
+- [ ] Displays: HDMI above 340 MHz (4K at 60 Hz), plugging in a monitor while macOS runs, sound on the RTX 3060 (it works on the RTX PRO 6000).
 - [ ] Video decoding and encoding: H.264 and HEVC up to 4K work on the RTX PRO 6000, not tried on the RTX 3060.
-- [ ] The RTX PRO 6000 Blackwell Max-Q (`10de:2bb4`, 96 GB, borrowed). Metal compute and llama.cpp work on it in the Astra since 2026-12-29 ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)). The desktop and apps run on it from boot, on DisplayPort at 4K and 60 Hz. Llama 3.2 3B runs at 8082 (pp512) and 346 t/s (tg128). Video encoding and decoding (H.264, HEVC, decoding in 10 bits too), power readings, vkQuake (119 fps, macOS's limit on a 60 Hz display) and OBS work. Godot's shooter demo runs at 16 fps, limited by the CPU. Next: someone listening to the sound, which has only played silence, more speed in games with many draws, the M4 mini's dock.
+- [ ] The RTX PRO 6000 Blackwell Max-Q (`10de:2bb4`, 96 GB, borrowed). Metal compute and llama.cpp work on it in the Astra since 2026-12-29 ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)). The desktop and apps run on it from boot, on DisplayPort at 4K and 60 Hz. Llama 3.2 3B runs at 8082 (pp512) and 346 t/s (tg128). Video encoding and decoding (H.264, HEVC, decoding in 10 bits too), power readings, vkQuake (119 fps, macOS's limit on a 60 Hz display) and OBS work. Godot's shooter demo runs at 16 fps, limited by the CPU. macOS's sound plays on the DisplayPort monitor. Next: more speed in games with many draws, the M4 mini's dock.
 - [ ] The card on the Pi 5, and the owner's other Nvidia cards (RTX 3080 first: the same generation).
 
 **Done when:** the RTX 3060 does what the RX 6700 XT does on the Astra.
@@ -325,7 +325,7 @@ Not scheduled.
 - [x] Display modes on the RX 6700 XT, from the monitor's own list and switched while macOS runs ([Windfall issue 54](https://github.com/geerlingguy/windfall/issues/54)). **Done in `navi-si-43`**, up to 3840x2160 at 30 Hz. 4K at 60 Hz is untested: it needs an HDMI 2.0 monitor. The PRO W7700 (`navi32-mac-5`) and the RX 9070 XT (`navi48-mac-3`) switch modes too. Dragging windows was slow above 1080p60 ([Windfall issue 84](https://github.com/geerlingguy/windfall/issues/84)); fixed in `navi-si-46`.
 - [ ] DisplayPort monitors ([Windfall issue 9](https://github.com/geerlingguy/windfall/issues/9)). They work on the PRO W7700 at 3840x2160 and 60 Hz ([Windfall PR 104](https://github.com/geerlingguy/windfall/pull/104)). Open here: the RX 9070 XT, starting macOS with only a DisplayPort monitor connected, and active adapters.
 - [ ] Retest the RX 6700 XT when it is back in the Astra, because shared code changed for the W7700: cold and warm start, the desktop on HDMI and VGA, mode changes, Metal and llama.cpp. Also new to this machine: its lower idle power ([Windfall PR 102](https://github.com/geerlingguy/windfall/pull/102)).
-- [ ] Sound over HDMI ([Windfall issue 46](https://github.com/geerlingguy/windfall/issues/46)).
+- [ ] Sound over HDMI and DisplayPort on the other cards. It works on the RTX PRO 6000 over DisplayPort (`rtxpro6000-mac-34`).
 - [ ] The card as WindowServer's own display, instead of a page-flip target behind the VGA display.
 - [x] The desktop on VGA at 60 Hz while the card drives HDMI: 50 to 58 updates a second in window drags, 60 in Safari (`navi-si-45`). When the whole screen changes, the BMC's link allows about 12. HDMI is as smooth with the VGA copy on as off (`navi32-mac-14`, [#117](https://github.com/geerlingguy/macos-on-ampere/issues/117)).
 

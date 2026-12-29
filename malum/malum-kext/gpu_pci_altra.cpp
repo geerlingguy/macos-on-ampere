@@ -6,7 +6,7 @@
  * The copy hides what IOPCIFamily would act on before there is a driver: the BARs and ROM (the bridge has one
  * window, the USB controller's, and its configurator may move BARs inside it), the interrupt pin, power management
  * (IOPCIFamily would wait for a D0 that no write can bring), MSI and MSI-X, the extended capabilities, and the other
- * functions (the HDMI audio).
+ * functions. Windfall gets the second one, the HD Audio controller for HDMI and DisplayPort, without a nub for it.
  *
  * Once the nub exists, Windfall's accelerator (windfall/kernel/windfall_accel.cpp) gets the card: this file then writes its config space
  * to turn on memory decode, to read the option ROM and to let the card reach the DMA window. The boot
@@ -25,6 +25,7 @@ constexpr uint32_t kCapPm = 0x01u, kCapMsi = 0x05u, kCapMsix = 0x11u;
 uint32_t g_cfg[64];  /* 0x00-0xFF, as macOS sees it */
 uint32_t g_real[64]; /* the card's own, at boot */
 MmioRegion g_ecam;
+MmioRegion g_sound; /* the second function's config space */
 int g_state;        /* 0 not yet, 1 listed, -1 none */
 
 uint8_t byte_at(uint32_t off) { return static_cast<uint8_t>(g_cfg[off / 4u] >> (8u * (off & 3u))); }
@@ -49,12 +50,12 @@ void hide_caps() {
     }
 }
 
-/* The card's PCI Express capability in ECAM, or 0. */
-uint32_t pcie_cap() {
-    uint32_t cap = g_ecam.rd16(0x34u) & 0xFCu;
+/* A capability in a function's config space, or 0. */
+uint32_t capability(const MmioRegion &cfg, uint32_t id) {
+    uint32_t cap = cfg.rd16(0x34u) & 0xFCu;
     for (int i = 0; i < 48 && cap >= 0x40u; ++i) {
-        const uint16_t head = g_ecam.rd16(cap);
-        if ((head & 0xFFu) == 0x10u) return cap;
+        const uint16_t head = cfg.rd16(cap);
+        if ((head & 0xFFu) == id) return cap;
         cap = (head >> 8) & 0xFCu;
     }
     return 0;
@@ -75,13 +76,35 @@ int bar_at(uint64_t pa) {
 
 /* Lets the card reach host memory. No Snoop off: Polaris's VMID 0 has no snooped PTEs, and No-Snoop reads of the
  * window miss what the CPU's caches hold (suspected from boot 35: descriptors in host RAM read stale). */
-void start_dma() {
-    g_ecam.wr16(4u, static_cast<uint16_t>(g_ecam.rd16(4u) | 4u)); /* bus master */
-    if (const uint32_t pcie = pcie_cap()) {
-        const uint16_t devctl = g_ecam.rd16(pcie + 8u);
-        g_ecam.wr16(pcie + 8u, static_cast<uint16_t>(devctl & ~(1u << 11)));
-        klog("[ALTRA-GPU] bus mastering on, PCIe DevCtl %#x -> %#x\n", devctl, g_ecam.rd16(pcie + 8u));
+void start_dma(const MmioRegion &cfg) {
+    cfg.wr16(4u, static_cast<uint16_t>(cfg.rd16(4u) | 4u)); /* bus master */
+    if (const uint32_t pcie = capability(cfg, 0x10u)) {
+        const uint16_t devctl = cfg.rd16(pcie + 8u);
+        cfg.wr16(pcie + 8u, static_cast<uint16_t>(devctl & ~(1u << 11)));
+        klog("[ALTRA-GPU] bus mastering on, PCIe DevCtl %#x -> %#x\n", devctl, cfg.rd16(pcie + 8u));
     }
+}
+void start_dma() { start_dma(g_ecam); }
+
+/* Turns on the HD Audio function, which reads its samples from the DMA window, without interrupts. Returns the address of
+ * its registers, or 0 if the card has none with an address. */
+uint64_t start_sound() {
+    if (!g_sound.valid() || (g_sound.rd32(0u) & 0xFFFFu) != (g_real[0] & 0xFFFFu) || g_sound.rd32(8u) >> 16 != 0x0403u) return 0;
+    const uint32_t lo = g_sound.rd32(0x10u);
+    const uint64_t regs = (lo & ~0xFull) | ((lo & 6u) == 4u ? static_cast<uint64_t>(g_sound.rd32(0x14u)) << 32 : 0u);
+    if ((lo & 1u) || !regs || (regs & 0x3FFFu)) {
+        klog("[ALTRA-GPU] sound: no address (BAR0 %#x)\n", lo);
+        return 0;
+    }
+    if (const uint32_t pm = capability(g_sound, kCapPm); pm && (g_sound.rd16(pm + 4u) & 3u)) {
+        g_sound.wr16(pm + 4u, static_cast<uint16_t>(g_sound.rd16(pm + 4u) & ~3u)); /* D0 */
+        kpi_IOSleep(20u); /* Nvidia's needs more than the 10 ms of the PCI specification (Linux: quirk_nvidia_hda_pm) */
+    }
+    g_sound.wr16(4u, static_cast<uint16_t>(g_sound.rd16(4u) | 0x402u)); /* memory decode, no interrupt line */
+    start_dma(g_sound);
+    klog("[ALTRA-GPU] sound: id %#x, registers %#llx, command %#x\n", g_sound.rd32(0u), static_cast<unsigned long long>(regs),
+         g_sound.rd16(4u));
+    return regs;
 }
 
 /* Hands the card to pectin's accelerator, with the BARs machines/NAME.conf has from Linux's sysfs (CPU addresses).
@@ -157,7 +180,7 @@ void start_driver(IOService *nub) {
                        static_cast<uint8_t>(g_real[2]), g_real[11], reinterpret_cast<IOMemoryDescriptor *>(buf),
                        static_cast<uint32_t>(romSize), dma, dmaSize, nullptr,
                        dmaSize ? 0u : WF_CAP_HOST_WINDOW, false,
-                       navi && dmaSize ? start_dma : nullptr});
+                       navi && dmaSize ? +[] { start_dma(); } : nullptr, dmaSize ? start_sound() : 0u});
 }
 
 /* System Information lists only PCI devices with a slot name. IOPCIFamily did not take one from a DeviceTree node
@@ -209,7 +232,7 @@ bool assign(uint64_t ecam, uint64_t cfg) {
     }
     klog("[ALTRA-GPU] no addresses from UEFI: BAR0 %#x BAR1 %#x, bridge command %#x windows %#x %#x\n", g_ecam.rd32(0x10u),
          g_ecam.rd32(0x14u), command, bridge.rd32(0x20u), bridge.rd32(0x24u));
-    /* Decode off everywhere first. The card's other functions (sound) stay off: their BARs may lie in the way. */
+    /* Decode off everywhere first. Of the card's other functions only sound gets an address, and is turned on later. */
     if (g_ecam.rd32(0xCu) >> 16 & 0x80u) {
         for (uint32_t f = 1u; f < 8u; ++f) {
             MmioRegion other{};
@@ -229,6 +252,12 @@ bool assign(uint64_t ecam, uint64_t cfg) {
         good = good && bridge.rd32(0x20u + 4u * i) == dword(windows, i);
     for (uint32_t i = 0; i < 6u; ++i)
         good = good && (dword(bars, i) & 1u || g_ecam.rd32(0x10u + 4u * i) == dword(bars, i)); /* I/O: nothing uses it */
+    uint8_t sound[8]; /* its BAR0 and 1 */
+    if (g_sound.valid() && machine::property("malum-gpu-sound-bars", sound, sizeof sound) == sizeof sound &&
+        g_sound.rd32(8u) >> 16 == 0x0403u) {
+        g_sound.wr32(0x10u, dword(sound, 0u));
+        if ((dword(sound, 0u) & 6u) == 4u) g_sound.wr32(0x14u, dword(sound, 1u));
+    }
     bridge.wr16(4u, static_cast<uint16_t>(command | 6u)); /* the card's own decode goes on in start_driver */
     klog("[ALTRA-GPU] addresses from the machine config: %s\n", good ? "set" : "NOT taken");
     return good;
@@ -243,6 +272,13 @@ bool prepare() {
         return false; /* no GPU in machines/NAME.conf */
     if (!g_ecam.map(ecam + cfg, 0x1000u)) return false;
     if (g_ecam.rd32(0u) != static_cast<uint32_t>(id)) return false; /* not the card Linux saw, or not answering */
+    /* Bit 25 at 0x488 of an Nvidia card shows its HD Audio function (Linux: quirk_nvidia_hda). UEFI may not have set it */
+    if ((id & 0xFFFFu) == 0x10DEu && !(g_ecam.rd32(0x488u) & 1u << 25)) {
+        g_ecam.wr32(0x488u, g_ecam.rd32(0x488u) | 1u << 25);
+        klog("[ALTRA-GPU] sound function shown, header type %#x\n", g_ecam.rd32(0xCu) >> 16 & 0xFFu);
+    }
+    if ((cfg >> 12 & 7u) == 0u && (g_ecam.rd32(0xCu) >> 16 & 0x80u) && !g_sound.map(ecam + cfg + 0x1000u, 0x1000u))
+        klog("[ALTRA-GPU] sound: could not map its config space\n");
     if (!assign(ecam, cfg)) return false;
     for (uint32_t i = 0; i < 64u; ++i)
         g_real[i] = g_cfg[i] = g_ecam.rd32(4u * i);

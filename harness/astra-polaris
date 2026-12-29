@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Usage: astra-polaris build|record|install|start|desktop [KEY=VALUE...]|desktop-off|boot [KEY=VALUE...]|boot-off|video|video-off
+# Usage: astra-polaris build|record|install|start|desktop [KEY=VALUE...]|desktop-off|boot [KEY=VALUE...]|boot-off|video|video-off|sound|sound-off
 #   build    On the Astra's Linux, from Windfall (malum/windfall): windfall-amdgpu for macOS (with astra-gpu's zig: run astra-gpu once first),
 #            windfall-aco and its fill and copy kernels, the WindfallMetal bundle and its test, the desktop renderer
 #            on radeonsi (malum_gpud.macsi) with its tools (si_probe.mac, rec_replay.mac, host_dma.mac, vram_peek.mac,
@@ -26,6 +26,10 @@
 #   video    After install, on a PRO W7700 or RX 9070 XT: the card's H.264 and HEVC encoder and decoder, for programs started
 #            with `windfall video COMMAND...` on macOS. Builds the VideoToolbox plug-in there, so macOS needs the Command
 #            Line Tools, and starts the service (org.windfall.video) now and at every boot. video-off removes all three.
+#   sound    After install, on a card whose sound function the payload knows: a sound output for the card's HDMI or
+#            DisplayPort monitor. Builds the Core Audio plug-in on macOS (Command Line Tools), keeps a copy in build/polaris
+#            for astra-pack, and starts the service (org.windfall.audio) now and at every boot. macOS loads the plug-in only
+#            from a payload packed after that. sound-off removes both.
 source "$(dirname "$0")/lib.sh"
 mac="${MACOS_HOST:-root@astra-macos}"
 out="$REPO_DIR/build/polaris"
@@ -162,8 +166,32 @@ PLIST
     ssh "$mac" "launchctl bootout system/org.windfall.video 2>/dev/null
       rm -f /Library/LaunchDaemons/org.windfall.video.plist /usr/local/bin/windfall /usr/local/windfall/WindfallVideo.dylib; rmdir /usr/local/windfall"
     ;;
+  sound)
+    # shellcheck disable=SC2029  # dir expands locally on purpose.
+    ssh "$mac" "[ -x $dir/windfall-amdgpu ] || { echo 'run astra-polaris build and install first' >&2; exit 1; }
+      xcrun -f clang > /dev/null || { echo 'install the Command Line Tools on macOS first (README, llama.cpp)' >&2; exit 1; }"
+    tar c -C "$REPO_DIR/malum" windfall/sound windfall/amdgpu/sound_shared.h altra-gpu/org.windfall.audio.plist |
+      ssh "$mac" 'set -e; w=$(mktemp -d); trap "rm -rf $w" EXIT; tar x -C "$w"
+        sh "$w/windfall/sound/build.sh" "$w/WindfallSound.driver"
+        hal=/Library/Audio/Plug-Ins/HAL/WindfallSound.driver; mkdir -p "${hal%/*}"
+        chown -R 0:0 "$w/WindfallSound.driver"; chmod -R go-w "$w/WindfallSound.driver"
+        rm -rf "$hal"; mv "$w/WindfallSound.driver" "$hal"
+        p=/Library/LaunchDaemons/org.windfall.audio.plist
+        cp "$w/altra-gpu/org.windfall.audio.plist" $p.new; chown 0:0 $p.new; chmod 644 $p.new; mv $p.new $p
+        launchctl bootout system/org.windfall.audio 2>/dev/null && sleep 1
+        launchctl bootstrap system $p
+        killall coreaudiod 2>/dev/null || true'
+    mkdir -p "$out"
+    rsync -a --delete "$mac:/Library/Audio/Plug-Ins/HAL/WindfallSound.driver" "$out/"
+    echo "now astra-pack and boot that payload. The service's log: /var/log/windfall_audio.log"
+    ;;
+  sound-off)
+    ssh "$mac" "launchctl bootout system/org.windfall.audio 2>/dev/null
+      rm -rf /Library/LaunchDaemons/org.windfall.audio.plist /Library/Audio/Plug-Ins/HAL/WindfallSound.driver; killall coreaudiod"
+    rm -rf "$out/WindfallSound.driver"
+    ;;
   *)
-    sed -n 3,28p "$0" >&2
+    sed -n 3,32p "$0" >&2
     exit 1
     ;;
 esac
