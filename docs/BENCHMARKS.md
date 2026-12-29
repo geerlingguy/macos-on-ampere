@@ -237,8 +237,8 @@ The same RX 580 back in the Astra with 128 CPUs, run `rx580-retest-2`, Windfall 
 
 | Test | 2026-12-22 | 2026-12-29 |
 |---|---|---|
-| Geekbench 7.1.2 Metal, memory clock held high | not run | **49889** ([558371](https://browser.geekbench.com/v7/gpu/558371)) |
-| Same, memory clock on automatic | 4682 ([533753](https://browser.geekbench.com/v7/gpu/533753)) | **37221** ([558358](https://browser.geekbench.com/v7/gpu/558358)) |
+| Geekbench 7.1.2 Metal, memory clock held high | – | **49889** ([558371](https://browser.geekbench.com/v7/gpu/558371)) |
+| Same, memory clock on automatic | 4682 ([533753](https://browser.geekbench.com/v7/gpu/533753), the clock setting wasn't noted) | **37221** ([558358](https://browser.geekbench.com/v7/gpu/558358)) |
 | Llama 3.2 1B Q8_0, pp512, GCN / stock kernel | 1232.97 / 778.5 | **1236.53** / 788.28 |
 | Same, tg128 | 121.48 / 122.1 | **126.41** / 126.57 |
 | Llama 3.2 3B Instruct Q4_K_M, pp512 | 423.86 / 304.1 | **424.86** / 305.45 |
