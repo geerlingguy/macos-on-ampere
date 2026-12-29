@@ -386,6 +386,14 @@ Without `GGML_METAL_ADD_NORM` the 3B model writes 329.4–329.6 (`-r 3`): joinin
 - **Power** (the card's own reading, 2026-12-29, limit 300 W, without the desktop): 20 W idle, 241–248 W while the 3B model writes, 285 W on average and 293 W at the highest while it reads prompts. The temperature rose from 41 to 64 °C, and nothing held the clocks down.
 - **vkQuake** (`timedemo demo1`, no vsync, `-device 1`, `--clocks max`, Windfall acf5b32): 58.4 and 59.1 fps at 1920x1080 full screen, 51.1 in a window. 640x360 isn't faster and the card is about 20% busy, so the monitor's 60 Hz is the likely limit. With frames that go through the CPU instead of staying on the card: 32.6 fps.
 - **OBS**, recording 1080p60 H.264 on the card with the desktop drawn by it: 17 of 609 frames were late (2.8%), against 43% with the CPU drawing the desktop.
+- **4K video** with ffmpeg 8.0.4 through VideoToolbox, frames per second, with Windfall's [`video-bench.sh`](https://github.com/geerlingguy/windfall/blob/master/docs/charts/video-bench.sh), Windfall 3e4cb24 and `--clocks max` (run `rtxpro6000-mac-14`). The Altra's CPU ran in Linux, because its macOS ffmpeg has no x264 or x265 (preset `medium`). The first 100 decoded pictures are the same as the CPU's.
+
+| 3840x2160 | RTX PRO 6000 Max-Q | Altra CPU, 128 cores |
+|---|---:|---:|
+| Encode H.264 | 76.0 | 69.1 |
+| Encode HEVC | 82.3 | 19.5 |
+| Decode H.264 | 125.4 | 390.1 |
+| Decode HEVC | 171.6 | 178.9 |
 
 ### GPU: the same RX 9070 XT on an M4 Mac mini
 
