@@ -1,0 +1,169 @@
+From bd7defb8952f4a1b73e406ec69d583d1ed9cc4c5 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 29 Dec 2026 00:22:32 -0600
+Subject: [PATCH 1/2] windfall-3d-layers: a moving 4K video behind the desktop
+ (--movie)
+
+A 3840x2160 picture in the compressed layout of macOS's video, new in every
+frame, in three surfaces that are used again, as a decoder does. Making the
+picture isn't part of the time that is measured.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ hosts/mac/test_layers.m | 82 +++++++++++++++++++++++++++++------------
+ 1 file changed, 58 insertions(+), 24 deletions(-)
+
+diff --git a/hosts/mac/test_layers.m b/hosts/mac/test_layers.m
+index 2656150..6c1433d 100644
+--- a/hosts/mac/test_layers.m
++++ b/hosts/mac/test_layers.m
+@@ -6,6 +6,7 @@
+  *   WINDFALL_DEFAULT_DEVICE=1 ./windfall-mac draw ./windfall-3d-layers --out card.ppm    on the card
+  * --screen, first: as the window server does it. The target is an IOSurface that every frame has to arrive in, a window moves, and
+  * one shows a picture in the compressed layout that macOS's video comes in.
++ * --movie, after --screen: a compressed 3840x2160 video behind it all, as a moving wallpaper, with a new picture in every frame.
+  * --compare A.ppm B.ppm says how much two pictures differ.
+  */
+ #import <AppKit/AppKit.h>
+@@ -39,25 +40,35 @@ static CALayer *window(CGRect frame, CGFloat alpha, NSString *words) {
+     return w;
+ }
+ 
+-/* 10-bit YCbCr 4:2:0, compressed ('&xv0'), as the moving wallpaper's. nil: this Mac makes none */
++static OSStatus buffer(int w, int h, OSType type, CVPixelBufferRef *out) {
++    return CVPixelBufferCreate(NULL, w, h, type, (__bridge CFDictionaryRef)@{ (id)kCVPixelBufferIOSurfacePropertiesKey : @{},
++                                                                             (id)kCVPixelBufferMetalCompatibilityKey : @YES }, out);
++}
++
++static CVPixelBufferRef gradient(int w, int h, int red) {
++    CVPixelBufferRef b = NULL;
++    if (buffer(w, h, kCVPixelFormatType_32BGRA, &b)) return NULL;
++    CVPixelBufferLockBaseAddress(b, 0);
++    for (int y = 0; y < h; ++y) {
++        uint8_t *p = (uint8_t *)CVPixelBufferGetBaseAddress(b) + y * CVPixelBufferGetBytesPerRow(b);
++        for (int x = 0; x < w; ++x, p += 4) p[0] = x * 255 / w, p[1] = y * 255 / h, p[2] = red, p[3] = 255;
++    }
++    CVPixelBufferUnlockBaseAddress(b, 0);
++    return b;
++}
++
++/* 10-bit YCbCr 4:2:0, compressed ('&xv0'), as the moving wallpaper's */
++enum { kPacked = kCVPixelFormatType_Lossless_420YpCbCr10PackedBiPlanarVideoRange };
++static VTPixelTransferSessionRef session;
++
++/* nil: this Mac makes none */
+ static CALayer *video(void) {
+     enum { kW = 640, kH = 360 };
+-    NSDictionary *how = @{ (id)kCVPixelBufferIOSurfacePropertiesKey : @{}, (id)kCVPixelBufferMetalCompatibilityKey : @YES };
+-    CVPixelBufferRef plain = NULL, packed = NULL;
+-    VTPixelTransferSessionRef session = NULL;
++    CVPixelBufferRef plain = gradient(kW, kH, 128), packed = NULL;
+     CALayer *l = nil;
+-    OSStatus r = CVPixelBufferCreate(NULL, kW, kH, kCVPixelFormatType_32BGRA, (__bridge CFDictionaryRef)how, &plain);
+-    if (!r) r = CVPixelBufferCreate(NULL, kW, kH, kCVPixelFormatType_Lossless_420YpCbCr10PackedBiPlanarVideoRange, (__bridge CFDictionaryRef)how, &packed);
++    OSStatus r = plain ? buffer(kW, kH, kPacked, &packed) : -1;
+     if (!r) r = VTPixelTransferSessionCreate(NULL, &session);
+-    if (!r) {
+-        CVPixelBufferLockBaseAddress(plain, 0);
+-        for (int y = 0; y < kH; ++y) {
+-            uint8_t *p = (uint8_t *)CVPixelBufferGetBaseAddress(plain) + y * CVPixelBufferGetBytesPerRow(plain);
+-            for (int x = 0; x < kW; ++x, p += 4) p[0] = x * 255 / kW, p[1] = y * 255 / kH, p[2] = 128, p[3] = 255;
+-        }
+-        CVPixelBufferUnlockBaseAddress(plain, 0);
+-        r = VTPixelTransferSessionTransferImage(session, plain, packed);
+-    }
++    if (!r) r = VTPixelTransferSessionTransferImage(session, plain, packed);
+     if (!r) {
+         IOSurfaceRef s = CVPixelBufferGetIOSurface(packed);
+         l = [CALayer layer];
+@@ -67,12 +78,26 @@ static CALayer *video(void) {
+     } else {
+         printf("no compressed video picture here: %d\n", (int)r);
+     }
+-    if (session) CFRelease(session);
+     if (plain) CVPixelBufferRelease(plain);
+     if (packed) CVPixelBufferRelease(packed);
+     return l;
+ }
+ 
++/* The next picture of the movie. As a video decoder does, it uses its few surfaces again, each time with another picture. */
++static BOOL next_picture(CALayer *l, int i) {
++    enum { kW = 3840, kH = 2160, kPictures = 5, kSurfaces = 3 };
++    static CVPixelBufferRef pictures[kPictures], surfaces[kSurfaces];
++    if (!session) return NO;
++    for (int k = 0; k < kPictures; ++k)
++        if (!pictures[k] && !(pictures[k] = gradient(kW, kH, 30 + k * 50))) return NO;
++    CVPixelBufferRef to = surfaces[i % kSurfaces];
++    if (!to && buffer(kW, kH, kPacked, &to)) return NO;
++    surfaces[i % kSurfaces] = to;
++    if (VTPixelTransferSessionTransferImage(session, pictures[i % kPictures], to)) return NO;
++    l.contents = (__bridge id)CVPixelBufferGetIOSurface(to);
++    return YES;
++}
++
+ static CALayer *desktop(void) {
+     CAGradientLayer *root = [CAGradientLayer layer];
+     root.frame = CGRectMake(0, 0, kWidth, kHeight);
+@@ -118,6 +143,8 @@ int main(int argc, char **argv) {
+     @autoreleasepool {
+         const BOOL screen = argc > 1 && !strcmp(argv[1], "--screen");
+         if (screen) --argc, ++argv;
++        const BOOL movie = screen && argc > 1 && !strcmp(argv[1], "--movie");
++        if (movie) --argc, ++argv;
+         if (argc == 4 && !strcmp(argv[1], "--compare")) return compare(argv[2], argv[3]);
+         id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
+         id<MTLCommandQueue> queue = [dev newCommandQueue];
+@@ -137,23 +164,29 @@ int main(int argc, char **argv) {
+         [CATransaction begin];
+         [CATransaction setDisableActions:YES];
+         CALayer *root = desktop();
+-        CALayer *movie = screen ? video() : nil;
+-        if (movie) [root addSublayer:movie];
++        CALayer *moving = root.sublayers[1], *picture = screen ? video() : nil, *wallpaper = nil;
++        if (picture) [root addSublayer:picture];
++        if (movie) {
++            wallpaper = [CALayer layer];
++            wallpaper.frame = root.frame;
++            [root insertSublayer:wallpaper atIndex:0];
++        }
+         renderer.layer = root;
+         renderer.bounds = root.frame;
+         [CATransaction commit];
+         [CATransaction flush];
+ 
+         const int kFrames = screen ? 640 : 200; /* over 300 at a time: the desktop's renderer then logs where the time went */
+-        double began = 0, took[640];
+-        CALayer *moving = root.sublayers[1];
++        double sum = 0, took[640];
+         const CGPoint home = moving.position;
+         for (int i = 0; i <= kFrames; ++i) {
+             @autoreleasepool {
+-                const double start = CACurrentMediaTime();
++                double start = CACurrentMediaTime();
+                 if (screen) {
+                     [CATransaction begin];
+                     [CATransaction setDisableActions:YES];
++                    if (wallpaper && !next_picture(wallpaper, i)) return printf("FAIL no compressed video here\n"), 1;
++                    start = CACurrentMediaTime(); /* a decoder's work isn't the desktop's */
+                     moving.position = CGPointMake(home.x - (kFrames - i) % 160, home.y);
+                     [CATransaction commit];
+                     [CATransaction flush];
+@@ -173,11 +206,12 @@ int main(int argc, char **argv) {
+                 [cb commit];
+                 [cb waitUntilCompleted];
+                 if (cb.status == MTLCommandBufferStatusError) return printf("FAIL %s\n", cb.error.localizedDescription.UTF8String), 1;
+-                if (!i) began = CACurrentMediaTime(); /* the first one compiles shaders */
+-                if (i < kFrames) took[i] = (CACurrentMediaTime() - start) * 1000;
++                const double ms = (CACurrentMediaTime() - start) * 1000;
++                if (i) sum += ms; /* the first one compiles shaders */
++                if (i < kFrames) took[i] = ms;
+             }
+         }
+-        printf("%d frames of %dx%d in %.2f ms each\n", kFrames, kWidth, kHeight, (CACurrentMediaTime() - began) * 1000 / kFrames);
++        printf("%d frames of %dx%d in %.2f ms each\n", kFrames, kWidth, kHeight, sum / kFrames);
+ 
+         if (screen) {
+             const int first = 40, n = kFrames - first;
+-- 
+2.56.1
+
