@@ -276,8 +276,8 @@ The owner's Dell RTX 3060 12GB (GA106, `10de:2503`), in the Astra since 2026-12-
 - [x] Metal compute: scratch memory for kernels that spill or index large private arrays ([Windfall PR 305](https://github.com/geerlingguy/windfall/pull/305)).
 - [ ] Metal compute: GPU timestamps.
 - [ ] Displays: HDMI above 340 MHz (4K at 60 Hz), plugging in a monitor while macOS runs, sound.
-- [ ] Video decoding and encoding.
-- [ ] The RTX PRO 6000 Blackwell Max-Q (`10de:2bb4`, 96 GB, borrowed). Metal compute and llama.cpp work on it in the Astra since 2026-12-29 ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)). The desktop and apps run on it from boot, on DisplayPort at 4K and 60 Hz. Llama 3.2 3B runs at 8082 (pp512) and 346 t/s (tg128). Next: video, sound, power readings, the M4 mini's dock.
+- [ ] Video decoding and encoding: H.264 and HEVC up to 4K work on the RTX PRO 6000, not tried on the RTX 3060.
+- [ ] The RTX PRO 6000 Blackwell Max-Q (`10de:2bb4`, 96 GB, borrowed). Metal compute and llama.cpp work on it in the Astra since 2026-12-29 ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)). The desktop and apps run on it from boot, on DisplayPort at 4K and 60 Hz. Llama 3.2 3B runs at 8082 (pp512) and 346 t/s (tg128). Video encoding and decoding (H.264, HEVC, decoding in 10 bits too), power readings, vkQuake (59 fps, the display's limit) and OBS work. Godot's shooter demo runs at 16 fps, limited by the CPU. Next: someone listening to the sound, which has only played silence, more speed in games with many draws, display modes, the M4 mini's dock.
 - [ ] The card on the Pi 5, and the owner's other Nvidia cards (RTX 3080 first: the same generation).
 
 **Done when:** the RTX 3060 does what the RX 6700 XT does on the Astra.
