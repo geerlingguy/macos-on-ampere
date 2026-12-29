@@ -24,7 +24,7 @@ bench() { # GCN MODEL ARGS...
 echo "card $card, GCN kernel $GCN, llama.cpp $(git rev-parse --short HEAD), $(date)"
 for s in "$@"; do case $s in
   text) for m in $M1 $M3; do for g in 0 $GCN cpu; do
-      a=(-ngl 99); [ $g = cpu ] && a=(-ngl 0 -dev none)
+      a=(-ngl 99 -c 4096); [ $g = cpu ] && a=(-ngl 0 -dev none)
       echo "== text $m gcn $g"
       GGML_METAL_MUL_MM_GCN=${g/cpu/0} limit ./build/bin/llama-completion -m "$m" -n 24 "${a[@]}" --temp 0 --no-warmup -no-cnv \
         -p "The history of the Raspberry Pi began when a small group of engineers and academics at the University of Cambridge noticed that fewer students were applying to study computer science, and that those who did apply knew less about how computers work than students of the decade before. They decided to" \
