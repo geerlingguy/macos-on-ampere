@@ -9,7 +9,7 @@ macOS 27.2.1 (26B131) on the Astra (Ampere Altra Max, 128 Neoverse N1 cores, of 
 | Geekbench 7.1.2 CPU, multi-core | 1883 | 17112 | **23633** | `bench-gb7-cpu-20261220-0859`, `bench-gb7-cpu64-hide-20261220-1314` ([1141333](https://browser.geekbench.com/v7/cpu/1141333)) |
 | Cinebench 2026, multi-thread | 589 | not run | **11298** | `bench-cb-cpux64-noam-20261220-1124` |
 | Cinebench 2026, single-thread | 165 | not run | **206** | `bench-cb-cpu1-64-20261220-1140` |
-| Geekbench 7.1.2 Metal | 219 (V3D), 25463 (RX 580, [536374](https://browser.geekbench.com/v7/gpu/536374)), 94220 (RX 6700 XT, [554843](https://browser.geekbench.com/v7/gpu/554843)), 134044 (RX 9070 XT, [554714](https://browser.geekbench.com/v7/gpu/554714)), 93373 (PRO W7700, [540574](https://browser.geekbench.com/v7/gpu/540574)) | crashed (RX 460) | **4682** (RX 580, no power limit), **119074** (RX 6700 XT), **117190** (PRO W7700), **161493** (RX 9070 XT, 128 CPUs; 158304 with 64) | `bench-gb7-gpu-rx460-20261220-0906`, `shared-1-20261222-133018` ([533753](https://browser.geekbench.com/v7/gpu/533753)), `navi-si-29` ([536071](https://browser.geekbench.com/v7/gpu/536071)), `bench-w7700-20261223-1938` ([537853](https://browser.geekbench.com/v7/gpu/537853)), `bench-9070xt-20261224` ([540763](https://browser.geekbench.com/v7/gpu/540763)), `rx9070b-2` ([554977](https://browser.geekbench.com/v7/gpu/554977)) |
+| Geekbench 7.1.2 Metal | 219 (V3D), 25463 (RX 580, [536374](https://browser.geekbench.com/v7/gpu/536374)), 94220 (RX 6700 XT, [554843](https://browser.geekbench.com/v7/gpu/554843)), 134044 (RX 9070 XT, [554714](https://browser.geekbench.com/v7/gpu/554714)), 93373 (PRO W7700, [540574](https://browser.geekbench.com/v7/gpu/540574)) | crashed (RX 460) | **4682** (RX 580, no power limit), **119074** (RX 6700 XT), **117190** (PRO W7700), **161493** (RX 9070 XT, 128 CPUs; 158304 with 64), **262208** (RTX PRO 6000 Max-Q, 128 CPUs, [555798](https://browser.geekbench.com/v7/gpu/555798)) | `bench-gb7-gpu-rx460-20261220-0906`, `shared-1-20261222-133018` ([533753](https://browser.geekbench.com/v7/gpu/533753)), `navi-si-29` ([536071](https://browser.geekbench.com/v7/gpu/536071)), `bench-w7700-20261223-1938` ([537853](https://browser.geekbench.com/v7/gpu/537853)), `bench-9070xt-20261224` ([540763](https://browser.geekbench.com/v7/gpu/540763)), `rx9070b-2` ([554977](https://browser.geekbench.com/v7/gpu/554977)) |
 
 With 126 CPUs and 500 GiB (an experiment, see [KERNEL.md](KERNEL.md)), Geekbench 7.1.2 CPU scores 1005 single-core and **20173** multi-core, 15% less than with 64 CPUs and 256 GiB ([1167880](https://browser.geekbench.com/v7/cpu/1167880), one run, `bench-gb7-cpu126-20261224` on boot `cores126-ram500c-desk-20261224-084355`). Why was not measured. HPL gains from the same CPUs ([HPL.md](HPL.md)).
 
@@ -365,11 +365,48 @@ An Nvidia RTX PRO 6000 Blackwell Max-Q (96 GB) in the Astra under macOS on 2026-
 | VRAM copy, Metal (read + write) | not in this table | 1552 GB/s | 1548 GB/s |
 | 32-bit multiply-adds, Metal | not in this table | 55.1–55.3 trillion/s | 55.1 trillion/s |
 
+**Later the same day**, with Windfall 02a0061's llama.cpp patch, the plug-in of b9d9ead, `GGML_METAL_CHUNK=44`, `GGML_METAL_ADD_NORM=1` and the desktop drawn by the card (`-r 5`, clocks on automatic):
+
+| Test | First run | Now |
+|---|---|---|
+| Llama 3.2 1B Q8_0, pp512 (`GGML_METAL_NVIDIA_AHEAD=4`) | 19045.32 ± 133.70 | **19733.93 ± 61.56** |
+| Same, tg128 | 319.12 ± 1.76 | **451.03 ± 0.28** |
+| Llama 3.2 3B Instruct Q4_K_M, pp512 | 7985.57 ± 23.36 | **8081.63 ± 17.07** |
+| Same, tg128 | 257.96 ± 0.74 | **345.81 ± 0.42** |
+| Same, pp4096 (`-r 2`) | 5328.56 ± 5.89 | 5338.65 ± 12.75 |
+| Same, tg1024 (`-r 2`) | not measured | 327.33 ± 0.38 |
+| Geekbench 7.1.2 Metal | not run | 258655 ([555765](https://browser.geekbench.com/v7/gpu/555765)), **262208** with `--clocks max` ([555798](https://browser.geekbench.com/v7/gpu/555798)); RX 9070 XT 161493 |
+
+**Larger models**, same day, run `rtxpro6000-mac-24`, clocks on automatic, desktop drawn by the card. Settings as in the second table plus `GGML_METAL_BF16=1` (`-ngl 99 -t 8 -r 3`; for Qwen4 also `-lm mmap -fa 0 -ot per_layer_token_embd=CPU -nopo 1`). All layers and experts are on the card; Qwen4's per-layer embedding table (11 GiB) stays in RAM. Tokens per second:
+
+| Model | pp512 | tg128 | Model and buffers on the card |
+|---|---:|---:|---:|
+| Llama 3.1 70B Instruct Q4_K_M (4096 tokens of context) | **439.85 ± 2.58** | **29.54 ± 0.20** | 40.9 GiB |
+| Qwen4 35B A3B UD-Q4_K_M | **2014.29 ± 5.79** | **84.30 ± 0.25** | 22.3 GiB |
+| Qwen4 35B A3B UD-IQ2_XXS | **2030.70 ± 9.21** | **84.24 ± 0.14** | 12.0 GiB |
+
+- **`GGML_METAL_BF16=1` matters for Qwen4.** Without it llama.cpp keeps the model's bfloat16 matrices on the CPU and changes sides 46 times per token: 242.23 and 45.58 t/s for Q4_K_M.
+- **The 70B is limited by power:** 300 W on average, at the card's limit, while it writes and while it reads. The clock falls from about 2300 to 1650 MHz, and the temperature reached 78 °C. Qwen4 draws about 165 W, and both sizes write equally fast, so there the CPU is the likely limit.
+- **Output:** 48 greedy tokens start like the CPU's and then differ, the 70B's after 2 words ("Arm-based" instead of "Arm") and Qwen4's after 12. All read well. With stock kernels and only `-ngl 99`, Qwen4 stops after 60 s at `failed to wait for event`, with and without `GGML_METAL_BF16=1` and with `--no-op-offload`: Windfall's Metal compute device didn't signal shared events (`rtxpro6000-mac-25`). With Windfall dd8e55e it runs, at 31.29 ± 0.03 t/s for prompts and 5.95 for writing (`rtxpro6000-mac-27`).
+
+Without `GGML_METAL_ADD_NORM` the 3B model writes 329.4–329.6 (`-r 3`): joining each layer's sum with the norm after it saves 56 dispatches per token. Both models' answers are the same with and without it. The notes below are about the first run.
+
 - **Holding the clocks high changes little here**, unlike on the RTX 3060.
 - **After idling, the first reads are slow.** From performance state P8, `windfall-metal-test --perf` reads 43 GB/s in its first test and 1713–1734 GB/s in the next one (2 of 2 runs). Awake, both tests give the same speed. The memory clock was not read, so it is the likely cause, not a measured one.
 - **Writing tokens is not limited by the memory yet:** a 3B token reads 2.0 GB, about 1.2 ms at the measured speed, and takes 3.9 ms.
 - **Output:** 48 tokens, chosen greedily, are the same in 3 of 3 runs on the card, with stock kernels too, and differ from the CPU's near the end.
-- Power and temperature were not measured.
+- **Power** (the card's own reading, 2026-12-29, limit 300 W, without the desktop): 20 W idle, 241–248 W while the 3B model writes, 285 W on average and 293 W at the highest while it reads prompts. The temperature rose from 41 to 64 °C, and nothing held the clocks down.
+- **vkQuake** (`timedemo demo1`, no vsync, `-device 1`, `--clocks max`, Windfall acf5b32): 58.4 and 59.1 fps at 1920x1080 full screen, 51.1 in a window (59.3 with Windfall 55ddba2). 640x360 isn't faster: without vsync the game asks for two drawables, and macOS gives back one of them per refresh of the 60 Hz monitor. With three it runs at 117.6 to 119.1 fps (run `rtxpro6000-mac-25`, Windfall eca9d5f, clocks on automatic, with a test shim), where the same limit is 120. Windfall dd8e55e does this itself: 118.0, 119.0 and 119.1 fps with the unchanged game, and 117.4 in a window (`rtxpro6000-mac-27`). With frames that go through the CPU instead of staying on the card: 32.6 fps.
+- **Godot's third-person shooter demo**, 1280x720 window, no vsync, Windfall c463b25: 16.1 fps, and 16.4 with ef6c1e2, with the card about 20% busy at 98 W. It draws about 5,700 times a frame, and Godot's own main thread and the renderer's are both busy nearly all the time. Windfall eca9d5f, `WINDFALL_APP_LATER=1` and fewer Godot workers don't change it.
+- **OBS**, recording 1080p60 H.264 on the card with the desktop drawn by it: 2.8 to 6.7% of frames were late (up to 15.5% in the first recording after a restart), against 43% with the CPU drawing the desktop.
+- **4K video** with ffmpeg 8.0.4 through VideoToolbox, frames per second, with Windfall's [`video-bench.sh`](https://github.com/geerlingguy/windfall/blob/master/docs/charts/video-bench.sh), Windfall 0afa55f and `--clocks max` (run `rtxpro6000-mac-17`). The Altra's CPU ran in Linux, because its macOS ffmpeg has no x264 or x265 (preset `medium`). The first 100 decoded pictures are the same as the CPU's. Encoding quality (PSNR) is 47.69 dB for H.264 and 48.17 dB for HEVC, at 14.0 and 14.6 Mbit/s. A 10-bit HEVC clip decodes at 94, or 115 without the copy back to the CPU, with all 300 pictures the same.
+
+| 3840x2160 | RTX PRO 6000 Max-Q | Altra CPU, 128 cores |
+|---|---:|---:|
+| Encode H.264 | 86.4 | 69.1 |
+| Encode HEVC | 93.2 | 19.5 |
+| Decode H.264 | 125.3 | 390.1 |
+| Decode HEVC | 170.4 | 178.9 |
 
 ### GPU: the same RX 9070 XT on an M4 Mac mini
 
@@ -548,7 +585,8 @@ Measured on 2026-12-28 in the same dock with the 12 GB card that was in the Astr
 - **Geekbench:** a second run gave 88845 ([554931](https://browser.geekbench.com/v7/gpu/554931)). The Altra's score is from before Windfall had scratch memory for Nvidia cards ([PR 305](https://github.com/geerlingguy/windfall/pull/305)), so the difference isn't only the computer's.
 - **llama.cpp:** 3e09b63 with Windfall's patch and `GGML_METAL_NVIDIA=1`, the faster of two rounds, which agree within 1%, before PR 305 was merged in. With it, one round of 3B gave 1785 and 117.0. 100 tokens from both models match the M4's.
 - **Metal checks:** 164 passed, none failed, 1 skipped (AMD's matrix instruction).
-- **Not run:** 3D and the card's own monitor, which Windfall can't do with an Nvidia card on a Mac yet, sleep, pp4096 and Qwen4. No power or temperature readings.
+- **3D**, on 2026-12-29 with [Windfall PR 309](https://github.com/geerlingguy/windfall/pull/309) (7b65d70), clocks at maximum, no vsync, in a window: vkQuake's `demo1` at 85.9 fps at 1920x1080 and 53.1 fps at 2560x1440, and Godot's third-person shooter demo at 1280x720 at 27.1, 27.2 and 30.2 fps. The first two Godot runs still compiled shaders. The RX 6700 XT had 69 fps in Godot.
+- **Not run:** sleep, a long run, pp4096 and Qwen4. No power or temperature readings.
 
 ### Charts
 
