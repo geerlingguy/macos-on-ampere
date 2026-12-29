@@ -227,12 +227,39 @@ def gpu_bars(bdf: str, log: str) -> dict[str, int]:
             rom = rom or (lo, size)
         else:
             bars.setdefault(m[1], (lo, size, "pref" in m[5].split()))
+    if any(b[0] == 0 for b in bars.values()):
+        return assigned_bars(bdf)
     vram = max((b for b in bars.values() if b[2]), key=lambda b: b[1], default=None)
     regs = next((b for b in bars.values() if not b[2] and b[1] >= 256 << 10), None)
     if not vram or not regs or not rom:
         sys.exit(f"the kernel log lacks the BARs or ROM UEFI gave {bdf} (log rotated?): reboot Linux and run this again")
     return {"GPU_VRAM_PA": vram[0], "GPU_VRAM_SIZE": vram[1], "GPU_REGS_PA": regs[0], "GPU_REGS_SIZE": regs[1],
             "GPU_ROM_PA": rom[0], "GPU_ROM_SIZE": rom[1]}
+
+
+def assigned_bars(bdf: str) -> dict[str, int | str]:
+    """The same for a card that UEFI gave no addresses (seen with a 128 GiB BAR): the ones Linux chose, for
+    malum-kext/gpu_pci_altra.cpp to write into the card and the bridge above it."""
+    dev = pci(bdf)
+    bridges = bridges_above(dev)
+    if len(bridges) != 1:
+        sys.exit(f"UEFI gave {bdf} no addresses, and it has {len(bridges)} PCI bridges above it; the kext handles 1")
+    with open(dev + "/config", "rb") as f:
+        card = struct.unpack("<16I", f.read(64))
+    with open(pci(bridges[0]) + "/config", "rb") as f:
+        bridge = struct.unpack("<16I", f.read(64))
+    size = lambda lo, hi, _: hi - lo + 1
+    res = [tuple(int(x, 16) for x in line.split()) for line in read(dev + "/resource").splitlines()[:7]]
+    mem = [r for r in res[:6] if r[0] and r[2] & 0x200]  # IORESOURCE_MEM
+    vram = max((r for r in mem if r[2] & 0x2000), key=lambda r: size(*r), default=None)  # IORESOURCE_PREFETCH
+    regs = next((r for r in mem if not r[2] & 0x2000 and size(*r) >= 256 << 10), None)
+    if not vram or not regs or not res[6][0]:
+        sys.exit(f"neither UEFI nor Linux gave {bdf} addresses for its registers, memory and ROM")
+    if any((card[4 + i] & ~0xF) != r[0] & 0xFFFFFFFF for i, r in enumerate(res[:6]) if r in mem):
+        sys.exit(f"{bdf}'s BARs aren't what sysfs says: is a driver resetting it?")
+    return {"GPU_VRAM_PA": vram[0], "GPU_VRAM_SIZE": size(*vram), "GPU_REGS_PA": regs[0], "GPU_REGS_SIZE": size(*regs),
+            "GPU_ROM_PA": res[6][0], "GPU_ROM_SIZE": size(*res[6]), "GPU_BRIDGE": bridges[0],
+            "GPU_BRIDGE_WINDOWS": ",".join(f"{x:#x}" for x in bridge[8:12]), "GPU_BARS": ",".join(f"{x:#x}" for x in card[4:10])}
 
 
 I210_ID = 0x15338086  # the only Ethernet chip malum-kext/i210_pci_altra.cpp lists

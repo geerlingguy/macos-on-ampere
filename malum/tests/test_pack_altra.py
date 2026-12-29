@@ -62,6 +62,35 @@ class TestMachine(unittest.TestCase):
         with mock.patch.dict(pa.MACHINE, bare, clear=True):
             self.assertEqual(pa.product_properties(128), [])
 
+    def test_card_without_addresses_from_uefi(self) -> None:
+        """The RTX PRO 6000's 128 GiB BAR: the BARs UEFI's log line shows are at 0, so Linux's go into the payload."""
+        import machine_conf as mc
+        bdf, up = "0004:01:00.0", "0004:00:01.0"
+        log = "\n".join(f"pci {bdf}: BAR {n} [mem {r}]" for n, r in (
+            (0, "0x00000000-0x03ffffff"), (1, "0x00000000-0x1fffffffff 64bit pref"), (3, "0x00000000-0x01ffffff 64bit pref")))
+        bars = [0x20000000, 0xC, 0x2800, 0xC, 0x2820, 1]
+        windows = [0x24002000, 0x01F10001, 0x2800, 0x2820]  # as Linux left them
+        with tempfile.TemporaryDirectory() as root:
+            bridge = Path(root, "pci0004:00", up)
+            card = bridge / bdf
+            card.mkdir(parents=True)
+            (card / "config").write_bytes(struct.pack("<16I", 0x2BB410DE, 6, 0, 0, *bars, *[0] * 6))
+            (bridge / "config").write_bytes(struct.pack("<16I", *[0] * 8, *windows, *[0] * 4))
+            (card / "resource").write_text("\n".join(f"{lo:#018x} {hi:#018x} {flags:#018x}" for lo, hi, flags in (
+                (0x20000000, 0x23FFFFFF, 0x40200), (0x280000000000, 0x281FFFFFFFFF, 0x14220C), (0, 0, 0),
+                (0x282000000000, 0x282001FFFFFF, 0x14220C), (0, 0, 0), (0, 0x7F, 0x40101), (0x24000000, 0x2407FFFF, 0x46200))) + "\n")
+            with mock.patch.object(mc, "pci", lambda b: str({bdf: card, up: bridge}[b])):
+                conf = mc.gpu_bars(bdf, log)
+        self.assertEqual((conf["GPU_VRAM_PA"], conf["GPU_VRAM_SIZE"], conf["GPU_REGS_PA"], conf["GPU_REGS_SIZE"],
+                          conf["GPU_ROM_PA"], conf["GPU_ROM_SIZE"], conf["GPU_BRIDGE"]),
+                         (0x280000000000, 128 << 30, 0x20000000, 64 << 20, 0x24000000, 512 << 10, up))
+        with mock.patch.dict(pa.MACHINE, {k: str(v) for k, v in conf.items()}):
+            props = dict(pa.machine_properties())
+        self.assertEqual(struct.unpack("<6I", props["malum-gpu-bars"]), tuple(bars))
+        self.assertEqual(struct.unpack("<4I", props["malum-gpu-windows"]), tuple(windows))
+        self.assertEqual(props["malum-gpu-bridge"], struct.pack("<Q", 1 << 15))
+        self.assertNotIn("malum-gpu-bridge", dict(pa.machine_properties()))
+
     def test_processor_from_smbios(self) -> None:
         import machine_conf as mc
         entry = lambda kind, body, *strings: (bytes([kind, 4 + len(body), 0, 0]) + body +

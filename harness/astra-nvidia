@@ -5,9 +5,9 @@
 #            Zink and NVK (malum_gpud), and Nvidia's GSP firmware, all into build/nvidia. The firmware stays out of git.
 #            Needs astra-gpu's zig (run astra-gpu once first), rustc with the aarch64-apple-darwin target, bindgen and cbindgen.
 #   install  Copies build/nvidia to /usr/local/malum-gpu/nvidia on the running macOS (astra-macos), with KEY=VALUE pairs for
-#            the renderer. From the next boot on, macOS draws its desktop on an RTX 30 card if one is in the slot (after
-#            astra-polaris boot, whose job starts it; its polaris-boot.sh is replaced, the old one kept in the same folder;
-#            a --connector pinned in the old one goes to MODESET_ARGS in the polaris folder's boot.env).
+#            the renderer. From the next boot on, macOS draws its desktop on an RTX 30 or RTX PRO 6000 Blackwell card if
+#            one is in the slot (after astra-polaris boot, whose job starts it; its polaris-boot.sh is replaced, the old one
+#            kept in the same folder; a --connector pinned in the old one goes to MODESET_ARGS in the polaris folder's boot.env).
 #            Any other card and the CPU renderer work as before. The payload must describe the card in the slot (astra-machine).
 #   remove   Undoes install: from the next boot on the CPU draws the desktop with such a card.
 source "$(dirname "$0")/lib.sh"
@@ -23,7 +23,7 @@ case "${1:-}" in
       mkdir -p nvidia-build
       export ZIG=\$HOME/malum-gpu/zig/ziglang/zig
       malum/windfall/nvidia/build.sh malum nvidia-build/windfall-nvidia
-      malum/windfall/nvidia/fetch_firmware.sh nvidia-build/fw
+      malum/windfall/nvidia/fetch_firmware.sh nvidia-build/fw gb202
       WINDFALL_NVIDIA=1 WINDFALL_RENDERER_BUILD=\$HOME/nvidia-build/renderer \
         MAC_LLVM_LIB=\$HOME/malum-gpu/llvm/lib MAC_LLVM_INCLUDE=\"\$(echo \$HOME/malum-gpu/llvm-project-*.src/llvm/include) \$HOME/malum-gpu/llvm/include\" \
         malum/windfall/renderer/build.sh zig"
@@ -49,14 +49,14 @@ case "${1:-}" in
       if [ -n \"\$port\" ] && ! grep -q '^MODESET_ARGS=' \$env 2>/dev/null; then echo \"MODESET_ARGS=\$port\" >> \$env; echo \"kept \$port\"; fi
       rm -rf $dir && mv $dir.new $dir
       mv $dir/polaris-boot.sh $boot.new && mv $boot.new $boot"
-    echo "installed in $dir: from the next boot on the desktop uses an RTX 30 card in the slot"
+    echo "installed in $dir: from the next boot on the desktop uses an RTX 30 or RTX PRO 6000 Blackwell card in the slot"
     ;;
   remove)
     # shellcheck disable=SC2029  # dir and boot expand locally on purpose.
     ssh "$mac" "set -e; [ -f $dir/polaris-boot.before ] || { echo 'not installed' >&2; exit 1; }
       cp -p $dir/polaris-boot.before $boot.new && mv $boot.new $boot
       rm -rf $dir /usr/local/malum-gpu/cache-nv"
-    echo "removed: from the next boot on the CPU draws the desktop with an RTX 30 card"
+    echo "removed: from the next boot on the CPU draws the desktop with an Nvidia card"
     ;;
   *)
     sed -n 3,14p "$0" >&2
