@@ -101,11 +101,10 @@ HINT_PATCHES = (
 )
 
 # malloc keeps a list of free memory for each of 241 kinds of allocation and each CPU. Every program sets all of them up
-# when it starts (1.5 MB with 128 CPUs), and fork() locks and unlocks each. With the boot argument
-# malloc_xzone_slot_config=1 it has one per CPU cluster instead. We have no clusters, so tell programs of 16 made-up ones:
-# the count in the commpage, and CPU number modulo 16 in TPIDR_EL0 bits 12 to 19. The kernel keeps its single cluster.
+# when it starts (1.5 MB with 128 CPUs), and fork() locks and unlocks each. malloc_slots.h makes it keep them for each
+# CPU cluster instead. We have no clusters, so tell programs of 16 made-up ones: the count in the commpage, and the CPU
+# number modulo 16 in TPIDR_EL0 bits 12 to 19. The kernel keeps its single cluster.
 MALLOC_SLOTS = 16
-SLOT_ARGS = " malloc_xzone_slot_config=1"
 SLOT_PATCHES = (
     (0xFFFFFE000A0AAA9C, 0x33141D09, 0x33140D29),  # ml_parse_cpu_topology: bfi w9, w8, #12, #8 -> bfi w9, w9, #12, #4
     (0xFFFFFE000A0AB560, 0x33141D2B, 0x33140D6B),  # ml_processor_register: bfi w11, w9, #12, #8 -> bfi w11, w11, #12, #4

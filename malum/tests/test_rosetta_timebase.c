@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include <stdio.h>
 #include <string.h>
+#include "malloc_slots.h"
 #include "rosetta_timebase.h"
 
 static uint32_t page[4096], want[4096];
@@ -25,7 +26,20 @@ static void load(uint32_t off, const uint32_t *w, size_t n) {
     memcpy(want, page, sizeof page);
 }
 
+static void malloc_slots(void) {
+    static const uint32_t pick[] = {0xb941cf69u, 0x7100b93fu, 0x1a9f16a9u, 0x6a080134u, 0x52800048u, 0x1a961118u};
+    load(0xf80, pick, sizeof pick);
+    int ok = malloc_slots_fix(page, 0x1aa0000, 1) == 0 && malloc_slots_fix(page, 0x1aa4000, 0) == 0xf94 &&
+             memcmp(page, want, sizeof page) == 0;
+    want[0xf94 / 4] = 0x52800038u; /* mov w24, #1 */
+    ok = ok && malloc_slots_fix(page, 0x1aa4000, 1) == 0xf94 && malloc_slots_fix(page, 0x1aa4000, 1) == 0 &&
+         memcmp(page, want, sizeof page) == 0;
+    printf("malloc's slots: %s\n", ok ? "ok" : "FAIL");
+    failed |= !ok;
+}
+
 int main(void) {
+    malloc_slots();
     file_off = 0x4000;
     load(0x1880, check, sizeof check);
     expect("check at 24 MHz", 24000000, 0);

@@ -617,7 +617,6 @@ def main() -> None:
                           0 if args.no_usb else KC_PA + frame_va - VMA2_VIRT_BASE, args.desktop)
     extra_args = args.extra_args + (" altra_desktop=1" if args.desktop else "")
     extra_args += opengl_args(trusted, extra_args) if args.desktop else ""
-    extra_args += xnu_cpus.SLOT_ARGS if args.cpus > xnu_cpus.HINT_CPUS else ""
     extra_args += I210_ARGS if "ETH" in MACHINE and not args.no_usb else ""
     segments = [
         (RTC_PA, bytes(RTC_SIZE)),
