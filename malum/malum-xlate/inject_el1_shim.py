@@ -318,8 +318,9 @@ CS_EXIT_ORIG = (
 )
 
 
-# -fno-ipa-cp: Ubuntu's gcc 15.2 makes the shim 128 bytes too big for its slot without it
-ROSETTA_TIMEBASE_FLAGS = ("-DMALUM_ROSETTA_TIMEBASE", "-fno-ipa-cp", f"-Wl,--defsym=cs_validate_page_exit_next={CS_EXIT_VA + 4:#x}")
+# Two flags for size: with Ubuntu's gcc 15.2 the shim is 440 bytes too big for its slot without the --param
+ROSETTA_TIMEBASE_FLAGS = ("-DMALUM_ROSETTA_TIMEBASE", "-fno-ipa-cp", "--param=max-inline-insns-single=40",
+                          f"-Wl,--defsym=cs_validate_page_exit_next={CS_EXIT_VA + 4:#x}")
 
 
 def ensure_rosetta_timebase(kc: bytearray, syms: dict[str, int], *, allow_already_patched: bool = False) -> bool:
