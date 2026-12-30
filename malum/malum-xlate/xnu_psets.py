@@ -12,7 +12,7 @@ import struct
 import zlib
 
 from xnu_cpus import (ARRAYS, BASE, CDE, CODE_PATCHES, FREE, HINT_PATCHES, KIND, MCS, POOL, POOL_SIZE, PROC, TOPO,
-                      WINDOW_PATCHES, ZBG, _adrp, _low, _word, move_arrays, replace)
+                      SLOT_PATCHES, WINDOW_PATCHES, ZBG, _adrp, _low, _word, move_arrays, replace)
 from xnu_ticket import assert_pv_disabled, patch_ticket
 
 MAX_CPUS = 128  # above 127 with xnu_ticket.py
@@ -269,7 +269,7 @@ def patch_psets(kc: bytes, cpus: int, split: int = MASK_BITS, tickets: bool = Fa
     out[NUM_PSETS - BASE] = 2
     wider = WIDER | WIDER_WINDOWS
     replace(out, tuple((va, old, wider.get(va, insn)) for va, old, insn in CODE_PATCHES + WINDOW_PATCHES) + PATCHES +
-            HINT_PATCHES)
+            HINT_PATCHES + SLOT_PATCHES)
 
     code, x16, x17 = Code(), 16, 17
     # What to add to a bit: 64 per set. x16 and x17 are free at every site.

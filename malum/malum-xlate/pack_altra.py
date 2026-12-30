@@ -284,6 +284,8 @@ def build_stub(work: Path, watch: bool = False, cpus: int = 1, split: int | None
     # Rosetta 2's exec gate (Malum's malum_pack.py has it on). Off here: x86_64 execs hang on the Altra (sync2-1..3).
     if os.environ.get("MALUM_EL2_ROSETTA_AIDR", "0") != "0":
         defs += ["-DMALUM_ROSETTA_AIDR"]
+    if os.environ.get("MALUM_EL2_PMU", "0") != "0":  # programs may read the performance counters: for measurements only
+        defs += ["-DMALUM_EL2_PMU"]
     subprocess.run(
         ["aarch64-linux-gnu-gcc", "-ffreestanding", "-nostdlib", "-static", "-no-pie", "-Os", "-Wall", "-Wextra",
          "-Werror", "-mcpu=cortex-a76", "-DTARGET_ALTRA", *defs, "-Wl,--build-id=none",
@@ -513,7 +515,9 @@ def build_boot_args(dt_size: int, extra_args: str, rd_size: int = 0, root_uuid: 
     # -engineering_sample_hide_status: hw.engineering_sample reads 1 otherwise, and Geekbench Browser drops the results.
     # Every NVMe waiter polls by default (nvme_bcm2712.cpp says why); extra_args may set another count.
     pollers = "" if "malum_nvme_pollers=" in extra_args else "malum_nvme_pollers=63"
-    cmdline = (f"debug=0x14e serial={serial} -v -noprogressonce keepsyms=1 -vm_compressor_wk_sw -engineering_sample_hide_status "
+    # fips_mode=64: corecrypto's self-test at boot skips the hash of its own code, as on the Pi 5. Then the shim may rewrite
+    # the pointer-authentication instructions there; else each return in it is emulated, 80 million in the first 6 minutes.
+    cmdline = (f"debug=0x14e serial={serial} -v -noprogressonce keepsyms=1 -vm_compressor_wk_sw -engineering_sample_hide_status fips_mode=64 "
                f"{pollers} cpus={cpus} {root} {extra_args}")
     cmdline = " ".join(cmdline.split())
     encoded = cmdline.encode("ascii")
