@@ -260,8 +260,10 @@ uint32_t g_cursor_logs = 0u;
 uint64_t g_compose_us = 0u;
 #if TARGET_ALTRA
 uint64_t g_wait_us = 0u; /* in wait_frame, by swaps that changed something */
-uint32_t g_pace = 0u; /* malum_iomfb_pace: 0 wait for the tick, then compose; 1 compose, then wait; 2 no wait;
-                       * 3 no wait, and vblanks come from a thread every period, as a display's interrupt would */
+/* malum_iomfb_pace: 0 wait for the tick, then compose; 1 compose, then wait; 2 no wait; 3 no wait, and vblanks come
+ * from a thread every period, as a display's interrupt would. With 0 to 2 WindowServer gets a vblank only from its
+ * own swaps, and draws only every other frame while a window moves. */
+uint32_t g_pace = 3u;
 #endif
 uint64_t g_window_start_us = 0u;
 uint32_t g_window_swaps = 0u;
@@ -988,6 +990,20 @@ IOReturn mfb_success(void *) noexcept {
     return kIOReturnSuccess;
 }
 void mfb_nothing(void *) noexcept {}
+#if TARGET_ALTRA
+/* Core Animation sets its accessibility matrix before a frame, and asks for frames without end until that works (the
+ * base class refuses). m: three offsets, 3x3 and three offsets as s31.32, or null for none. Nothing here applies a
+ * matrix, so only one that changes no color is taken. */
+IOReturn mfb_swap_set_color_matrix(void *, const int64_t *m, uint32_t, uint32_t) noexcept {
+    constexpr int64_t kOne = 1ll << 32;
+    if (!m) return kIOReturnSuccess;
+    for (uint32_t i = 0u; i < 15u; ++i) {
+        const bool diagonal = i == 3u || i == 7u || i == 11u;
+        if (m[i] != (diagonal ? kOne : 0)) return kIOReturnUnsupported;
+    }
+    return kIOReturnSuccess;
+}
+#endif
 IOReturn mfb_get_protection_options(void *, uint64_t *opts) noexcept {
     if (opts) *opts = 0u;
     return kIOReturnSuccess;
@@ -1616,6 +1632,9 @@ IOService *start(IOService *provider, const Scanout &scanout) noexcept {
     set_vslot(g_vptr, kpi::kSlotMfbSurfaceLayerUnmap, mfb_nothing);
     set_vslot(g_vptr, kpi::kSlotMfbGetProtectionOptions, mfb_get_protection_options);
     set_vslot(g_vptr, kpi::kSlotMfbSetDigitalOutMode, mfb_set_digital_out_mode);
+#if TARGET_ALTRA
+    set_vslot(g_vptr, kpi::kSlotMfbSwapSetColorMatrix, mfb_swap_set_color_matrix);
+#endif
 
     kpi_bzero(g_self, kInstanceSize);
     kpi_IOMobileFramebufferLegacy_ctor(g_self, g_meta.as_meta());
