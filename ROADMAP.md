@@ -2,13 +2,13 @@
 
 Each milestone lands as one or more PRs. A milestone is done when its acceptance criterion is met on the Astra and the serial log is linked from [docs/BRINGUP-LOG.md](docs/BRINGUP-LOG.md).
 
-## Where we are (2026-12-24)
+## Where we are (2026-12-30)
 
-M0 to M20 are done, except M15's last speedup for prompts (M12 became [Upstream](#upstream-to-project-malum-and-pectin-was-m12)). macOS runs on 64 cores, and on 128 as an [experiment](#m11--more-than-32-cores-after-the-desktop). An RX 9070 XT (RDNA4), a Radeon PRO W7700 (RDNA3) or an RX 6700 XT (RDNA2) draws the desktop and apps' windows on its own output, copies the desktop to VGA at up to 60 Hz, and runs llama.cpp and Geekbench 7 Metal.
+M0 to M20 are done, except M15's last speedup for prompts (M12 became [Upstream](#upstream-to-project-malum-and-pectin-was-m12)). macOS runs on all 128 cores. These cards draw the desktop and apps' windows on their own outputs, and run llama.cpp and Geekbench 7 Metal: RX 580, RX 6700 XT (RDNA2), Radeon PRO W7700 (RDNA3), RX 9070 XT (RDNA4), RTX 3060, RTX A2000, RTX A4000 and RTX PRO 6000 Blackwell.
 
-- **In progress:** [DisplayPort monitors](#gpu-after-m13), in a draft that has not set a new signal on a real card yet, and a verified [HPL run that fills the RAM](#m11--more-than-32-cores-after-the-desktop) on 126 cores.
-- **Next:** the board's two [25 Gb/s SFP28 ports](#the-boards-own-network-ports).
-- **Open:** the [RX 6700 XT's retest](#gpu-after-m13), and [SwiftUI previews and TextEdit's pause](#apps).
+- **In progress:** what is left for the [Nvidia cards](#m21--nvidia-bring-up-rtx-3060), and [cards in a dock on a stock Mac](#an-amd-or-nvidia-card-in-a-dock-on-a-stock-mac).
+- **Next, at low priority:** the desktop extended across [several monitors](#gpu-after-m13).
+- **Open:** a checksum of large copies over the [25 Gb/s SFP28 ports](#the-boards-own-network-ports), the [RX 6700 XT's retest](#gpu-after-m13), and [SwiftUI previews and TextEdit's pause](#apps).
 - **For later:** [sending changes upstream](#upstream-to-project-malum-and-pectin-was-m12).
 
 ## M0 — Harness
@@ -271,14 +271,19 @@ The owner's Dell RTX 3060 12GB (GA106, `10de:2503`), in the Astra since 2026-12-
 - [x] **Geekbench 7 Metal.** Every workload passes: 79,398 ([554743](https://browser.geekbench.com/v7/gpu/554743)), the RX 6700 XT 119,074 ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)). Path Tracer failed because our plug-in said that every kernel supports indirect command buffers (Windfall [PR 259](https://github.com/geerlingguy/windfall/pull/259)). Next for speed: Path Tracer and RAW's histogram.
 - [ ] Qwen4 a second time in one boot: a 6.3 GB block of VRAM isn't free any more once apps are open.
 - [ ] Apple's MPS on the default Metal device: Geekbench there fails with "the GPU driver would not allocate" and wrong results.
-- [ ] Desktop flaws: Calendar's Dock icon is blank, icons of drives and widgets are lost when the renderer changes over, the size at login is 1280x720, and apps see the card as "Malum llvmpipe".
-- [ ] Metal on the desktop path: more than 32 textures in a shader, writes to RGB9E5 textures, raster order groups and imageblocks; `atan2` in 1 of 128 cases, `sinpi` and `tanpi` by one bit, and BC5 by up to 0.028 differ from what they should be.
+- [ ] Desktop flaws: Calendar's Dock icon is blank, icons of drives and widgets are lost when the renderer changes over, and the size at login is 1280x720. Apps also saw the card as "Malum llvmpipe"; [Windfall PR 225](https://github.com/geerlingguy/windfall/pull/225) gives it its own name, not checked on the RTX 3060.
+- [x] Metal on the desktop path: more than 32 textures in a shader. Up to 128 pairs of a texture and a sampler work ([Windfall PR 309](https://github.com/geerlingguy/windfall/pull/309)).
+- [ ] Metal on the desktop path: more than 32 images that a shader writes, writes to RGB9E5 textures, raster order groups and imageblocks; `atan2` in 1 of 128 cases, `sinpi` and `tanpi` by one bit, and BC5 by up to 0.028 differ from what they should be.
 - [x] Metal compute: scratch memory for kernels that spill or index large private arrays ([Windfall PR 305](https://github.com/geerlingguy/windfall/pull/305)).
 - [ ] Metal compute: GPU timestamps.
-- [ ] Displays: HDMI above 340 MHz (4K at 60 Hz), plugging in a monitor while macOS runs, sound on the RTX 3060 (it works on the RTX A2000, RTX A4000 and RTX PRO 6000).
-- [ ] Video decoding and encoding: H.264 and HEVC up to 4K work on the RTX A2000, RTX A4000 and RTX PRO 6000, not tried on the RTX 3060.
-- [ ] The RTX PRO 6000 Blackwell Max-Q (`10de:2bb4`, 96 GB, borrowed). Metal compute and llama.cpp work on it in the Astra since 2026-12-29 ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)). The desktop and apps run on it from boot, on DisplayPort at 4K and 60 Hz. Llama 3.2 3B runs at 8082 (pp512) and 346 t/s (tg128). Video encoding and decoding (H.264, HEVC, decoding in 10 bits too), power readings, vkQuake (119 fps, macOS's limit on a 60 Hz display) and OBS work. Godot's shooter demo runs at 16 fps, limited by the CPU. macOS's sound plays on the DisplayPort monitor. Next: more speed in games with many draws, the M4 mini's dock.
-- [ ] The card on the Pi 5, and the owner's other Nvidia cards (RTX 3080 first: the same generation).
+- [x] Another monitor or port while macOS runs ([Windfall PR 336](https://github.com/geerlingguy/windfall/pull/336)): on the RTX A2000 and RTX A4000 the desktop moved to an LG monitor at 3840x2160 and 60 Hz, with sound (`rtxa2000-3`, `rtxa4000-2`). Not checked on the RTX 3060.
+- [ ] Displays: HDMI above 340 MHz (4K at 60 Hz), and sound on the RTX 3060 in the Astra. Its sound works in the Pi 5 ([Windfall PR 362](https://github.com/geerlingguy/windfall/pull/362)).
+- [x] Video decoding and encoding: H.264 and HEVC up to 4K work on the RTX A2000, RTX A4000 and RTX PRO 6000 in the Astra, and on the RTX 3060 in the Pi 5 ([Windfall PR 362](https://github.com/geerlingguy/windfall/pull/362)). Not tried on the RTX 3060 in the Astra.
+- [x] The RTX PRO 6000 Blackwell Max-Q (`10de:2bb4`, 96 GB, borrowed). Metal compute and llama.cpp work on it in the Astra since 2026-12-29 ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)). The desktop and apps run on it from boot, on DisplayPort at 4K and 60 Hz. Llama 3.2 3B runs at 8082 (pp512) and 346 t/s (tg128). Video encoding and decoding (H.264, HEVC, decoding in 10 bits too), power readings, vkQuake (119 fps, macOS's limit on a 60 Hz display) and OBS work. macOS's sound plays on the DisplayPort monitor.
+- [x] The RTX A2000 12GB (`10de:2571`) and the RTX A4000 (`10de:24b0`) in the Astra, both on 2026-12-29: the desktop from boot, apps, Metal compute, llama.cpp, video, sound and vkQuake work. Geekbench 7 Metal 70070 and 109244 (`rtxa2000-3`, `rtxa4000-2`; [results](docs/BENCHMARKS.md#gpu-rtx-a2000-against-rtx-3060)).
+- [ ] More speed in games with many draws: Godot's shooter demo runs at 15 to 16 fps on the RTX A2000, RTX A4000 and RTX PRO 6000 alike. On the RTX PRO 6000 the CPU is the limit.
+- [x] Nvidia cards in the Pi 5: the RTX 3060 ([Windfall PR 362](https://github.com/geerlingguy/windfall/pull/362)), RTX A2000 ([PR 314](https://github.com/geerlingguy/windfall/pull/314)), RTX A4000 ([PR 338](https://github.com/geerlingguy/windfall/pull/338)) and RTX 3080 Ti ([PR 348](https://github.com/geerlingguy/windfall/pull/348)).
+- [ ] The RTX 3080 Ti in the Astra, and the owner's other Nvidia cards.
 
 **Done when:** the RTX 3060 does what the RX 6700 XT does on the Astra.
 
@@ -323,9 +328,11 @@ Not scheduled.
 
 - [ ] GPU interrupts: fence and vertical-blank interrupts instead of polling, once a PCIe interrupt reaches XNU (HARDWARE.md question 8). Swap completion at the card's own vblank would remove the last two-refresh frames.
 - [x] Display modes on the RX 6700 XT, from the monitor's own list and switched while macOS runs ([Windfall issue 54](https://github.com/geerlingguy/windfall/issues/54)). **Done in `navi-si-43`**, up to 3840x2160 at 30 Hz. 4K at 60 Hz is untested: it needs an HDMI 2.0 monitor. The PRO W7700 (`navi32-mac-5`) and the RX 9070 XT (`navi48-mac-3`) switch modes too. Dragging windows was slow above 1080p60 ([Windfall issue 84](https://github.com/geerlingguy/windfall/issues/84)); fixed in `navi-si-46`.
-- [ ] DisplayPort monitors ([Windfall issue 9](https://github.com/geerlingguy/windfall/issues/9)). They work on the PRO W7700 at 3840x2160 and 60 Hz ([Windfall PR 104](https://github.com/geerlingguy/windfall/pull/104)). Open here: the RX 9070 XT, starting macOS with only a DisplayPort monitor connected, and active adapters.
+- [x] DisplayPort monitors ([Windfall issue 9](https://github.com/geerlingguy/windfall/issues/9), closed). 3840x2160 at 60 Hz works on the PRO W7700 ([Windfall PR 104](https://github.com/geerlingguy/windfall/pull/104)) and the RX 9070 XT ([PR 185](https://github.com/geerlingguy/windfall/pull/185)), there also from boot (`rx9070b-4`). The RX 580 shows 1920x1080 ([PR 346](https://github.com/geerlingguy/windfall/pull/346)).
+- [ ] DisplayPort, untested: modes above 1920x1080 on the RX 580, and active adapters.
+- [ ] Extend the desktop across several monitors ([Windfall issue 355](https://github.com/geerlingguy/windfall/issues/355)). Low priority, after the cards' benchmarks.
 - [ ] Retest the RX 6700 XT when it is back in the Astra, because shared code changed for the W7700: cold and warm start, the desktop on HDMI and VGA, mode changes, Metal and llama.cpp. Also new to this machine: its lower idle power ([Windfall PR 102](https://github.com/geerlingguy/windfall/pull/102)).
-- [ ] Sound over HDMI and DisplayPort on the other cards. It works on the RTX PRO 6000 over DisplayPort (`rtxpro6000-mac-34`).
+- [ ] Sound over HDMI and DisplayPort on the AMD cards and the RTX 3060 in the Astra. It works there on the RTX PRO 6000 (`rtxpro6000-mac-34`), RTX A2000 and RTX A4000 over DisplayPort.
 - [ ] The card as WindowServer's own display, instead of a page-flip target behind the VGA display.
 - [x] The desktop on VGA at 60 Hz while the card drives HDMI: 50 to 58 updates a second in window drags, 60 in Safari (`navi-si-45`). When the whole screen changes, the BMC's link allows about 12. HDMI is as smooth with the VGA copy on as off (`navi32-mac-14`, [#117](https://github.com/geerlingguy/macos-on-ampere/issues/117)).
 
@@ -396,7 +403,7 @@ macOS on the owner's 96-core machine, an ADLINK Ampere Altra Developer Platform.
 
 ### An AMD or Nvidia card in a dock on a stock Mac
 
-The owner's M4 Mac mini with a card in an ADT-UT3G dock, on stock macOS with SIP off: the RX 9070 XT until 2026-12-28, then the PRO W7700, the RX 6700 XT, the RX 580, the RX 460 and the RTX 3060 later that day. State and results: [Windfall issue 208](https://github.com/geerlingguy/windfall/issues/208) and Windfall's [hosts/mac/README.md](https://github.com/geerlingguy/windfall/blob/master/hosts/mac/README.md). On the RX 9070 XT and the PRO W7700 compute, llama.cpp, the card's own monitor, vkQuake and Godot work; on the RX 6700 XT compute, llama.cpp and Godot in a window; on the RTX 3060 compute, llama.cpp, an HDMI monitor, and vkQuake and Godot in a window; on the RX 580 and the RX 460 compute and llama.cpp.
+The owner's M4 Mac mini with a card in an ADT-UT3G dock, on stock macOS with SIP off. Eight cards have run there: the RX 9070 XT, PRO W7700, RX 6700 XT, RX 580, RX 460, RTX 3060, RTX PRO 6000 Blackwell Max-Q and RTX A2000. What works on each is in [Windfall's README](https://github.com/geerlingguy/windfall#apple-silicon-macs), how to set it up in [hosts/mac/README.md](https://github.com/geerlingguy/windfall/blob/master/hosts/mac/README.md). The first milestones are closed ([issue 208](https://github.com/geerlingguy/windfall/issues/208)); most of what is left has its own Windfall issue, linked below.
 
 - [x] [Windfall PR 244](https://github.com/geerlingguy/windfall/pull/244) (big Metal apps on the card), also run on the RTX 3060.
 - [x] The Windfall PRs of 2026-12-28 are merged, up to [276](https://github.com/geerlingguy/windfall/pull/276) and [279](https://github.com/geerlingguy/windfall/pull/279). Together they pass on the RX 9070 XT.
@@ -406,21 +413,28 @@ The owner's M4 Mac mini with a card in an ADT-UT3G dock, on stock macOS with SIP
 - [x] **RX 580 in the mini:** the Metal checks, llama.cpp and Geekbench 7 Metal (45841) work in a short test, through [Windfall PR 288](https://github.com/geerlingguy/windfall/pull/288) ([results](docs/BENCHMARKS.md#the-rx-580-in-the-same-m4-mac-mini)).
 - [x] **RX 460 in the mini:** the Metal checks, llama.cpp and Geekbench 7 Metal (23329) work in a short test, through [Windfall PR 300](https://github.com/geerlingguy/windfall/pull/300) ([results](docs/BENCHMARKS.md#the-rx-460-in-the-same-m4-mac-mini)).
 - [x] **RTX 3060 in the mini:** the Metal checks, llama.cpp and Geekbench 7 Metal (88869) work in a short test, through [Windfall PR 306](https://github.com/geerlingguy/windfall/pull/306) ([results](docs/BENCHMARKS.md#the-rtx-3060-in-the-same-m4-mac-mini)).
-- [x] **RTX 3060 in the mini, 3D and its own monitor:** a second display on its HDMI port ([Windfall PR 308](https://github.com/geerlingguy/windfall/pull/308)), and vkQuake (86 fps) and Godot (30 fps) in a window ([Windfall PR 309](https://github.com/geerlingguy/windfall/pull/309)).
-- [ ] RTX 3060 in the mini: connecting the dock while macOS runs, its DisplayPort outputs, sleep and a long run.
-- [ ] Godot on the RTX 3060 in the mini is less than half as fast as on the RX 6700 XT there. For most of a frame the card and the Mac wait for each other: Godot's second command buffer seems to wait until the first one's results are back. Copies from the Mac's memory also take about 8 ms per frame.
-- [ ] RX 580 and RX 460 in the mini: 3D, which needs a recording of the card from Linux, and their own monitors.
-- [ ] RX 6700 XT in the mini: its own monitor, which Windfall can't use on a Mac yet, and why it logs "VRAM is full" in Godot.
-- [ ] RX 9070 XT in the Raspberry Pi 5: Windfall has the code, untested.
+- [x] **RTX 3060 in the mini, 3D and its own monitor:** a second display on its HDMI port ([Windfall PR 308](https://github.com/geerlingguy/windfall/pull/308)), and vkQuake and Godot ([PR 309](https://github.com/geerlingguy/windfall/pull/309)). vkQuake reaches 170 fps in a window and 304 straight to the card's monitor ([PR 332](https://github.com/geerlingguy/windfall/pull/332), [PR 334](https://github.com/geerlingguy/windfall/pull/334)); the M4 reaches 211.
+- [x] RTX 3060 in the mini: connecting the dock while macOS runs, after `windfall-mac stop` ([Windfall PR 341](https://github.com/geerlingguy/windfall/pull/341)).
+- [x] **RTX PRO 6000 in the mini:** the Metal checks, llama.cpp, Geekbench 7 Metal (314685), vkQuake and Godot ([Windfall PR 349](https://github.com/geerlingguy/windfall/pull/349), [PR 351](https://github.com/geerlingguy/windfall/pull/351)).
+- [x] **RTX A2000 in the mini:** the same, with Geekbench 7 Metal at 77418 ([Windfall PR 358](https://github.com/geerlingguy/windfall/pull/358)), and Chess ([PR 363](https://github.com/geerlingguy/windfall/pull/363)). The driver accepts the RTX A4000 too, which is untested there.
+- [x] **DisplayPort on a Mac, and more than 60 Hz:** a second display on the RTX PRO 6000 at 1920x1080 and 60 Hz ([Windfall PR 354](https://github.com/geerlingguy/windfall/pull/354)), then 144 Hz: 133 new pictures a second with the Mac's own monitor off, and 142.7 in vkQuake straight to the monitor ([PR 356](https://github.com/geerlingguy/windfall/pull/356)). The RTX A2000's Mini DisplayPort works too.
+- [ ] The RTX 3060's DisplayPort outputs on a Mac, and DisplayPort and 1920x1080 at 60 Hz on the AMD cards ([Windfall issue 318](https://github.com/geerlingguy/windfall/issues/318)).
+- [ ] Sleep, restarts, unplugging a running card, and long runs ([Windfall issue 322](https://github.com/geerlingguy/windfall/issues/322)).
+- [x] Godot on the RTX 3060 in the mini went from 30 to 105 fps, against 100 on the M4 ([Windfall PR 316](https://github.com/geerlingguy/windfall/pull/316), [PR 326](https://github.com/geerlingguy/windfall/pull/326), [PR 284](https://github.com/geerlingguy/windfall/pull/284)). The card and the Mac no longer wait for each other in every frame.
+- [ ] The rest of the waiting in games, and the same changes checked on an AMD card ([Windfall issue 317](https://github.com/geerlingguy/windfall/issues/317)).
+- [ ] RX 580 and RX 460 in the mini: 3D, which needs a recording of the card from Linux, and their own monitors ([Windfall issue 318](https://github.com/geerlingguy/windfall/issues/318)).
+- [ ] RX 6700 XT in the mini: its own monitor, which Windfall can't use on a Mac yet ([Windfall issue 318](https://github.com/geerlingguy/windfall/issues/318)), and why it logs "VRAM is full" in Godot.
+- [x] RX 9070 XT in the Raspberry Pi 5: works since 2026-12-28 ([Windfall PR 247](https://github.com/geerlingguy/windfall/pull/247), [PR 285](https://github.com/geerlingguy/windfall/pull/285)).
 - [x] **The card hung once in Godot.** A shader that declares an image it never uses left another image's descriptor out, and read old memory in its place. Fixed in PR 260; ten fresh starts and all checks since then without a hang.
 - [x] **Speed up big games.** Godot's [third-person shooter demo](https://godotengine.org/asset-library/asset/2710) went from 27.5 to 58 fps at 1280x720 in a window (21 s run; the M4 reaches 100). The renderer's main thread is still the limit, not the card: it was busy 74% of the time, and comparing memory took 10%. Windfall PRs [264](https://github.com/geerlingguy/windfall/pull/264) and [270](https://github.com/geerlingguy/windfall/pull/270) bring it to 76 fps in runs that macOS doesn't hold to 60 Hz; full screen on the card's monitor gains nothing from the second.
 - [x] Godot's demo full screen on the card's own monitor: 48 to 72 fps by view, right picture. Start it on the mini with `~/windfall-test/godot-demo.command`. Its art and music are CC-BY 3.0, so a video needs credit.
 - [x] vkQuake's pauses in the first level load: 0.11 and 0.08 s, from 0.40 and 0.21 s (M4: 0.11 and 0.07 s). The 1.4 s seen on 2026-12-27 didn't come back.
 - [x] Three 3D apps on the card at once: the third one's renderer crashed when host memory ran out. Fixed in PR 258.
-- [ ] Games miss a few frames about every 5 s (55 to 105 ms) once a virtual display was made. This is macOS, not the card: its color service writes the main monitor's profile again and again, and the M4's own GPU has the same pauses. No setting of the virtual display that we tried avoids it. On 2026-12-28 they ended by themselves; measure again if they come back.
+- [ ] Every display stops for 50 to 67 ms about every 5 s, and games miss frames. This is macOS, not the card: it looks up color profiles again and again, and the M4's own GPU has the same pauses. The likely cause is that macOS remembers every virtual display Windfall ever made; [Windfall PR 368](https://github.com/geerlingguy/windfall/pull/368) (a draft, not tested on the mini yet) stops making new ones.
 - [ ] Compare tinygrad's own Mac driver (TinyGPU) with Windfall: Llama 3.2 3B and Qwen4 35B A3B. The port is written but hasn't run on the card. It needs the owner at the mini to swap the driver extensions.
 - [ ] Try the mini with no monitor on its own ports, only the one on the card.
-- [ ] Untested: sleep, 1920x1080 at 60 Hz and above, DisplayPort, and other cards ([Windfall issue 212](https://github.com/geerlingguy/windfall/issues/212)).
+- [ ] The whole desktop drawn by the card ([Windfall issue 319](https://github.com/geerlingguy/windfall/issues/319)). It works as a trial on the RTX 3060, RTX PRO 6000 and RTX A2000, until the next logout. Not tried on the AMD cards.
+- [ ] The card in every app's list of GPUs ([Windfall issue 320](https://github.com/geerlingguy/windfall/issues/320)), and Windfall with SIP on ([issue 321](https://github.com/geerlingguy/windfall/issues/321)).
 - [x] llama.cpp on the mini, card against M4: [docs/BENCHMARKS.md](docs/BENCHMARKS.md) and the charts. Earlier numbers are in [ai-benchmarks issue 67](https://github.com/geerlingguy/ai-benchmarks/issues/67).
 - [ ] Maybe a llama.cpp patch upstream, so that it doesn't assume Apple's GPUs on macOS (notes in the same issue).
 - [ ] When testing is over: `./windfall-mac uninstall` on the mini, then turn SIP (`csrutil enable` in Recovery) and FileVault back on.
