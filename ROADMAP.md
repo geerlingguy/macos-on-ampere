@@ -441,7 +441,7 @@ Each step below is ready to pick up; the files, reasons and checks are in docs/U
 - [ ] Mesa: the two llvmpipe changes, rebased on its `main`.
 - [ ] DarwinTV: imageblock size and 16-bit images, split out of Windfall's `air.patch`.
 - [x] Tidy the owner's pectin PRs: all of them are on pectin's `main` or replaced there ([list](docs/UPSTREAM.md#our-pectin-pull-requests)).
-- [x] Take in a newer Malum: `0befe54` ([#99](https://github.com/geerlingguy/macos-on-ampere/pull/99)), running since `navi-si-29`. Then `9e7ee66`, running since `malum-sync5-1`.
+- [x] Take in a newer Malum: `0befe54` ([#99](https://github.com/geerlingguy/macos-on-ampere/pull/99)), running since `navi-si-29`. Then `9e7ee66`, running since `malum-sync5-1`, and the emulation, trap census and thread request parts of `6f631a6`, since `malum-sync6-1`.
 - [ ] Drop the copies Malum now carries.
 - [ ] Ask Malum whether it wants the Altra target at all, before preparing that series.
 
