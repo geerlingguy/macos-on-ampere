@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""FEAT_FlagM fast path in the EL0 vector (malum-xlate/flagm_fast.S) and how inject_el1_shim.py installs it.
+"""FEAT_FlagM fast path in the EL0 vector (core/kernel/flagm_fast.S) and how inject_el1_shim.py installs it.
 
 The bare-metal test boots tests/flagm_fast_qemu.{S,c} on qemu-system-aarch64 -cpu cortex-a76 (no FEAT_FlagM,
 like the Pi): every FlagM encoding through the fast path and through the XNU stand-in, register
@@ -15,10 +15,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import source_tree  # noqa: E402
+
 TESTS = Path(__file__).resolve().parent
 REPO = TESTS.parent
-XLATE = REPO / "malum-xlate"
-sys.path.insert(0, str(XLATE))
+XLATE = source_tree.XLATE
 
 import inject_el1_shim as m  # noqa: E402
 
@@ -68,7 +70,7 @@ class TestLayout(unittest.TestCase):
     def test_abi_agrees_with_the_shim_and_the_kext(self) -> None:
         asm = (XLATE / "flagm_fast.S").read_text()
         shim = (XLATE / "malum_el1_shim.c").read_text()
-        header = (REPO / "malum-kext" / "trap_census.hpp").read_text()
+        header = (REPO / "malum-kext/trap_census.hpp").read_text()
         self.assertEqual(m.FLAGM_DEFSYMS["flagm_trap_abi"], _define(shim, "TRAP_ABI_VA"))
         for sym in ("ptov_table", "real_phys_size", "gphys_base", "gvirt_base"):
             self.assertEqual(m.FLAGM_DEFSYMS[f"flagm_{sym}"], m.CACHE_DEFSYMS[f"a76_{sym}"])
@@ -85,7 +87,8 @@ class TestLayout(unittest.TestCase):
         self.assertEqual(_equ(asm, "THREAD_TRANSLATED_OFF"), _define(shim, "VMA2_THREAD_TRANSLATED_OFF"))
         self.assertEqual(_equ(asm, "THREAD_BOUND_PROCESSOR_OFF"), _define(shim, "VMA2_THREAD_BOUND_PROCESSOR_OFF"))
         # Abi words: magic, record, flags, flagm_kept (the shim reads abi[3]).
-        self.assertEqual([_equ(asm, f"ABI_{n}_OFF") for n in ("MAGIC", "RECORD", "FLAGS", "KEPT")], [0, 8, 16, 24])
+        self.assertEqual([_equ(asm, f"ABI_{n}_OFF") for n in ("MAGIC", "RECORD", "FLAGS", "KEPT", "FRINT")],
+                         [0, 8, 16, 24, 8 * _define(shim, "TRAP_ABI_FRINT")])
         self.assertRegex(re.search(r"struct Abi \{(.*?)\n\};", header, re.S).group(1),
                          r"uint64_t flags;[^\n]*\n\s*uint64_t \*flagm_kept;")
         self.assertIn("(volatile uint64_t *)abi[3]", shim)
@@ -162,9 +165,9 @@ class TestInstall(unittest.TestCase):
         insns = [ln.split("\t", 2)[2].split("//")[0].strip() for ln in dis.splitlines()
                  if re.match(r"\s*[0-9a-f]+:\t[0-9a-f]{8} \t", ln)]
         fp = [i for i in insns if re.search(r"\b[qvdsbh]\d{1,2}\b", i)]
-        self.assertEqual(sorted({re.sub(r"q\d+", "qN", i) for i in fp}), ["ldr\tqN, [sp]", "str\tqN, [sp]"])
+        self.assertEqual(sorted({re.sub(r"q\d+", "qN", i) for i in fp}), ["ldr\tqN, [x7]", "str\tqN, [x7]"])
         self.assertEqual(len(fp), 64)
-        self.assertEqual([i for i in insns if "cpacr_el1" in i], ["mrs\tx0, cpacr_el1"])
+        self.assertEqual({i for i in insns if "cpacr_el1" in i}, {"mrs\tx0, cpacr_el1"})
         self.assertLess(insns.index("mrs\tx0, cpacr_el1"), min(insns.index(i) for i in fp))
         self.assertEqual([i for i in insns if re.search(r"\bmsr\t(fpcr|cpacr_el1)", i)], [])
 
@@ -179,13 +182,15 @@ class TestFastPathOnCortexA76(unittest.TestCase):
             subprocess.run(
                 ["aarch64-linux-gnu-gcc", "-ffreestanding", "-nostdlib", "-static", "-O2", "-Wall", "-Wextra",
                  "-Werror", "-mgeneral-regs-only", "-ffixed-x18", "-mstrict-align", "-fno-pic", "-no-pie", "-fno-stack-protector",
-                 "-march=armv8.2-a", "-I", str(XLATE), "-Wl,--build-id=none", "-Wl,--no-warn-rwx-segments",
+                 "-march=armv8.2-a", *XLATE.includes, "-Wl,--build-id=none", "-Wl,--no-warn-rwx-segments",
                  f"-Wl,-T,{ld}", str(TESTS / "flagm_fast_qemu.S"), str(TESTS / "flagm_fast_qemu.c"),
                  str(XLATE / "flagm_fast.S"), "-o", str(elf)],
                 check=True,
             )
             out = subprocess.run(
-                ["qemu-system-aarch64", "-M", "virt", "-cpu", "cortex-a76", "-m", "256", "-nographic",
+                # Memory up to 0x280002000, for code at the borders of the shared cache. Only what is touched is taken.
+                ["qemu-system-aarch64", "-M", "virt,memory-backend=ram", "-cpu", "cortex-a76", "-m", "9218M",
+                 "-object", "memory-backend-ram,id=ram,size=9218M,reserve=off", "-nographic",
                  "-no-reboot", "-kernel", str(elf)],
                 stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120,
             )

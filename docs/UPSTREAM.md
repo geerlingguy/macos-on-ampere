@@ -8,7 +8,7 @@ Compared on 2026-12-22 by reading the code; nothing was built or booted for this
 | Tree | Commit |
 |---|---|
 | This repo | `8b0510a` |
-| [Project Malum](https://github.com/Cam396/ProjectMalum) `main` | `f67b762`; the NVMe row was checked again at `0befe54`, where our copies came from then; they are at `9e7ee66` since 2026-12-26 (some at `e7290ca`) |
+| [Project Malum](https://github.com/Cam396/ProjectMalum) `main` | `f67b762`; the NVMe row was checked again at `0befe54`, where our copies came from then; they are at `9e7ee66` since 2026-12-26, the EL1 shim and its parts at `6f631a6` since 2026-12-30 (some files at `e7290ca`) |
 | [pectin](https://github.com/Cosmo/pectin) | `fe76fc6` |
 | [DarwinTV](https://github.com/elkir0/darwintv) | `be9fb79` (`tools/gpu/air` unchanged since our pin, `14c2b48`) |
 | [Windfall](https://github.com/geerlingguy/windfall) `master` | `6200219` |

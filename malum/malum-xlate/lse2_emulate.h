@@ -10,6 +10,9 @@
  * Left to XNU, which sends SIGBUS: accesses across 16 bytes (an Apple chip faults too), LDXR and STXR (the
  * reservation is gone after an exception), and memory that is not normal write-back.
  *
+ * Aligned LDAPUR and STLUR come here too when the page is not normal write-back (malum_el1_shim.c sends them): the
+ * kernel's alias of the page is cached, so only the user's address will do. LDAR and STLR work on such memory.
+ *
  * What a core without FEAT_LSE2 does wrong without a trap can't be repaired here: LDP and STP of 16 bytes and
  * unaligned LDR and STR are not guaranteed to be atomic. */
 #pragma once
@@ -17,6 +20,7 @@
 
 uint32_t malum_user_read(const void *va, uint64_t v[2], uint32_t pair);
 uint32_t malum_user_cas(void *va, uint64_t old[2], const uint64_t new_value[2], uint32_t pair);
+uint32_t malum_user_store(void *va, uint64_t value, uint32_t bytes);
 
 enum lse2_kind { /* LSE2_ADD on: opc of LDADD, LDCLR, LDEOR, LDSET, LDSMAX, LDSMIN, LDUMAX, LDUMIN, in this order */
                  LSE2_ADD,
@@ -39,6 +43,7 @@ struct lse2_access {
     uint32_t out;    /* register for the result (CAS: the new value) */
     uint32_t extend; /* LDAPURS: 2 sign-extends to 64 bits, 3 to 32 */
     uint64_t va;
+    uint64_t used; /* the same with the tag, for the signal */
 };
 
 static inline int lse2_decode(const arm_saved_state64_t *ss, uint32_t w, struct lse2_access *a) {
@@ -68,7 +73,7 @@ static inline int lse2_decode(const arm_saved_state64_t *ss, uint32_t w, struct 
     } else {
         return 0;
     }
-    a->va = get_reg_sp(ss, (w >> 5) & 31u) + (uint64_t)offset;
+    a->va = a->used = get_reg_sp(ss, (w >> 5) & 31u) + (uint64_t)offset;
     if ((a->va >> 55 & 1u) == 0ULL) a->va &= ~(0xffULL << 56); /* the tag */
     return 1;
 }
@@ -76,6 +81,12 @@ static inline int lse2_decode(const arm_saved_state64_t *ss, uint32_t w, struct 
 /* Unaligned, inside 16 aligned bytes, and a user address: a kernel address must not get to EL1's loads and stores. */
 static inline int lse2_inside(uint64_t va, uint32_t bytes) {
     return (va & (bytes - 1u)) != 0ULL && (va & 15u) + bytes <= 16u && va < (1ULL << 47);
+}
+
+/* Over the end of 16 aligned bytes. An Apple chip then raises the alignment fault before it looks at the page tables: it
+ * is the same for missing, protected and kernel memory (tried on an M1). */
+static inline int lse2_across(uint64_t va, uint32_t bytes) {
+    return (va & 15u) + bytes > 16u;
 }
 
 static inline uint64_t lse2_result(const struct lse2_access *a, uint64_t was, uint64_t operand,
@@ -134,6 +145,13 @@ static inline uint32_t lse2_user_cas(uint64_t va, uint64_t old[2], const uint64_
                                      uint32_t pair) {
     __asm__ volatile("msr pan, #0" ::: "memory");
     const uint32_t fault = malum_user_cas((void *)va, old, new_value, pair);
+    __asm__ volatile("msr pan, #1" ::: "memory");
+    return fault;
+}
+
+static inline uint32_t lse2_user_store(uint64_t va, uint64_t value, uint32_t bytes) {
+    __asm__ volatile("msr pan, #0" ::: "memory");
+    const uint32_t fault = malum_user_store((void *)va, value, bytes);
     __asm__ volatile("msr pan, #1" ::: "memory");
     return fault;
 }
@@ -203,23 +221,36 @@ int malum_lse2_align_fault(arm_saved_state64_t *ss, int *kr);
 int malum_lse2_align_fault(arm_saved_state64_t *ss, int *kr) {
     struct lse2_access a;
     uint32_t w = 0;
-    if (ss->flavor != 0x15u || (ss->cpsr & 0x1fu) != 0u || current_thread_translated() ||
-        ((lse2_copyin_t)VMA2_COPYIN_VA)(ss->pc, &w, 4u) != 0 || !lse2_decode(ss, w, &a) ||
-        !lse2_inside(a.va, a.bytes))
+    int plain = 0; /* an aligned LDAPUR or STLUR */
+    if (ss->flavor == 0x15u && (ss->cpsr & 0x1fu) == 0u &&
+        ((lse2_copyin_t)VMA2_COPYIN_VA)(ss->pc, &w, 4u) == 0 && lse2_decode(ss, w, &a))
+        plain = (w & 0x3f200c00u) == 0x19000000u && (a.va & (a.bytes - 1u)) == 0ULL && a.va < (1ULL << 47);
+    else
+        a.bytes = 0u;
+    if (!plain && (a.bytes == 0u || current_thread_translated() || !lse2_inside(a.va, a.bytes)))
         return ((lse2_align_fault_t)VMA2_ALIGN_FAULT_VA)(ss, kr);
 
     const uint32_t store = a.kind != LSE2_LOAD;
     const uint64_t par = lse2_probe(a.va, (int)store);
     if ((par & 1ULL) != 0ULL) {
-        /* Not mapped, read-only or copy-on-write: what the instruction would have met on an Apple chip. */
-        (void)raise_el0_dabt(ss, a.va, par, store);
-        ((lse2_user_abort_t)VMA2_USER_ABORT_VA)(ss, ss->esr, a.va, ss->esr & 0x3fu, store ? 3u : 1u);
+        /* Not mapped, read-only or copy-on-write: what the instruction would have met on an Apple chip. XNU takes the
+         * tag off to look the page up, and reports the address with it. */
+        (void)raise_el0_dabt(ss, a.used, par, store);
+        ((lse2_user_abort_t)VMA2_USER_ABORT_VA)(ss, ss->esr, a.used, ss->esr & 0x3fu, store ? 3u : 1u);
         return 0;
     }
-    if (!lse2_usable(par)) return ((lse2_align_fault_t)VMA2_ALIGN_FAULT_VA)(ss, kr);
-
     uint64_t was = 0;
-    if (!lse2_access(&a, get_reg(ss, a.in), get_reg(ss, a.out), &was)) return 0;
+    if (plain) {
+        /* If the page has become write-back since, or goes away now, the instruction runs again. */
+        if (lse2_usable(par)) return 0;
+        uint64_t v[2];
+        if (store ? lse2_user_store(a.va, get_reg(ss, a.in), a.bytes) : lse2_user_read(a.va & ~7ULL, v, 0u))
+            return 0;
+        if (!store) was = v[0] << (64u - 8u * a.bytes - 8u * (uint32_t)(a.va & 7u)) >> (64u - 8u * a.bytes);
+    } else {
+        if (!lse2_usable(par)) return ((lse2_align_fault_t)VMA2_ALIGN_FAULT_VA)(ss, kr);
+        if (!lse2_access(&a, get_reg(ss, a.in), get_reg(ss, a.out), &was)) return 0;
+    }
     if (a.extend != 0u) {
         const uint32_t up = 64u - 8u * a.bytes;
         was = (uint64_t)((int64_t)(was << up) >> up);
