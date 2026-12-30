@@ -348,15 +348,15 @@ class TestCpus(unittest.TestCase):
             self.assertEqual([(i & ~0xFC00, (i >> 10 & 63) + 1) for i in (old, new)],
                              [(old & ~0xFC00, 12), (old & ~0xFC00, 5)])
 
-    def test_malloc_gets_16_slots_above_63(self) -> None:
+    def test_malloc_gets_8_slots_above_63(self) -> None:
         kc = bytes(fake_cpu_kernel())
         word = lambda out, va: struct.unpack_from("<I", out, va - xnu_cpus.BASE)[0]
         at63, at64 = xnu_cpus.patch_cpus(kc, 63), xnu_cpus.patch_cpus(kc, 64)
         for va, old, new in xnu_cpus.SLOT_PATCHES:
             self.assertEqual((word(at63, va), word(at64, va)), (old, new))
-        for _, _, insn in xnu_cpus.SLOT_PATCHES[:2]:  # bfi wD, wD, #12, #4: 16 clusters, from the CPU number itself
+        for _, _, insn in xnu_cpus.SLOT_PATCHES[:2]:  # bfi wD, wD, #12, #3: 8 clusters, from the CPU number itself
             rd = insn & 31
-            self.assertEqual(insn, 0x33000000 | (32 - 12) << 16 | (4 - 1) << 10 | rd << 5 | rd)
+            self.assertEqual(insn, 0x33000000 | (32 - 12) << 16 | (3 - 1) << 10 | rd << 5 | rd)
         self.assertEqual(xnu_cpus.SLOT_PATCHES[2][2] >> 5 & 0xFFFF, xnu_cpus.MALLOC_SLOTS)
 
     def test_rejects_a_changed_site(self) -> None:
