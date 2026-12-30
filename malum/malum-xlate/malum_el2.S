@@ -196,6 +196,15 @@ el2_secondary_trampoline:
 .global enter_el1_kernel
 enter_el1_kernel:
     /* x0 = entry_pa, x1 = x0_arg */
+#ifdef MALUM_EL2_PMU             /* for measurements only: programs may use this CPU's performance counters */
+    mrs x2, pmcr_el0
+    ubfx x3, x2, #11, #5         /* all of the counters for EL1 and EL0, no traps */
+    msr mdcr_el2, x3
+    mov x2, #0x47                /* PMCR: long cycle counter, reset, enable */
+    msr pmcr_el0, x2
+    mov x2, #0xf
+    msr pmuserenr_el0, x2
+#endif
     msr elr_el2, x0
     mov x0, #0x3c5        /* EL1h, DAIF masked */
     msr spsr_el2, x0

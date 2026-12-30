@@ -284,6 +284,8 @@ def build_stub(work: Path, watch: bool = False, cpus: int = 1, split: int | None
     # Rosetta 2's exec gate (Malum's malum_pack.py has it on). Off here: x86_64 execs hang on the Altra (sync2-1..3).
     if os.environ.get("MALUM_EL2_ROSETTA_AIDR", "0") != "0":
         defs += ["-DMALUM_ROSETTA_AIDR"]
+    if os.environ.get("MALUM_EL2_PMU", "0") != "0":  # programs may read the performance counters: for measurements only
+        defs += ["-DMALUM_EL2_PMU"]
     subprocess.run(
         ["aarch64-linux-gnu-gcc", "-ffreestanding", "-nostdlib", "-static", "-no-pie", "-Os", "-Wall", "-Wextra",
          "-Werror", "-mcpu=cortex-a76", "-DTARGET_ALTRA", *defs, "-Wl,--build-id=none",
