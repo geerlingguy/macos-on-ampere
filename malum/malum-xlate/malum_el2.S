@@ -169,7 +169,13 @@ el2_secondary_trampoline:
     adr  x1, el2_vectors
     msr  vbar_el2, x1
     isb
-    bl   el2_secondary_main
+    adrp x1, el2_mmu_ready
+    ldr  x1, [x1, :lo12:el2_mmu_ready]
+    cbz  x1, 7f
+    mov  x19, x0
+    bl   el2_mmu_on
+    mov  x0, x19
+7:  bl   el2_secondary_main
 8:  wfe
     b 8b
 #else
@@ -201,6 +207,30 @@ enter_el1_kernel:
     eret
 
 #ifdef TARGET_ALTRA
+/* Turns on this CPU's EL2 MMU and caches with el2_pt (malum_el2.c). Uses only x9 and x10, no memory. */
+.global el2_mmu_on
+.hidden el2_mmu_on
+el2_mmu_on:
+    mov  x9, #0x04ff             /* MAIR: 0 = write-back, 1 = Device-nGnRE */
+    msr  mair_el2, x9
+    movz x9, #0x3510             /* 48-bit addresses, 4 KiB pages, write-back inner shareable walks */
+    movk x9, #0x8085, lsl #16    /* 48-bit output, and the bits that are always 1 */
+    msr  tcr_el2, x9
+    adrp x9, el2_pt
+    add  x9, x9, :lo12:el2_pt
+    msr  ttbr0_el2, x9
+    dsb  sy
+    isb
+    tlbi alle2
+    dsb  sy
+    isb
+    mrs  x9, sctlr_el2
+    mov  x10, #0x1005            /* I, C, M */
+    orr  x9, x9, x10
+    msr  sctlr_el2, x9
+    isb
+    ret
+
 .section .bss
 .balign 16
     .space 16384

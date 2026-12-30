@@ -937,6 +937,75 @@ static void el2_vgic_start(void) {
     __asm__ volatile("msr hcr_el2, %0\ndsb sy\nisb" ::"r"(v | HCR_IMO | HCR_FMO));
 }
 
+/* EL2's own page tables, one to one, and its data cache.
+ *
+ * The loader enters with the MMU off, so every load and store of the stub went to DRAM: saving and restoring the
+ * registers alone cost microseconds in each trap, and every SGI traps once on the CPU that sends it and once on the
+ * one that takes it. Mapped are the memory XNU gets, with the stub in front of it, as XNU maps it too, and the UART
+ * and the GIC as device memory; nothing else, so EL2 can't read firmware memory ahead of time. */
+#define EL2_PT_POOL 20u
+#define PT_VALID 1ULL
+#define PT_TABLE 3ULL
+#define PT_NORMAL ((1ULL << 10) | (3ULL << 8) | (1ULL << 6))               /* AF, inner shareable, MAIR index 0 */
+#define PT_DEVICE ((1ULL << 54) | (1ULL << 10) | (1ULL << 6) | (1ULL << 2)) /* XN, AF, MAIR index 1 */
+#define PT_ADDR 0x0000fffffffff000ULL
+__attribute__((aligned(4096), visibility("hidden"))) uint64_t el2_pt[EL2_PT_POOL][512];
+__attribute__((visibility("hidden"))) uint64_t el2_mmu_ready; /* read by each CPU before its MMU is on */
+static uint32_t g_pt_used;
+
+/* Maps [pa, end) with 1 GiB, 2 MiB or 4 KiB entries. Returns 0 when the pool is empty or something is there already. */
+static int el2_map(uint64_t pa, uint64_t end, uint64_t attr) {
+    pa &= ~0xfffULL;
+    end = (end + 0xfffULL) & ~0xfffULL;
+    while (pa < end) {
+        uint64_t *t = el2_pt[0];
+        for (uint32_t shift = 39u;; shift -= 9u) {
+            uint64_t *e = &t[(pa >> shift) & 511u];
+            const uint64_t size = 1ULL << shift;
+            if (shift <= 30u && (pa & (size - 1u)) == 0u && end - pa >= size && *e == 0u) {
+                *e = pa | attr | (shift == 12u ? PT_TABLE : PT_VALID);
+                pa += size;
+                break;
+            }
+            if (shift == 12u) return 0;
+            if (*e == 0u) {
+                if (g_pt_used == EL2_PT_POOL) return 0;
+                *e = (uint64_t)(uintptr_t)el2_pt[g_pt_used++] | PT_TABLE;
+            } else if ((*e & 3u) != PT_TABLE) {
+                return 0;
+            }
+            t = (uint64_t *)(uintptr_t)(*e & PT_ADDR);
+        }
+    }
+    return 1;
+}
+
+__attribute__((visibility("hidden"))) extern char _start[], __bss_end[];
+__attribute__((visibility("hidden"))) extern void el2_mmu_on(void);
+
+/* On the boot CPU, before any other runs and with the MMU still off. */
+static void el2_mmu_start(void) {
+    const uint64_t stub = (uint64_t)(uintptr_t)_start, stub_end = (uint64_t)(uintptr_t)__bss_end;
+    for (uint32_t i = 0; i < EL2_PT_POOL; ++i)
+        for (uint32_t j = 0; j < 512u; ++j)
+            el2_pt[i][j] = 0ULL;
+    g_pt_used = 1u;
+    int ok = el2_map(stub, stub_end, PT_NORMAL);
+    /* The rest of the stub's region: boot_args and the kernel image are in XNU's memory. */
+    ok = ok && stub_end <= g_ram_start && el2_map(g_ram_start, g_ram_end, PT_NORMAL);
+    ok = ok && el2_map(UART_BASE, UART_BASE + 0x1000u, PT_DEVICE) &&
+         el2_map(g_handoff.gicd_pa, g_handoff.gicd_pa + 0x10000u, PT_DEVICE) &&
+         el2_map(g_handoff.gicr_pa, g_handoff.gicr_pa + g_handoff.gicr_size, PT_DEVICE);
+    el2_mmu_ready = ok ? 1u : 0u;
+    __asm__ volatile("dsb sy" ::: "memory");
+    /* No line of the stub may stay in a cache with what it held before. */
+    for (uint64_t p = stub & ~63ULL; p < stub_end; p += 64u)
+        __asm__ volatile("dc civac, %0" ::"r"(p) : "memory");
+    __asm__ volatile("dsb sy" ::: "memory");
+    if (ok) el2_mmu_on();
+    el2_print_reg(ok ? "caches on, page tables used" : "caches stay off, page tables used", g_pt_used);
+}
+
 static void el2_vgic_inject(uint64_t intid) {
     /* XNU sets GICR_IGROUPR0 to 0x81ffffff: INTIDs 25-30 are Group 0, the rest Group 1. */
     uint64_t lr = LR_PENDING | ((uint64_t)GIC_PRIORITY << 48) | intid;
@@ -1259,6 +1328,7 @@ void el2_main(void) {
     el2_print_reg("kernel entry", KERNEL_ENTRY_PA);
     el2_print_reg("boot_args", BOOT_ARGS_PA);
     el2_vgic_start();
+    el2_mmu_start();
 #ifdef MALUM_EL2_WATCHDOG
     g_cpu_entry[self] = KERNEL_ENTRY_PA; /* marks it as running */
     g_watchdog_cpu = WATCHDOG_CPU; /* from pack_altra.py: some redistributors may have no CPU */

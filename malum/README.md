@@ -7,7 +7,8 @@ The parts of [Project Malum](https://github.com/Cam396/ProjectMalum) this repo b
 
 | File | Status |
 |---|---|
-| `malum-xlate/malum_el2.c`, `malum-xlate/malum_el2.S` | Modified: `TARGET_ALTRA` added; Pi 5 and QEMU builds stay byte-identical. The Altra also gets Malum's page-sized TLB flushes (`tlb_pages.h`, off with boot-arg `malum_tlb_pages=0`) |
+| `malum-xlate/malum_el2.c`, `malum-xlate/malum_el2.S` | Modified: `TARGET_ALTRA` added; Pi 5 and QEMU builds stay byte-identical. The Altra also gets Malum's page-sized TLB flushes (`tlb_pages.h`, off with boot-arg `malum_tlb_pages=0`), and runs its own EL2 code with caches on (`el2_mmu_start`), because each interrupt goes through it |
+| `tests/el2_mmu_qemu.c`, `tests/test_el2_mmu.py` | New: the Altra stub with its page tables on QEMU's Neoverse N1, 4 CPUs sending each other interrupts |
 | `tests/test_el1_simd.py`, `tests/el0_simd_probe.c` | New: Malum's emulation of FJCVTZS, SHA-3 and FRINT32/64 on the saved registers (`el0_translate.h`, which the Altra uses unmodified) against exact models of the Arm pseudocode, on the host (natively, or under `qemu-aarch64`) and on macOS. Since Malum's `de956bf` nothing is skipped |
 | `malum-xlate/malum_handoff.h`, `malum-xlate/pack_altra.py`, `malum-xlate/xnu_cpus.py`, `malum-xlate/xnu_psets.py`, `tests/test_pack_altra.py` | New |
 | `tests/source_tree.py` | Modified: Malum's list of folders, reduced to our two |
