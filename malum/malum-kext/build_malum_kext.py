@@ -132,6 +132,7 @@ SOURCES = [
     "pcie2_diag_log.cpp",
     "freeze_probe.cpp",
     "trap_census.cpp",
+    "jit_code.cpp",
     "malum_pi5_entry.cpp",
 ]
 
