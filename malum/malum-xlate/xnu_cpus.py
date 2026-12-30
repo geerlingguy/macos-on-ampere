@@ -100,6 +100,17 @@ HINT_PATCHES = (
     (0xFFFFFE000A0AB55C, 0x12002D4B, 0x1200114B),  # ml_processor_register, cpu_tpidr_el0: and w11, w10, #0xfff -> #0x1f
 )
 
+# malloc keeps a list of free memory for each of 241 kinds of allocation and each CPU. Every program sets all of them up
+# when it starts (1.5 MB with 128 CPUs), and fork() locks and unlocks each. malloc_slots.h makes it keep them for each
+# CPU cluster instead. We have no clusters, so tell programs of 16 made-up ones: the count in the commpage, and the CPU
+# number modulo 16 in TPIDR_EL0 bits 12 to 19. The kernel keeps its single cluster.
+MALLOC_SLOTS = 16
+SLOT_PATCHES = (
+    (0xFFFFFE000A0AAA9C, 0x33141D09, 0x33140D29),  # ml_parse_cpu_topology: bfi w9, w8, #12, #8 -> bfi w9, w9, #12, #4
+    (0xFFFFFE000A0AB560, 0x33141D2B, 0x33140D6B),  # ml_processor_register: bfi w11, w9, #12, #8 -> bfi w11, w11, #12, #4
+    (0xFFFFFE000A0B6FD4, 0xB9432D08, 0x52800008 | MALLOC_SLOTS << 5),  # commpage_populate: ldr w8, [x8, #0x32c] -> mov w8, #16
+)
+
 
 def layout() -> dict[str, int]:
     """New VA of each array, sized for CAPACITY CPUs."""
@@ -182,5 +193,5 @@ def patch_cpus(kc: bytes, cpus: int = WINDOW_CPUS) -> bytes:
     out = bytearray(kc)
     move_arrays(out, layout(), CAPACITY)
     replace(out, CODE_PATCHES + (WINDOW_PATCHES if cpus > WINDOW_CPUS else ()) +
-            (HINT_PATCHES if cpus > HINT_CPUS else ()))
+            (HINT_PATCHES + SLOT_PATCHES if cpus > HINT_CPUS else ()))
     return bytes(out)

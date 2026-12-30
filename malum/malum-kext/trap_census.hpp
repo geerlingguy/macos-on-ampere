@@ -3,7 +3,7 @@
 /* Trap census: what the EL1 shim's undefined-instruction path is being asked to do, and by whom.
  *
  * The Cortex-A76 is an ARMv8.2 core. macOS 27 userland is built for ARMv8.3 and later cores, so some of its
- * instructions trap and malum-xlate/malum_el1_shim.c rewrites or emulates them. With malum_trapstat=1 the
+ * instructions trap and core/kernel/malum_el1_shim.c rewrites or emulates them. With malum_trapstat=1 the
  * shim calls record() for every trap it sees and this module counts them
  *   - by instruction class (classify()),
  *   - by what the shim did with the trap (Disp),
@@ -24,7 +24,7 @@ namespace malum::trap_census {
 /* First three words of the kext's RW region. The shim (which has no data of its own) reads them on every trap
  * and calls `record` when the magic matches and the pointer lies inside the kext's code. The magic keeps a
  * kernel built without the kext, where FairPlayIOKit's own data is still at that address, switched off.
- * Mirrored by TRAP_ABI_* in malum-xlate/malum_el1_shim.c; tests/test_trap_census.py checks the two agree. */
+ * Mirrored by TRAP_ABI_* in core/kernel/malum_el1_shim.c; tests/test_trap_census.py checks the two agree. */
 inline constexpr uint64_t kAbiMagic = 0x32534e4350415254ULL; /* "TRAPCNS2" */
 /* flags: rewrite PAC instructions in libcorecrypto's pages too (pac_rewrite_policy()). */
 inline constexpr uint64_t kFlagCorecryptoRw = 1ULL;
@@ -54,26 +54,41 @@ constexpr uint32_t rosetta_cpu(uint64_t flags) noexcept {
 /* Slots of the flagm_kept table: physical addresses (| 1) of FlagM sites the shim has seen and kept. */
 inline constexpr uint32_t kFlagmKeptSlots = 16384u;
 using RecordFn = void (*)(uint64_t pc, uint32_t insn, uint32_t disp, uint32_t detail);
+/* Where pa is in it: flagm_kept_slot() in the shim, KEPT_SLOT_MASK in flagm_fast.S. */
+constexpr uint32_t kept_slot(uint64_t pa) noexcept {
+    return static_cast<uint32_t>((pa >> 2) ^ (pa >> 16)) & (kFlagmKeptSlots - 1u);
+}
+/* The dyld shared cache of arm64 programs (XNU: SHARED_REGION_BASE_ARM64, SHARED_REGION_SIZE_ARM64) */
+constexpr bool in_shared_cache(uint64_t pc) noexcept {
+    return pc - 0x180000000ULL < 0x100000000ULL;
+}
+using FrintFn = bool (*)(uint64_t pc, uint64_t pa, uint64_t kva) noexcept;
 struct Abi {
     uint64_t magic;
-    RecordFn record; /* nullptr until start() has enabled the census */
-    uint64_t flags;  /* set once by configure_shim(), before userland runs */
-    uint64_t *flagm_kept; /* kFlagmKeptSlots words, or nullptr; set before kFlagFlagmNop */
-    uint64_t reserved[4];
+    RecordFn record;      /* nullptr until start() has enabled the census */
+    uint64_t flags;       /* set once by configure_shim(), before userland runs */
+    uint64_t *flagm_kept; /* kFlagmKeptSlots words, or nullptr; set before kFlagFlagmNop and frint */
+    uint64_t t1_hvc_logs; /* EL1 gate for MALUM_HVC_EL0_TIER1 (capped at 12 boot logs) */
+    FrintFn frint;        /* jit_code::replace_frint, or nullptr */
+    uint64_t reserved[2];
     /* Interrupts. EL2 writes no_relay before XNU starts (and clears it if a later CPU needs the relay), so it
-     * has a cache line that nothing in EL1 writes. sleh_irq counts every interrupt entry in irqs. */
+     * has a cache line that nothing in EL1 writes. sleh_irq counts every interrupt entry in irqs, with one
+     * 64-byte cache line per CPU to avoid 4-core false sharing. */
     uint64_t no_relay;
     uint64_t no_relay_line[7];
-    uint64_t irqs[4]; /* TRAP_ABI_IRQ_CPUS */
+    uint64_t irqs[4][8]; /* TRAP_ABI_IRQ_CPUS x TRAP_ABI_IRQ_STRIDE (64B per CPU) */
 };
 
 /* Trap fast-path policy from malum_flagm_patch, a bit mask; absent = kFlagmPatchDefault, 0 = all off:
- *   1  emulate in the EL0 vector (malum-xlate/flagm_fast.S) the traps it can do without XNU: CFINV RMIF SETF8
+ *   1  emulate in the EL0 vector (core/kernel/flagm_fast.S) the traps it can do without XNU: CFINV RMIF SETF8
  *      SETF16 AXFLAG XAFLAG (Rosetta 2) and FJCVTZS FRINT32Z/32X/64Z/64X (JavaScript JITs)
  *   2  replace each FlagM instruction whose flags are dead by a NOP the first time it traps
- *      (malum-xlate/flagm_sites.h)
+ *      (core/kernel/flagm_sites.h)
+ *   4  replace each FRINT32Z in what JavaScriptCore generates in Apple's programs by a SCVTF (frint_site.h,
+ *      jit_code.hpp)
  * Other bits are ignored. */
-inline constexpr uint32_t kFlagmPatchDefault = 3u;
+inline constexpr uint32_t kFlagmPatchDefault = 7u;
+inline constexpr uint32_t kFlagmPatchFrint = 4u;
 constexpr uint32_t flagm_patch_arg(bool has_arg, uint32_t arg) noexcept {
     return has_arg ? arg : kFlagmPatchDefault;
 }
@@ -185,10 +200,10 @@ constexpr bool is(uint32_t w, uint32_t mask, uint32_t match) noexcept {
 /* Class of one A64 instruction word. Encodings are from the Arm A-profile A64 instruction set tables;
  * tests/trap_census_driver.cpp holds an assembled sample of every class. */
 constexpr Insn classify(uint32_t w) noexcept {
-    /* What the shim's own rewrites leave behind: NOP, RET, ISB, BLR/BR Xn, MOV Xt,XZR, MRS CNTVCT/CNTPCT. */
+    /* What our own rewrites leave behind: NOP, RET, ISB, BLR/BR Xn, MOV Xt,XZR, MRS CNTVCT/CNTPCT, SCVTF Dd,Wn. */
     if (w == 0xd503201fu || w == 0xd65f03c0u || w == 0xd5033fdfu || is(w, 0xfffffc1fu, 0xd63f0000u) ||
         is(w, 0xfffffc1fu, 0xd61f0000u) || is(w, 0xffffffe0u, 0xaa1f03e0u) ||
-        is(w, 0xffffffe0u, 0xd53be040u) || is(w, 0xffffffe0u, 0xd53be020u))
+        is(w, 0xffffffe0u, 0xd53be040u) || is(w, 0xffffffe0u, 0xd53be020u) || is(w, 0xfffffc00u, 0x1e620000u))
         return Insn::kNative;
     if (is(w, 0xffff0000u, 0u)) return Insn::kUdf;
     if (is(w, 0xfffff800u, 0x00201000u)) return Insn::kApple;

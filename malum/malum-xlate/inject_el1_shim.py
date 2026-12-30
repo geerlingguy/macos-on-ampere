@@ -318,8 +318,9 @@ CS_EXIT_ORIG = (
 )
 
 
-# -fno-ipa-cp: Ubuntu's gcc 15.2 makes the shim 128 bytes too big for its slot without it
-ROSETTA_TIMEBASE_FLAGS = ("-DMALUM_ROSETTA_TIMEBASE", "-fno-ipa-cp", f"-Wl,--defsym=cs_validate_page_exit_next={CS_EXIT_VA + 4:#x}")
+# Two flags for size: with Ubuntu's gcc 15.2 the shim is 440 bytes too big for its slot without the --param
+ROSETTA_TIMEBASE_FLAGS = ("-DMALUM_ROSETTA_TIMEBASE", "-fno-ipa-cp", "--param=max-inline-insns-single=40",
+                          f"-Wl,--defsym=cs_validate_page_exit_next={CS_EXIT_VA + 4:#x}")
 
 
 def ensure_rosetta_timebase(kc: bytearray, syms: dict[str, int], *, allow_already_patched: bool = False) -> bool:
@@ -927,6 +928,28 @@ def ensure_image4_gate(
     return not ours
 
 
+# _darwin_el2_entangle_nonce answers EAGAIN while IOAESAccelerator, which the Pi does not have, is missing. XNU's
+# sysctl calls a handler again for as long as it answers EAGAIN, so one request for a nonce proposal (mobileassetd
+# makes one when it has mounted an update) kept a core busy in the kernel for good and filled the serial log. It
+# answers ENOSYS instead, as AppleImage4 does for chips that cannot entangle. The request still fails: no nonce is made.
+IMAGE4_ENTANGLE_FN = (0xFFFFFE0008451E54, (0xD503245F, 0xD503237F))  # bti c; pacibsp
+IMAGE4_NO_AES_VA = 0xFFFFFE0008451F94
+IMAGE4_NO_AES_ORIG = (0x52800473, 0xF90003F3)  # mov w19, #EAGAIN; str x19, [sp] (for the log line)
+IMAGE4_NO_AES_NEW = 0x528009D3  # mov w19, #ENOSYS
+
+
+def ensure_image4_no_aes(kc: bytearray, *, allow_already_patched: bool = False) -> bool:
+    """Make a nonce request without the AES accelerator fail for good. Returns True if newly patched."""
+    fn, words = IMAGE4_ENTANGLE_FN
+    first, log = (rd32(kc, IMAGE4_NO_AES_VA + 4 * i) for i in range(2))
+    done = allow_already_patched and first == IMAGE4_NO_AES_NEW
+    if (struct.unpack_from("<2I", kc, off(fn)) != words or log != IMAGE4_NO_AES_ORIG[1]
+            or not (done or first == IMAGE4_NO_AES_ORIG[0])):
+        raise RuntimeError(f"unexpected nonce code at {IMAGE4_NO_AES_VA:#x}: {first:#010x} {log:#010x}")
+    wr32(kc, IMAGE4_NO_AES_VA, IMAGE4_NO_AES_NEW)
+    return not done
+
+
 def parse_csr_config(spec: str, *, allow_kernel_debugger: bool = False) -> int:
     """Parse a CSR value from a preset name, integer literal, or flag list."""
     raw = spec.strip()
@@ -1064,6 +1087,14 @@ def one_time_patches(
     # AES keyed by a fixed UID baked into hw_crypt.S, so keybag protection is not device-unique
     patch(HW_CRYPT_VA, 0xD503245F, struct.unpack(f"<{len(hw_crypt) // 4}I", hw_crypt))
     patch(halt_va, 0xD503237F, HALT_PSCI)  # pacibsp
+    # filt_wlupdate(): dispatch_sync()'s guess of a queue's owner (fflags 0x200) is taken even beside a
+    # request for a thread. The thread then comes, is given no event and leaves, and the waiters hang.
+    # Take the guess only when nothing was asked for: request state (+0xb3) and its QoS (+0xb6) both 0.
+    for va, expect in ((0xFFFFFE000A49EFB0, 0x3942CE88), (0xFFFFFE000A49EFB8, 0x54000721),
+                       (0xFFFFFE000A49EFBC, 0xF8498288), (0xFFFFFE000A49EFC0, 0xF100011F)):
+        if (got := rd32(kc, va)) != expect:
+            raise RuntimeError(f"unexpected instruction at {va:#x}: {got:#010x} != {expect:#010x}")
+    patch(0xFFFFFE000A49EFB4, 0x7100151F, (0x3942DA8A, 0x2A0A0108, 0x35FFFCA8, 0x14000039))
     # AppleFairplayTextCrypter::start -> false instead of a 30 s FairPlayIOKit wait per IOResources pass
     ensure_text_crypter_stub(kc)
     ensure_translated_impdef_inline(kc)
@@ -1168,6 +1199,9 @@ def main(argv: list[str] | None = None) -> None:
     print(f"[EL1-SHIM] AppleImage4 start: {len(gate_code)} B @ {IMAGE4_GATE_VA:#x}, call "
           f"{'newly patched' if gate_new else 'already patched'}, no wait for IOAESAccelerator "
           "(malum_image4_wait=1 brings it back)")
+    aes_new = ensure_image4_no_aes(kc, allow_already_patched=args.reinject)
+    print(f"[EL1-SHIM] AppleImage4 nonces without IOAESAccelerator @ {IMAGE4_NO_AES_VA:#x}: ENOSYS, "
+          f"{'newly patched' if aes_new else 'already patched'}")
 
     tmp = args.kc_out.with_name(args.kc_out.name + ".tmp")
     tmp.write_bytes(kc)

@@ -2,18 +2,21 @@
 
 The parts of [Project Malum](https://github.com/Cam396/ProjectMalum) this repo builds, plus the Altra target. What went upstream, and what still could, is in [docs/UPSTREAM.md](../docs/UPSTREAM.md).
 
-- **Source:** `9e7ee66` on Malum's `main` (2026-12-25), imported byte for byte in its own commit, at the same relative paths. Files Malum has since replaced or deleted, which the Altra still uses, stay at `e7290ca` (2026-12-15), as the table says.
+- **Source:** `9e7ee66` on Malum's `main` (2026-12-25), imported byte for byte in its own commit, at the same relative paths. The EL1 shim with its parts, the trap census, the FRINT32Z code, the KPI table and their tests are at `6f631a6` (2026-12-29); Malum has moved them to `core/` and `drivers/`, ours stay where they were. Files Malum has since replaced or deleted, which the Altra still uses, stay at `e7290ca` (2026-12-15), as the table says.
 - **License:** MIT, © 2026 cam396 ([LICENSE](LICENSE)). Our additions here are MIT too.
 
 | File | Status |
 |---|---|
-| `malum-xlate/malum_el2.c`, `malum-xlate/malum_el2.S` | Modified: `TARGET_ALTRA` added; Pi 5 and QEMU builds stay byte-identical. The Altra also gets Malum's page-sized TLB flushes (`tlb_pages.h`, off with boot-arg `malum_tlb_pages=0`) |
+| `malum-xlate/malum_el2.c`, `malum-xlate/malum_el2.S` | Modified: `TARGET_ALTRA` added; Pi 5 and QEMU builds stay byte-identical. The Altra also gets Malum's page-sized TLB flushes (`tlb_pages.h`, off with boot-arg `malum_tlb_pages=0`), and runs its own EL2 code with caches on (`el2_mmu_start`), because each interrupt goes through it |
+| `tests/el2_mmu_qemu.c`, `tests/test_el2_mmu.py` | New: the Altra stub with its page tables on QEMU's Neoverse N1, 4 CPUs sending each other interrupts |
 | `tests/test_el1_simd.py`, `tests/el0_simd_probe.c` | New: Malum's emulation of FJCVTZS, SHA-3 and FRINT32/64 on the saved registers (`el0_translate.h`, which the Altra uses unmodified) against exact models of the Arm pseudocode, on the host (natively, or under `qemu-aarch64`) and on macOS. Since Malum's `de956bf` nothing is skipped |
 | `malum-xlate/malum_handoff.h`, `malum-xlate/pack_altra.py`, `malum-xlate/xnu_cpus.py`, `malum-xlate/xnu_psets.py`, `tests/test_pack_altra.py` | New |
+| `tests/source_tree.py` | Modified: Malum's list of folders, reduced to our two |
+| `tests/test_flagm_fast.py`, `tests/test_frint_site.py`, `tests/test_trap_census.py` | Modified: only the paths |
 | `malum-xlate/xnu_ticket.py` | New: ticket locks for 128 CPUs, by YeetTeamYT ([#150](https://github.com/geerlingguy/macos-on-ampere/pull/150)) |
 | `tests/ticket_locks.c`, `tests/test_ticket_locks.py` | New: runs the kernel image's own lock functions with that patch, on arm64 with `MALUM_KERNELCACHE=PATH` (`vma2_arm64_e.img`), else skipped |
 | `malum-xlate/malum_el1_shim.c`, `malum-xlate/inject_el1_shim.py` | Modified: `--rosetta-timebase` added, which fits Rosetta 2's runtime to the Altra's 25 MHz counter as its pages are read in ([docs/ROSETTA.md](../docs/ROSETTA.md)). Without it the shim stays byte-identical |
-| `malum-xlate/rosetta_timebase.h`, `tests/test_rosetta_timebase.c`, `tests/test_rosetta_timebase.py` | New |
+| `malum-xlate/malloc_slots.h`, `malum-xlate/rosetta_timebase.h`, `tests/test_rosetta_timebase.c`, `tests/test_rosetta_timebase.py` | New |
 | `malum-kext/nvme_bcm2712.cpp`, `malum-kext/malum_pi5_entry.cpp`, `malum-kext/malum_platform.hpp` | Modified: `TARGET_ALTRA` added. It builds only the NVMe driver. Malum's driver has our command slots and `malum_nvme_pollers` since its #38 and #39; what is ours is finding the drive through ECAM, the SMMU and serial checks, No Snoop off instead of cache maintenance, no mapping of a request's buffer while the DMA is coherent (so the 4-byte alignment that NVMe wants is checked on the physical address), no completion interrupt (`malum_nvme_irq` is the Pi 5's), and the serial check before the drive gets any memory. The entry also answers `boot_device.cpp`'s question about a network disk (no), and sets the trap census' shim flags, which Malum's EL1 shim reads. Pi 5 objects stay byte-identical |
 | `malum-kext/build_malum_kext.py` | Modified: `--altra` added, which builds the Altra's sources plus Malum's NVMe SMART, boot device, OSMetaClass lock, trap census and status ones, skips the Pi 5's `halt_all_cpus` hook, and points the `sysctl_hv_vmm_present` one at `sysinfo_altra.cpp` instead of Bluetooth |
 | `malum-kext/apple_usb_patches.py` | Modified: `altra` option, which skips the Pi 5's DMA and cache hooks |
@@ -40,7 +43,7 @@ The parts of [Project Malum](https://github.com/Cam396/ProjectMalum) this repo b
 | `tests/` for Malum's own code (FlagM, FP, NEP, LSE2, PAC keys, TLB, AppleImage4, NVMe, AOT supplement), `tests/pi/`, `malum-xlate/insncheck/flagmscan.c` | Unmodified; see [docs/ROSETTA.md](../docs/ROSETTA.md) for `tests/pi/` |
 | Everything else except this README | Unmodified |
 
-To see our changes to Malum's files, with the submodule (`git submodule update --init third_party/ProjectMalum`), which is pinned at the source commit above:
+To see our changes to Malum's files, with the submodule (`git submodule update --init third_party/ProjectMalum`), which is pinned at `9e7ee66`; for the files at `6f631a6`, compare with `docs/moved-files.txt` there:
 
 ```bash
 for d in malum-xlate malum-kext; do

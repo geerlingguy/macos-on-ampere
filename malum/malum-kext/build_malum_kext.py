@@ -132,6 +132,7 @@ SOURCES = [
     "pcie2_diag_log.cpp",
     "freeze_probe.cpp",
     "trap_census.cpp",
+    "jit_code.cpp",
     "malum_pi5_entry.cpp",
 ]
 
@@ -198,6 +199,7 @@ COMPACT_OPT_SOURCES: frozenset[str] = frozenset({
     "pcie2_diag_log.cpp",
     "freeze_probe.cpp",
     "trap_census.cpp",
+    "jit_code.cpp",
     "malum_pi5_entry.cpp",
     "eth_registry.cpp",
     "netdisk.cpp",
@@ -646,7 +648,7 @@ def main() -> None:
     args = ap.parse_args()
     sources = ["nvme_bcm2712.cpp", "usb_altra.cpp", "gpu_pci_altra.cpp", "i210_pci_altra.cpp", "eth_bnxt_altra.cpp", "eth_list_altra.cpp", "../windfall/kernel/windfall_accel.cpp", "iomfb_pi5.cpp", "graphics_altra.cpp",
                "sysinfo_altra.cpp", "malum_pi5_entry.cpp", "nvme_smart_uc.cpp", "boot_device.cpp", "osmetaclass_lock.cpp",
-               "trap_census.cpp", "status_bcm2712.cpp"] if args.altra else SOURCES
+               "trap_census.cpp", "jit_code.cpp", "status_bcm2712.cpp"] if args.altra else SOURCES
 
     if args.synthetic_kpi and not args.compile_only:
         raise SystemExit(

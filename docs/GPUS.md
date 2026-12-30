@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # GPUs for macOS on the Astra
 
-macOS on the Astra drives AMD Polaris cards (GCN 4, gfx8, display engine DCE 11.2) through pectin: `windfall-amdgpu` posts the card and starts it, the kext's `WindfallAccelerator` owns its ring, radeonsi draws WindowServer's frames, and `WindfallMetal.bundle` gives apps a Metal compute device. The RX 6700 XT (RDNA2), the Radeon PRO W7700 (RDNA3) and the RX 9070 XT (RDNA4) work the same way. Nvidia's RTX 3060 and RTX PRO 6000 Blackwell Max-Q use `windfall-nvidia` with Nvidia's signed firmware instead, and Mesa's NVK and Zink for the desktop. Nothing else (Vega, other RDNA cards, other Nvidia cards, Intel) has a driver here.
+macOS on the Astra drives AMD Polaris cards (GCN 4, gfx8, display engine DCE 11.2) through pectin: `windfall-amdgpu` posts the card and starts it, the kext's `WindfallAccelerator` owns its ring, radeonsi draws WindowServer's frames, and `WindfallMetal.bundle` gives apps a Metal compute device. The RX 6700 XT (RDNA2), the Radeon PRO W7700 (RDNA3) and the RX 9070 XT (RDNA4) work the same way. Nvidia's RTX 3060, RTX A2000, RTX A4000 and RTX PRO 6000 Blackwell Max-Q use `windfall-nvidia` with Nvidia's signed firmware instead, and Mesa's NVK and Zink for the desktop. Nothing else (Vega, other RDNA cards, other Nvidia cards, Intel) has a driver here.
 
 ## Status
 
@@ -20,6 +20,8 @@ macOS on the Astra drives AMD Polaris cards (GCN 4, gfx8, display engine DCE 11.
 | Radeon PRO W7700 16 GB | Navi 32 | `1002:7470` | **Tested on the Astra** | `navi32-mac-1` to `-5`: desktop on DisplayPort (passive HDMI adapter) and VGA, display modes, power management, Metal compute with textures, apps; [details](#radeon-pro-w7700-navi-32-bring-up) |
 | RX 9070 XT 16 GB | Navi 48 | `1002:7550` (`c0`) | **Tested on the Astra** | `navi48-mac-1` to `-4`: desktop on HDMI and VGA, display modes, power management, Metal compute with textures, apps; [details](#rx-9070-xt-navi-48-bring-up) |
 | Dell RTX 3060 12 GB | GA106 | `10de:2503` | **Tested on the Astra** | `nvidia-apps-3`, `nvidia-llama-4`, `nvidia-dp-1228-110526`: desktop on HDMI, DisplayPort (4K at 60 Hz) and VGA, Metal compute with textures, apps; [Windfall's notes](https://github.com/geerlingguy/windfall/blob/master/docs/nvidia-desktop.md) |
+| RTX A2000 12 GB | GA106 | `10de:2571` | **Tested on the Astra** | `rtxa2000-1` to `-3`: desktop on Mini DisplayPort (1080p at 60 Hz, through an HDMI adapter), Metal compute, apps, games, video encoding and decoding (H.264, HEVC). The desktop moves to another monitor on another port while macOS runs: 4K at 60 Hz with sound on an LG over DisplayPort |
+| RTX A4000 16 GB | GA104 | `10de:24b0` | **Tested on the Astra** | `rtxa4000-1` and `-2`: desktop on DisplayPort (1080p at 60 Hz, through an HDMI adapter) and VGA, Metal compute, apps, games, video encoding and decoding (H.264, HEVC). The desktop moves to another monitor on another port while macOS runs: 4K at 60 and 30 Hz with sound on an LG over DisplayPort |
 | RTX PRO 6000 Blackwell Max-Q 96 GB | GB202 | `10de:2bb4` | **Tested on the Astra** | `rtxpro6000-mac-1` to `-31`: desktop on DisplayPort (4K at 60 Hz, and smaller sizes that the card scales) and VGA, display modes, Metal compute with textures, apps, games. Video encoding and decoding (H.264, HEVC), power readings and sound (tested with silence only) need Windfall PRs [315](https://github.com/geerlingguy/windfall/pull/315), [323](https://github.com/geerlingguy/windfall/pull/323) and [324](https://github.com/geerlingguy/windfall/pull/324) |
 
 ## Should work
@@ -47,7 +49,7 @@ What could still differ from the RX 460, by card:
 |---|---|---|---|
 | Polaris 12 | RX 540, 550 (`699f:c7`), 540X, 550X, RX 640, Pro WX 2100 / 3100 / 3200, E9170 / E9171 | `6980`–`699f` | Its own firmware and golden registers, which pectin lacks |
 | Vega M | Intel Kaby Lake-G's Radeon RX Vega M | `694c` `694e` `694f` | Not a PCIe card |
-| Others | Tonga, Fiji, Vega, RDNA and later except the RX 6700 XT, the PRO W7700 and the RX 9070 XT; Nvidia except the RTX 3060 and the RTX PRO 6000 Blackwell; Intel | | No driver |
+| Others | Tonga, Fiji, Vega, RDNA and later except the RX 6700 XT, the PRO W7700 and the RX 9070 XT; Nvidia except the RTX 3060, the RTX A2000, the RTX A4000 and the RTX PRO 6000 Blackwell; Intel | | No driver |
 
 ## RX 6700 XT (Navi 22): bring-up
 

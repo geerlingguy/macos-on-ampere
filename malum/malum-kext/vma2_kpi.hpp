@@ -28,7 +28,8 @@ inline constexpr IOReturn kIOReturnBadArgument = static_cast<IOReturn>(0xe00002c
 inline constexpr IOReturn kIOReturnExclusiveAccess = static_cast<IOReturn>(0xe00002c5U);
 inline constexpr IOReturn kIOReturnUnsupported = static_cast<IOReturn>(0xe00002c7U);
 inline constexpr IOReturn kIOReturnIOError = static_cast<IOReturn>(0xe00002caU);
-inline constexpr IOReturn kIOReturnLockedWrite = static_cast<IOReturn>(0xe00002d3U);
+inline constexpr IOReturn kIOReturnNotWritable = static_cast<IOReturn>(0xe00002cfU);
+inline constexpr IOReturn kIOReturnLockedWrite = static_cast<IOReturn>(0xe00002c4U);
 inline constexpr IOReturn kIOReturnNotReady = static_cast<IOReturn>(0xe00002d8U);
 inline constexpr IOReturn kIOReturnOffline = static_cast<IOReturn>(0xe00002d9U);
 inline constexpr IOReturn kIOReturnNotOpen = static_cast<IOReturn>(0xe00002cdU);
@@ -219,6 +220,8 @@ void kpi_IOLog(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void kpi_IODelay(unsigned int microseconds);
 void kpi_IOSleep(unsigned int milliseconds);
 uintptr_t kpi_ml_io_map(uint64_t phys_addr, uint64_t size);
+uintptr_t kpi_io_map(uint64_t phys_addr, uint64_t size, uint32_t flags, uint32_t prot, uint32_t unmappable);
+uintptr_t kpi_ml_static_ptovirt(uint64_t paddr);
 void *kpi_IOMallocData(size_t size);
 void kpi_IOFreeData(void *address, size_t size);
 malum::IOLock *kpi_IOLockAlloc(void);
@@ -253,6 +256,7 @@ const malum::OSObject *kpi_IORegistryEntry_getProperty(const void *self, const c
 char *kpi_PE_boot_args(void);
 int kpi_PE_parse_boot_argn(const char *arg_string, void *arg_ptr, int max_len);
 void kpi_clock_get_uptime(uint64_t *result);
+void kpi_clock_get_calendar_microtime(unsigned long *secs, uint32_t *microsecs);
 void kpi_read_random(void *buffer, uint32_t bytes);
 void kpi_absolutetime_to_nanoseconds(uint64_t abstime, uint64_t *result);
 uint64_t kpi_mach_absolute_time(void);
@@ -341,6 +345,7 @@ void kpi_clock_initialize_calendar(void);
 malum::IORegistryEntry *kpi_IORegistryEntry_alloc(const malum::OSMetaClass *mc);
 bool kpi_IORegistryEntry_init(void *self, malum::OSDictionary *props);
 void kpi_IORegistryEntry_setName(void *self, const char *name, const malum::IORegistryPlane *plane);
+void kpi_IORegistryEntry_setLocation(void *self, const char *location, const malum::IORegistryPlane *plane);
 bool kpi_IORegistryEntry_setPropStr(void *self, const char *key, const char *val);
 bool kpi_IORegistryEntry_setPropU64(void *self, const char *key, uint64_t val, unsigned int bits);
 bool kpi_IORegistryEntry_setPropBool(void *self, const char *key, bool val);
@@ -392,6 +397,16 @@ void kpi_IOUserClient_setAsyncReference64(uint64_t *asyncRef, void *wakePort, ui
                                           uint64_t refcon, malum::task_t task);
 void kpi_ipc_port_release_send(void *port);
 int kpi_copyout(const void *kaddr, uint64_t uaddr, size_t nbytes);
+malum::task_t kpi_current_task(void);
+void *kpi_get_task_map(malum::task_t task);
+/* flavor and info: mach/vm_region.h; the region at or after *address. A kern_return_t, 0 for success. */
+int kpi_mach_vm_region(void *map, uint64_t *address, uint64_t *size, int flavor, void *info, uint32_t *count,
+                       void **object_name);
+int32_t kpi_proc_selfpid(void);
+void *kpi_proc_find(int32_t pid); /* with a reference, which kpi_proc_rele() gives back */
+int32_t kpi_proc_rele(void *proc);
+/* Whether the program is one of Apple's own (bsd/sys/codesign.h) */
+int kpi_csproc_get_platform_binary(void *proc);
 uint32_t kpi_kauth_getuid(void);
 void *kpi_kauth_cred_get(void);
 uint32_t kpi_kauth_cred_getuid(void *cred);
@@ -520,6 +535,8 @@ malum::errno_t kpi_ifnet_set_addrlen(malum::ifnet_t interface, uint8_t addrlen);
 malum::errno_t kpi_ifnet_set_hdrlen(malum::ifnet_t interface, uint8_t hdrlen);
 malum::errno_t kpi_ifnet_set_baudrate(malum::ifnet_t interface, uint64_t baudrate);
 malum::errno_t kpi_ifnet_set_lladdr(malum::ifnet_t interface, const void *lladdr, size_t lladdr_len);
+malum::errno_t kpi_ifnet_stat_increment(malum::ifnet_t interface,
+                                        const malum::ifnet_stat_increment_param *counts);
 malum::errno_t kpi_ifnet_stat_increment_out(malum::ifnet_t interface, uint64_t packets_out,
                                             uint64_t bytes_out, uint64_t errors_out);
 malum::errno_t kpi_ifnet_link_status_report(malum::ifnet_t interface, const void *buffer, size_t buffer_len);
@@ -890,7 +907,23 @@ inline void udelay(uint32_t us) noexcept {
 #endif
 }
 
+inline void cpu_cache_clean(void *vaddr, size_t len) noexcept {
+    if (len == 0u) return;
+#if defined(__aarch64__)
+    uintptr_t p = reinterpret_cast<uintptr_t>(vaddr) & ~63ULL;
+    const uintptr_t end = reinterpret_cast<uintptr_t>(vaddr) + len;
+    for (; p < end; p += 64) {
+        __asm__ volatile("dc cvac, %0" ::"r"(p) : "memory");
+    }
+    __asm__ volatile("dsb sy" ::: "memory");
+#else
+    (void)vaddr;
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+#endif
+}
+
 inline void cpu_cache_clean_inv(void *vaddr, size_t len) noexcept {
+    if (len == 0u) return;
 #if defined(__aarch64__)
     uintptr_t p = reinterpret_cast<uintptr_t>(vaddr) & ~63ULL;
     const uintptr_t end = reinterpret_cast<uintptr_t>(vaddr) + len;
@@ -933,7 +966,11 @@ inline void complete_storage(IOStorageCompletion *completion, IOReturn status,
     }
 }
 
-/* Device-nGnRnE MMIO region backed by XNU ml_io_map() */
+inline constexpr uint32_t kVmWimgIo = 0x07u;     /* ARM64 MAIR AttrIndx 3 = 0x00 (Device-nGnRnE) */
+inline constexpr uint32_t kVmWimgPosted = 0x27u; /* ARM64 MAIR AttrIndx 5 = 0x04 (Device-nGnRE) */
+inline constexpr uint32_t kVmProtReadWrite = 0x03u;
+
+/* Device-nGnRnE (map) or Device-nGnRE (map_posted) MMIO region backed by XNU ml_io_map/io_map. */
 class MmioRegion {
   public:
     bool map(uint64_t phys, size_t size) noexcept {
@@ -941,6 +978,18 @@ class MmioRegion {
         const uint64_t offset = phys - page_base;
         const size_t map_len = (offset + size + kHostPageSize - 1u) & ~(kHostPageSize - 1u);
         const uintptr_t va = kpi_ml_io_map(page_base, map_len);
+        if (va == 0) return false;
+        base_ = reinterpret_cast<volatile uint8_t *>(va + offset);
+        size_ = size;
+        return true;
+    }
+
+    /* Map as ARM64 Device-nGnRE (VM_WIMG_POSTED = 0x27, Early Write Ack) via XNU io_map(). */
+    bool map_posted(uint64_t phys, size_t size) noexcept {
+        const uint64_t page_base = phys & ~(static_cast<uint64_t>(kHostPageSize) - 1ULL);
+        const uint64_t offset = phys - page_base;
+        const size_t map_len = (offset + size + kHostPageSize - 1u) & ~(kHostPageSize - 1u);
+        const uintptr_t va = kpi_io_map(page_base, map_len, kVmWimgPosted, kVmProtReadWrite, 0u);
         if (va == 0) return false;
         base_ = reinterpret_cast<volatile uint8_t *>(va + offset);
         size_ = size;
@@ -992,6 +1041,20 @@ class MmioRegion {
         *reinterpret_cast<volatile uint32_t *>(base_ + off) = val;
         __atomic_thread_fence(__ATOMIC_SEQ_CST);
 #endif
+    }
+
+    /* Relaxed 32-bit MMIO write for non-triggering register setup within a single Device region.
+     * Relies on ARMv8 in-region Device write ordering; caller must terminate the batch with wr32()
+     * (or an explicit barrier) on the triggering/doorbell register. */
+    void wr32_relaxed(uint32_t off, uint32_t val) const noexcept {
+        *reinterpret_cast<volatile uint32_t *>(base_ + off) = val;
+    }
+
+    /* Posted Device-nGnRE 32-bit write for NVMe SQ/CQ doorbells where the caller has already
+     * emitted the required ordering barrier (dsb oshst before SQ/CQ DB). Avoids stalling the CPU
+     * core on a trailing dsb sy waiting for AXI BVALID while holding the queue lock. */
+    void wr32_posted(uint32_t off, uint32_t val) const noexcept {
+        *reinterpret_cast<volatile uint32_t *>(base_ + off) = val;
     }
 
   private:

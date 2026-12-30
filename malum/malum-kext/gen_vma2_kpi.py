@@ -12,8 +12,6 @@ from __future__ import annotations
 import argparse
 import os
 import struct
-import subprocess
-import sys
 from pathlib import Path
 
 VIRT_BASE = 0xfffffe0007004000
@@ -104,6 +102,7 @@ REQUIRED_KPIS: list[tuple[str, str]] = [
     ("kpi_IORTC_ctor", "__ZN5IORTCC2EPK11OSMetaClass"),
     ("kpi_gMetaClass_IORTC", "__ZN5IORTC10gMetaClassE"),
     ("kpi_vtable_IORTC", "__ZTV5IORTC"),
+    ("kpi_clock_get_calendar_microtime", "_clock_get_calendar_microtime"),
     # IONVRAMController (nvram_controller.cpp)
     ("kpi_IONVRAMController_ctor", "__ZN17IONVRAMControllerC2EPK11OSMetaClass"),
     ("kpi_IONVRAMController_registerService", "__ZN17IONVRAMController15registerServiceEj"),
@@ -113,6 +112,7 @@ REQUIRED_KPIS: list[tuple[str, str]] = [
     ("kpi_IORegistryEntry_alloc", "__ZNK15IORegistryEntry9MetaClass5allocEv"),
     ("kpi_IORegistryEntry_init", "__ZN15IORegistryEntry4initEP12OSDictionary"),
     ("kpi_IORegistryEntry_setName", "__ZN15IORegistryEntry7setNameEPKcPK15IORegistryPlane"),
+    ("kpi_IORegistryEntry_setLocation", "__ZN15IORegistryEntry11setLocationEPKcPK15IORegistryPlane"),
     ("kpi_IORegistryEntry_setPropStr", "__ZN15IORegistryEntry11setPropertyEPKcS1_"),
     ("kpi_IORegistryEntry_setPropU64", "__ZN15IORegistryEntry11setPropertyEPKcyj"),
     ("kpi_IORegistryEntry_setPropBool", "__ZN15IORegistryEntry11setPropertyEPKcb"),
@@ -150,6 +150,13 @@ REQUIRED_KPIS: list[tuple[str, str]] = [
     ("kpi_IOUserClient_setAsyncReference64", "__ZN12IOUserClient19setAsyncReference64EPyP8ipc_portyyP4task"),
     ("kpi_ipc_port_release_send", "_ipc_port_release_send"),
     ("kpi_copyout", "_copyout"),
+    ("kpi_current_task", "_current_task"),
+    ("kpi_get_task_map", "_get_task_map"),
+    ("kpi_mach_vm_region", "_mach_vm_region"),
+    ("kpi_proc_selfpid", "_proc_selfpid"),
+    ("kpi_proc_find", "_proc_find"),
+    ("kpi_proc_rele", "_proc_rele"),
+    ("kpi_csproc_get_platform_binary", "_csproc_get_platform_binary"),
     ("kpi_kauth_getuid", "_kauth_getuid"),
     ("kpi_kauth_cred_get", "_kauth_cred_get"),
     ("kpi_kauth_cred_getuid", "_kauth_cred_getuid"),
@@ -202,6 +209,7 @@ REQUIRED_KPIS: list[tuple[str, str]] = [
     ("kpi_ifnet_set_hdrlen", "_ifnet_set_hdrlen"),
     ("kpi_ifnet_set_baudrate", "_ifnet_set_baudrate"),
     ("kpi_ifnet_set_lladdr", "_ifnet_set_lladdr"),
+    ("kpi_ifnet_stat_increment", "_ifnet_stat_increment"),
     ("kpi_ifnet_stat_increment_out", "_ifnet_stat_increment_out"),
     ("kpi_ifnet_link_status_report", "_ifnet_link_status_report"),
     ("kpi_ether_demux", "_ether_demux"),
@@ -512,20 +520,48 @@ REQUIRED_KPIS: list[tuple[str, str]] = [
 ]
 
 
+LC_SYMTAB = 0x2
+LC_FILESET_ENTRY = 0x80000035
+N_STAB = 0xE0
+N_TYPE = 0x0E
+
+
+def _commands(raw: bytes, header: int):
+    """(command, offset) of each load command of the 64-bit Mach-O at `header`."""
+    if struct.unpack_from("<I", raw, header)[0] != 0xFEEDFACF:
+        raise RuntimeError(f"no 64-bit Mach-O header at {header:#x}")
+    offset = header + 32
+    for _ in range(struct.unpack_from("<I", raw, header + 16)[0]):
+        cmd, size = struct.unpack_from("<2I", raw, offset)
+        yield cmd, offset
+        offset += size
+
+
 def load_symbols(kc_path: Path) -> tuple[dict[str, int], dict[int, list[str]]]:
-    nm = "nm" if sys.platform == "darwin" else "llvm-nm"  # the same tool; a Mac has llvm-nm outside PATH
-    out = subprocess.check_output([nm, "-n", str(kc_path)], text=True)
+    """The defined symbols of a kernelcache: name to address, and address to names.
+
+    Read here and not with nm: a fileset keeps its symbol tables in its entries, which the nm of some Xcode
+    releases does not look into."""
+    raw = kc_path.read_bytes()
+    headers = [struct.unpack_from("<Q", raw, at + 16)[0] for cmd, at in _commands(raw, 0) if cmd == LC_FILESET_ENTRY]
     syms: dict[str, int] = {}
     addr2sym: dict[int, list[str]] = {}
-    for line in out.splitlines():
-        parts = line.split()
-        if len(parts) >= 3 and parts[0] != "U":
-            try:
-                addr = int(parts[0], 16)
-            except ValueError:
+    for header in headers or [0]:
+        found = []
+        for cmd, at in _commands(raw, header):
+            if cmd != LC_SYMTAB:
                 continue
-            syms[parts[2]] = addr
-            addr2sym.setdefault(addr, []).append(parts[2])
+            symoff, count, stroff, strsize = struct.unpack_from("<4I", raw, at + 8)
+            strings = raw[stroff : stroff + strsize]
+            for strx, kind, _, _, value in struct.iter_unpack("<IBBHQ", raw[symoff : symoff + 16 * count]):
+                if kind & N_STAB or not kind & N_TYPE:  # debugger entry, or undefined
+                    continue
+                name = strings[strx : strings.index(b"\0", strx)].decode()
+                if name:
+                    found.append((value, name))
+        for value, name in sorted(found):
+            syms[name] = value
+            addr2sym.setdefault(value, []).append(name)
     return syms, addr2sym
 
 
@@ -733,6 +769,32 @@ def find_iodmacommand_set_specification(raw: bytes, syms: dict[str, int]) -> int
     return target
 
 
+def find_io_map(raw: bytes, syms: dict[str, int]) -> int:
+    """Resolve XNU unexported io_map(phys_addr, size, flags, prot, unmappable) from _ml_io_map.
+
+    In macOS 27.2.1 (vma2), _ml_io_map is a 4-instruction tail-branch wrapper:
+        mov w2, #7   (VM_WIMG_IO)
+        mov w3, #3   (VM_PROT_READ | VM_PROT_WRITE)
+        mov w4, #0   (unmappable = false)
+        b   io_map
+    """
+    entry_va = syms["_ml_io_map"]
+    off = entry_va - VIRT_BASE
+    w0, w1, w2, w3 = struct.unpack_from("<IIII", raw, off)
+    if (w0, w1, w2) != (0x528000E2, 0x52800063, 0x52800004) or (w3 & 0xFC000000) != 0x14000000:
+        raise RuntimeError(
+            f"Unexpected _ml_io_map wrapper at {entry_va:#x}: {w0:#x} {w1:#x} {w2:#x} {w3:#x}"
+        )
+    imm = w3 & 0x3FFFFFF
+    if imm & (1 << 25):
+        imm -= 1 << 26
+    target = entry_va + 12 + (imm << 2)
+    prologue = struct.unpack_from("<I", raw, target - VIRT_BASE)[0]
+    if prologue != 0xD503237F:  # pacibsp
+        raise RuntimeError(f"Unexpected io_map prologue at {target:#x}: {prologue:#x}")
+    return target
+
+
 def find_oskext_s_kext_lock(raw: bytes, syms: dict[str, int]) -> int:
     """Resolve XNU's unexported OSKext::sKextLock pointer global dynamically.
 
@@ -908,6 +970,7 @@ def main() -> None:
         ld_lines.append("PROVIDE(kpi_clock_initialize_calendar = 0xfffffe00071f0000);")
         ld_lines.append("PROVIDE(kpi_IODMACommand_setSpecification = 0xfffffe00071f0100);")
         ld_lines.append("PROVIDE(kpi_OSKext_sKextLock = 0xfffffe00071f0200);")
+        ld_lines.append("PROVIDE(kpi_io_map = 0xfffffe00071f0300);")
         (args.out_dir / "vma2_kpi_addrs.ld").write_text("\n".join(ld_lines) + "\n")
 
         synth_slots = [
@@ -1063,6 +1126,8 @@ def main() -> None:
     ld_lines.append(f"PROVIDE(kpi_IODMACommand_setSpecification = {set_spec:#018x});")
     s_kext_lock = find_oskext_s_kext_lock(raw, syms)
     ld_lines.append(f"PROVIDE(kpi_OSKext_sKextLock = {s_kext_lock:#018x});")
+    io_map_va = find_io_map(raw, syms)
+    ld_lines.append(f"PROVIDE(kpi_io_map = {io_map_va:#018x});")
     (args.out_dir / "vma2_kpi_addrs.ld").write_text("\n".join(ld_lines) + "\n")
 
     # 2. Compute and verify exact vtable sizes & slot indices
