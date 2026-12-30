@@ -1092,6 +1092,7 @@ def main() -> None:
             ("kSlotAvTimingSetColorElements", 52),
             ("kSlotMfbSetDigitalOutMode", 291),
             ("kSlotMfbHotPlugNotify", 382),
+            ("kSlotMfbSwapSetColorMatrix", 343),
             ("kSlotMdGetPhysicalSegment", 43), ("kSlotMdGetLength", 62),
         ]
         hpp_lines = [
@@ -1410,6 +1411,7 @@ def main() -> None:
         ("kSlotGetWorkLoop", find_slot(vt_mfbl, addr2sym, "11getWorkLoopEv")),
         ("kSlotMfbSetDigitalOutMode", find_slot(vt_mfbl, addr2sym, "20set_digital_out_modeEjj")),
         ("kSlotMfbHotPlugNotify", find_slot(vt_mfbl, addr2sym, "14hotPlug_notifyEy")),
+        ("kSlotMfbSwapSetColorMatrix", find_slot(vt_mfbl, addr2sym, "21swap_set_color_matrix")),
         ("kSlotMfbStartHardware", find_slot(vt_apd, addr2sym, "14start_hardwareEv")),
         ("kSlotMfbStopHardwareGated", find_slot(vt_apd, addr2sym, "19stop_hardware_gatedEv")),
         ("kSlotMfbSwapBeginGated", find_slot(vt_apd, addr2sym, "16swap_begin_gatedEv")),
