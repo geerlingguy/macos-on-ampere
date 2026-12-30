@@ -48,9 +48,15 @@ The last four rows are in Windfall now, not in `malum/`; they are here because t
 - **The GPU daemon changes** (manifest lines cut at 48 words, pipelines without a label, compute kernels, mip levels, image block sizes). Malum doesn't build `malum_gpud` any more, and its `malum-metal/README.md` says not to start it. Ours lives on in Windfall.
 - **Skipping swaps of an unchanged frame** in `iomfb_pi5.cpp`. Malum replaced that file with `display_bcm2712.cpp`, which already returns early when the picture on screen is swapped again.
 
-## Altra support: only if Malum wants the target
+## Altra support: moving to Malum
 
-It would go as one series, not as small fixes. Each part builds only with `TARGET_ALTRA` or `--altra`.
+Malum's maintainer asked for the Astra as a board on 2026-12-30 ([issue 224](https://github.com/geerlingguy/macos-on-ampere/issues/224)), in small pull requests. This repo stays the place for experiments.
+
+- **First part:** start from UEFI with a serial console on up to 32 cores, and read the NVMe drive. It's a [draft in our fork](https://github.com/geerlingguy/ProjectMalum/pull/3), and goes to Malum once the Astra gets to a shell with it. Its first start got as far as `launchd` (`thelio-astra-1`).
+- **License:** what goes there is MIT, so only code that is wholly ours can go. The 128-CPU ticket-lock work by TheContentMaker3000 is not included.
+- **Graphics:** ask Malum before starting on it.
+
+Here, each part builds only with `TARGET_ALTRA` or `--altra`:
 
 | Part | Files |
 |---|---|
@@ -99,4 +105,4 @@ These fixes are for the Pi 5's display driver, NVMe driver, GPU driver and Metal
 1. The NVMe teardown fix to pectin: smallest, and the reason is plain from the code.
 2. `VTTBR_EL2` to both, described as a precaution.
 3. The two llvmpipe changes to Mesa, and the two DarwinTV ones.
-4. Altra support: ask Malum first whether it wants the target.
+4. Altra support, in small parts (see above). It doesn't wait for 1 to 3.

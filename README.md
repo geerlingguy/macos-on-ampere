@@ -6,6 +6,8 @@
 
 Bare-metal macOS 27 on an Ampere Altra Max (System76 Thelio Astra, 128 cores), built on [Project Malum](https://github.com/Cam396/ProjectMalum) (macOS 27 on Raspberry Pi 5). [Windfall](https://github.com/geerlingguy/windfall), our Metal driver for AMD and Nvidia graphics cards, draws the desktop and runs apps' GPU work.
 
+This repo is for experiments. Support for the Astra is moving to Project Malum in small steps ([docs/UPSTREAM.md](docs/UPSTREAM.md)).
+
 - **Video**: [The Hackintosh is BACK (and it's on Arm)](https://www.youtube.com/watch?v=0pWoH1fNruA)
 - **Blog post**: [An Arm Hackintosh with a Metal driver for AMD RDNA3 GPUs](https://www.jeffgeerling.com/blog/2026/thelio-astra-hackintosh-with-amd-gpu/)
 
