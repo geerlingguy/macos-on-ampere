@@ -1094,6 +1094,9 @@ bool mfb_start_hardware(void *self) noexcept {
     for (uint32_t i = 0u; i < 4u; ++i)
         at<uint32_t>(self, off::kPowerFields + 4u * i) = 1u;
     at<uint8_t>(self, off::kHardwareUp) = 1u;
+#if TARGET_ALTRA
+    screen_of(self).powered = true; /* as those words say; or the first "off" would change nothing */
+#endif
     return true;
 }
 
@@ -1287,12 +1290,19 @@ IOReturn mfb_do_power_state_change_gated(void *self) noexcept {
 #if TARGET_ALTRA
     Screen &s = screen_of(self);
     bool &g_powered = s.powered;
-#endif
+    /* Both words are nonzero while the display is on: a client's request for state 1 sets them, and the base class refuses swaps at 0. */
+    const bool desired = at<uint32_t>(self, off::kPowerRequested) != 0u && at<uint32_t>(self, off::kPowerOff) != 0u;
+#else
     const bool desired =
         at<uint32_t>(self, off::kPowerRequested) == 0u ? true : at<uint32_t>(self, off::kPowerOff) == 0u;
+#endif
     if (desired == g_powered) return kIOReturnSuccess;
     g_powered = desired;
+#if TARGET_ALTRA
+    klog("[MALUM-IOMFB] display %u power %s\n", s.index, desired ? "on" : "off");
+#else
     klog("[MALUM-IOMFB] display power %s\n", desired ? "on" : "off");
+#endif
     vcall<uint64_t>(self, kpi::kSlotMfbPowerstateNotify, true, desired);
 #if TARGET_ALTRA
     s.off = !desired;
