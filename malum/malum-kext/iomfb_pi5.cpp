@@ -11,15 +11,12 @@
 #include "vma2_kpi.hpp"
 
 #ifdef TARGET_ALTRA
+#include "display_altra.hpp"
+#include "malum_platform.hpp"
 namespace malum::mbox { /* no such firmware: frames are paced by the clock */
 static inline bool wait_vsync() noexcept { return false; }
 static inline bool blank_screen(bool) noexcept { return true; }
 } // namespace malum::mbox
-namespace altra::display { /* graphics_altra.cpp: the card's own cursor, while its screen is the renderer's */
-void cursor(const uint8_t *px, uint32_t stride, uint32_t w, uint32_t h, int32_t x, int32_t y) noexcept;
-bool cursor_stale() noexcept; /* the card's cursor needs the current one, which may not move for a while */
-void flip(uint32_t slot) noexcept; /* with the copy off: show this framebuffer's scanout buffer */
-}
 #endif
 
 namespace malum::display::iomfb {
@@ -95,14 +92,18 @@ inline void retain(const void *obj) noexcept {
 
 CustomMetaClass g_meta{};
 uint64_t *g_vptr = nullptr;
+#ifndef TARGET_ALTRA
 void *g_self = nullptr;
-IOService *g_provider = nullptr;
-Scanout g_out{};
 uint8_t g_edid[128]{};
 bool g_has_edid = false;
+#endif
+IOService *g_provider = nullptr;
+Scanout g_out{};
 using StartFn = bool (*)(void *, IOService *);
 StartFn g_legacy_start = nullptr;
+#ifndef TARGET_ALTRA
 bool g_powered = false; // AppleParavirtDisplay starts off too: the first power evaluation turns it on
+#endif
 uint32_t g_back = 0u;   // double buffering: frame index to draw next
 bool g_blank_on_power_off = false;           // boot-arg malum_iomfb_blank=1
 inline constexpr uint32_t kTimingId = 1000u; // the one timing element (AppleParavirtDisplay: 1000 + index)
@@ -119,21 +120,66 @@ struct SwapInfoBlob {
 };
 static_assert(sizeof(SwapInfoBlob) == 48, "SwapInfoBlob layout");
 inline constexpr uint32_t kBlobRing = 6u;
+#ifndef TARGET_ALTRA
 SwapInfoBlob g_blobs[kBlobRing]{};
 uint32_t g_blob_head = 0u;
 uint32_t g_blob_tail = 0u;
+#endif
 
 #if TARGET_ALTRA
-/* What the card's monitor lists, once windfall-amdgpu has read it. g_out stays the VGA's; g_screen is the mode macOS picked,
- * and g_frame the size it draws, which is smaller when it wants the display to enlarge it. */
 constexpr uint32_t kMaxModes = 32u;
-Mode g_modes[kMaxModes]{};
-uint32_t g_mode_count = 0u;
-uint32_t g_screen_w = 0u, g_screen_h = 0u, g_frame_w = 0u, g_frame_h = 0u;
-char g_monitor_name[14]{};
-volatile uint32_t g_wanted = 0u, g_wanted_serial = 0u;
-#define SCREEN_W g_screen_w
-#define SCREEN_H g_screen_h
+/* The pointer's picture, for a card that fetches it: two, so that a new one gets another address */
+constexpr uint32_t kGlyphSide = 128u, kGlyphPitch = kGlyphSide * 4u, kGlyphBytes = kGlyphPitch * kGlyphSide;
+/* One of macOS's displays. The first is also the VGA's; the others are only for monitors on the card. */
+struct Screen {
+    void *self;
+    uint32_t index;
+    uint8_t edid[128];
+    bool has_edid;
+    /* What the card's monitor lists, once Windfall has read it. g_out stays the VGA's; screen is the mode macOS picked, and
+     * frame the size it draws, which is smaller when it wants the display to enlarge it. */
+    Mode modes[kMaxModes];
+    uint32_t mode_count;
+    uint32_t screen_w, screen_h, frame_w, frame_h;
+    char monitor_name[14];
+    volatile uint32_t wanted, wanted_serial;
+    SwapInfoBlob blobs[kBlobRing];
+    uint32_t blob_head, blob_tail;
+    bool powered; /* AppleParavirtDisplay starts off too: the first power evaluation turns it on */
+    uint64_t period_us;
+    uint32_t period_ns;
+    /* For view(), under lock */
+    IOLock *lock;
+    volatile bool connected, off; /* to a monitor on the card; turned off by macOS */
+    volatile bool pending, telling; /* g_next has a change for it; macOS hears of one. Under g_monitors */
+    uint32_t rate, surface, swaps;
+    uint32_t glyph, glyph_w, glyph_h; /* glyph: which of the two; no width: no pointer */
+    uint64_t glyph_sum;
+    int32_t glyph_x, glyph_y;
+    volatile uint64_t seen_us; /* when view() was last asked */
+};
+Screen g_first{};
+Screen *g_more[altra::display::kDisplays - 1u]{}; /* never freed */
+uint32_t g_displays = 1u;
+
+inline Screen *screen_at(uint32_t i) noexcept {
+    return i == 0u ? &g_first : i < g_displays ? g_more[i - 1u] : nullptr;
+}
+inline Screen &screen_of(const void *self) noexcept {
+    for (uint32_t i = 1u; i < g_displays; ++i)
+        if (g_more[i - 1u]->self == self) return *g_more[i - 1u];
+    return g_first;
+}
+
+/* The first display's, under the names that the Pi's one has */
+void *&g_self = g_first.self;
+auto &g_edid = g_first.edid;
+bool &g_has_edid = g_first.has_edid;
+uint32_t &g_mode_count = g_first.mode_count;
+uint32_t &g_screen_w = g_first.screen_w, &g_screen_h = g_first.screen_h, &g_frame_w = g_first.frame_w, &g_frame_h = g_first.frame_h;
+bool &g_powered = g_first.powered;
+#define SCREEN_W screen_of(self).screen_w
+#define SCREEN_H screen_of(self).screen_h
 #define FRAME_W g_frame_w
 #define FRAME_H g_frame_h
 #else
@@ -245,8 +291,13 @@ Cursor g_cur{};
 Rect g_cursor_drawn{}; // single buffer: where the cursor was last blended
 
 /* Frame pacing */
+#if TARGET_ALTRA
+uint64_t &g_period_us = g_first.period_us;
+uint32_t &g_period_ns = g_first.period_ns;
+#else
 uint64_t g_period_us = 16667u;
 uint32_t g_period_ns = 16666667u;
+#endif
 uint64_t g_last_frame_us = 0u;
 bool g_vsync_hw = true;
 uint32_t g_fast_vsyncs = 0u;
@@ -516,6 +567,73 @@ bool g_vga = false;
 volatile bool g_vga_stale = false;
 volatile uint32_t g_cursor_changes = 0u;
 
+/* With several displays the card's frames for the VGA come from the program that has the monitors, and no tag says so */
+volatile bool g_card_frames = false;
+inline bool watched(const Screen &s) noexcept { return s.seen_us && now_usec() - s.seen_us < 2000000u; }
+inline bool direct() noexcept { return g_direct || (g_card_frames && watched(g_first)); }
+
+/* A short string that the plug-in set on a surface; false: none */
+bool surface_text(const IOSurface *s, const char *key, char (&out)[12]) noexcept {
+    uint32_t err = 0u, n = 0u;
+    OSObject *v = s ? kpi_IOSurface_copyValue(s, key, &err) : nullptr;
+    if (!v) return false;
+    const OSMetaClass *meta = vcall<const OSMetaClass *>(v, kpi::kSlotGetMetaClass);
+    const char *cls = meta ? kpi_OSMetaClass_getClassName(meta) : nullptr;
+    if (cls && cls[0] == 'O' && cls[1] == 'S' && cls[2] == 'S') { // OSString / OSSymbol
+        const char *t = kpi_OSString_getCStringNoCopy(v);
+        for (; t && t[n] && n < sizeof(out) - 1u; ++n)
+            out[n] = t[n];
+    }
+    out[n] = 0;
+    release(v);
+    return n != 0u;
+}
+
+/* For a card that shows each display's newest frame: which surface that is. The plug-in writes its ID on it. */
+void note_swap(Screen &s, const IOSurface *surf) noexcept {
+    char text[12];
+    uint32_t id = 0u;
+    if (surface_text(surf, "MalumSurfaceID", text))
+        for (const char *t = text; *t >= '0' && *t <= '9'; ++t)
+            id = id * 10u + uint32_t(*t - '0');
+    kpi_IOLockLock(s.lock);
+    s.surface = id;
+    ++s.swaps;
+    kpi_IOLockUnlock(s.lock);
+}
+
+uint8_t *volatile g_pointers = nullptr; // two pictures for each display, cached: PCIe snoops
+uint64_t g_pointers_phys = 0u;
+
+/* ... and its pointer: BGRA, premultiplied, its top left corner in the mode's pixels. No px: none */
+void note_pointer(Screen &s, const uint8_t *px, uint32_t stride, uint32_t w, uint32_t h, int32_t x, int32_t y) noexcept {
+    if (!g_pointers || !s.lock) return;
+    w = px ? umin(w, kGlyphSide) : 0u;
+    h = umin(h, kGlyphSide);
+    uint64_t sum = 0xcbf29ce484222325ull ^ (static_cast<uint64_t>(w) << 32 | h); // FNV-1a
+    const auto row = [&](uint32_t n) { return reinterpret_cast<const uint32_t *>(px + static_cast<size_t>(n) * stride); };
+    for (uint32_t r = 0u; w && r < h; ++r)
+        for (uint32_t c = 0u; c < w; ++c)
+            sum = (sum ^ row(r)[c]) * 0x100000001b3ull;
+    kpi_IOLockLock(s.lock);
+    if (w && sum != s.glyph_sum) {
+        const uint32_t next = s.glyph ^ 1u;
+        auto *to = g_pointers + (2u * s.index + next) * kGlyphBytes;
+        for (uint32_t r = 0u; r < h; ++r)
+            for (uint32_t c = 0u; c < w; ++c)
+                reinterpret_cast<uint32_t *>(to + r * kGlyphPitch)[c] = row(r)[c];
+        clean_nodsb(to, kGlyphBytes);
+        dsb();
+        s.glyph = next;
+        s.glyph_sum = sum;
+    }
+    s.glyph_w = w;
+    s.glyph_h = h;
+    s.glyph_x = x;
+    s.glyph_y = y;
+    kpi_IOLockUnlock(s.lock);
+}
+
 /* The plug-in tags each display framebuffer with the RX 460 scanout buffer the renderer copies it to. */
 void scanout_flip(const IOSurface *s) noexcept {
     bool direct = false, vga = false; /* set at the end: the copy thread looks at g_direct without the lock */
@@ -651,6 +769,20 @@ void to_frame(int32_t &x, int32_t &y) noexcept {
 }
 #endif
 
+/* The glyph's area within the surface; the rest of the surface is not part of the image. */
+struct Glyph {
+    uint32_t ox, oy, w, h;
+};
+[[gnu::always_inline]] inline Glyph glyph_of(const IOSurfaceImageExtents &ext, const Mapped &m) noexcept {
+    uint32_t ox = ext.origin_x, oy = ext.origin_y, w = ext.width, h = ext.height;
+    if (w == 0u || h == 0u || ox >= m.width || oy >= m.height) {
+        ox = oy = 0u;
+        w = m.width;
+        h = m.height;
+    }
+    return {ox, oy, umin(w, m.width - ox), umin(h, m.height - oy)};
+}
+
 void set_cursor(IOSurface *s, int32_t x, int32_t y) noexcept {
     if (s != g_cur.surf) {
         retain(s);
@@ -666,23 +798,20 @@ void set_cursor(IOSurface *s, int32_t x, int32_t y) noexcept {
 #if TARGET_ALTRA
     g_cursor_changes = g_cursor_changes + 1u;
     to_frame(x, y);
-    if (!g_cur.m) altra::display::cursor(nullptr, 0u, 0u, 0u, 0, 0);
+    if (!g_cur.m) {
+        altra::display::cursor(nullptr, 0u, 0u, 0u, 0, 0);
+        note_pointer(g_first, nullptr, 0u, 0u, 0u, 0, 0);
+    }
 #endif
     if (!g_cur.m) return;
     clean_nodsb(g_cur.m->va, static_cast<size_t>(g_cur.m->stride) * g_cur.m->height); // fresh glyph pixels
     dsb();
 
-    /* The glyph's area and hotspot within the surface; the rest of the surface is not part of the image. */
     const IOSurfaceImageExtents ext = kpi_IOSurface_getImageOriginAndExtents(s);
-    uint32_t ox = ext.origin_x, oy = ext.origin_y, w = ext.width, h = ext.height;
-    if (w == 0u || h == 0u || ox >= g_cur.m->width || oy >= g_cur.m->height) {
-        ox = oy = 0u;
-        w = g_cur.m->width;
-        h = g_cur.m->height;
-    }
-    w = umin(w, g_cur.m->width - ox);
-    h = umin(h, g_cur.m->height - oy);
+    const auto [ox, oy, w, h] = glyph_of(ext, *g_cur.m);
 #if TARGET_ALTRA
+    note_pointer(g_first, g_cur.m->va + static_cast<size_t>(oy) * g_cur.m->stride + static_cast<size_t>(ox) * 4u, g_cur.m->stride,
+                 w, h, g_cur.x + static_cast<int32_t>(ox), g_cur.y + static_cast<int32_t>(oy));
     altra::display::cursor(g_cur.m->va + static_cast<size_t>(oy) * g_cur.m->stride + static_cast<size_t>(ox) * 4u,
                            g_cur.m->stride, umin(w, 128u), umin(h, 128u), x + static_cast<int32_t>(ox),
                            y + static_cast<int32_t>(oy));
@@ -709,9 +838,10 @@ void set_cursor(IOSurface *s, int32_t x, int32_t y) noexcept {
 #if TARGET_ALTRA
 /* malum_iomfb_pace=3: a vblank every period whether or not a swap came, which WindowServer's frame clock runs on. */
 void vbl_thread(void *self) noexcept {
+    const Screen &s = screen_of(self);
     uint64_t next = now_usec();
     for (;;) {
-        next += g_period_us;
+        next += s.period_us;
         const uint64_t now = now_usec();
         if (now >= next) {
             next = now;
@@ -720,7 +850,7 @@ void vbl_thread(void *self) noexcept {
             const uint64_t after = now_usec();
             if (after < next) udelay(static_cast<uint32_t>(next - after));
         }
-        kpi_IOMFBLegacy_note_vbl_ISR(self, g_period_ns);
+        kpi_IOMFBLegacy_note_vbl_ISR(self, s.period_ns);
     }
 }
 #endif
@@ -755,8 +885,41 @@ void wait_frame() noexcept {
     }
 }
 
+#if TARGET_ALTRA
+/* A display beyond the first: nothing is drawn here, the card shows the frames */
+struct CardScreen : Screen {
+    SurfaceCache<2> cursors;
+    bool vbl_started;
+};
+void program_card_swap(CardScreen &s, void *req) noexcept {
+    const uint8_t updates = at<uint8_t>(req, off::kLayerUpdates);
+    if (updates & 1u)
+        if (const IOSurface *surf = at<IOSurface *>(req, off::kLayer0Surface)) note_swap(s, surf);
+    if (updates & 2u) {
+        IOSurface *surf = at<IOSurface *>(req, off::kCursorSurface);
+        const Mapped *m = surf ? s.cursors.get(surf) : nullptr;
+        if (m && m->fourcc != kFourccRGhA) {
+            clean_nodsb(m->va, static_cast<size_t>(m->stride) * m->height); // fresh glyph pixels
+            dsb();
+            const auto [ox, oy, w, h] = glyph_of(kpi_IOSurface_getImageOriginAndExtents(surf), *m);
+            note_pointer(s, m->va + static_cast<size_t>(oy) * m->stride + static_cast<size_t>(ox) * 4u, m->stride, w, h,
+                         read_s32(req, off::kCursorX) + static_cast<int32_t>(ox), read_s32(req, off::kCursorY) + static_cast<int32_t>(oy));
+        } else {
+            note_pointer(s, nullptr, 0u, 0u, 0u, 0, 0);
+        }
+    }
+    if (!s.vbl_started) {
+        s.vbl_started = true;
+        (void)kpi_IOCreateThread(vbl_thread, s.self);
+    }
+}
+#endif
+
 /* Put the current swap request on screen. Runs on the framebuffer's work loop with its command gate held. */
 void program_swap(void *self, void *req) noexcept {
+#if TARGET_ALTRA
+    if (Screen &s = screen_of(self); s.index) return program_card_swap(static_cast<CardScreen &>(s), req);
+#endif
     const uint8_t updates = at<uint8_t>(req, off::kLayerUpdates);
     bool full = false;
     bool cursor = false;
@@ -782,7 +945,10 @@ void program_swap(void *self, void *req) noexcept {
     }
 #if TARGET_ALTRA
     if (!cursor && g_cur.surf && altra::display::cursor_stale()) set_cursor(g_cur.surf, g_cur.x, g_cur.y);
-    if (updates & 1u) scanout_flip(at<IOSurface *>(req, off::kLayer0Surface));
+    if (updates & 1u) {
+        scanout_flip(at<IOSurface *>(req, off::kLayer0Surface));
+        note_swap(g_first, at<IOSurface *>(req, off::kLayer0Surface));
+    }
     if (g_out.lock) kpi_IOLockUnlock(g_out.lock);
 #endif
 
@@ -836,7 +1002,7 @@ void program_swap(void *self, void *req) noexcept {
     /* Drawn whatever the power state: AppleParavirtDisplay also programs every swap, and a power-off only
      * blanks the HDMI output. */
 #if TARGET_ALTRA
-    if (g_out.pixels && (full || cursor) && !g_direct) {
+    if (g_out.pixels && (full || cursor) && !direct()) {
 #else
     if (g_out.pixels && (full || cursor)) {
 #endif
@@ -911,13 +1077,13 @@ const OSMetaClass *mfb_getMetaClass(const void *) noexcept {
     return g_meta.as_meta();
 }
 void dtor_noop(void *) noexcept {}
-uint32_t mfb_display_width(const void *) noexcept {
+uint32_t mfb_display_width([[maybe_unused]] const void *self) noexcept {
     return SCREEN_W;
 }
-uint32_t mfb_display_height(const void *) noexcept {
+uint32_t mfb_display_height([[maybe_unused]] const void *self) noexcept {
     return SCREEN_H;
 }
-void mfb_get_display_size(const void *, uint32_t *w, uint32_t *h) noexcept {
+void mfb_get_display_size([[maybe_unused]] const void *self, uint32_t *w, uint32_t *h) noexcept {
     if (w) *w = SCREEN_W;
     if (h) *h = SCREEN_H;
 }
@@ -928,6 +1094,9 @@ bool mfb_start_hardware(void *self) noexcept {
     for (uint32_t i = 0u; i < 4u; ++i)
         at<uint32_t>(self, off::kPowerFields + 4u * i) = 1u;
     at<uint8_t>(self, off::kHardwareUp) = 1u;
+#if TARGET_ALTRA
+    screen_of(self).powered = true; /* as those words say; or the first "off" would change nothing */
+#endif
     return true;
 }
 
@@ -937,11 +1106,14 @@ inline uint32_t mode_mhz(const Mode &m) noexcept {
                             (m.height + m.v_front + m.v_sync + m.v_back);
     return pixels ? static_cast<uint32_t>(m.clock_khz * 1000000ULL / pixels) : 0u;
 }
-void set_refresh(uint32_t mhz) noexcept {
+void set_refresh(Screen &s, uint32_t mhz) noexcept {
+    s.rate = mhz;
     if (mhz < 23000u || mhz > 240000u) return;
-    g_period_ns = static_cast<uint32_t>(1000000000000ULL / mhz);
-    g_period_us = g_period_ns / 1000u;
+    s.period_ns = static_cast<uint32_t>(1000000000000ULL / mhz);
+    s.period_us = s.period_ns / 1000u;
 }
+/* Each display has timing elements of its own */
+inline uint32_t first_timing(const Screen &s) noexcept { return kTimingId + 256u * s.index; }
 #endif
 
 /* WindowServer (and start, below) select the output mode by element IDs, colour first: AppleParavirtDisplay matches
@@ -950,20 +1122,25 @@ void set_refresh(uint32_t mhz) noexcept {
 IOReturn mfb_set_digital_out_mode(void *self, uint32_t color_id, uint32_t timing_id) noexcept {
     klog("[MALUM-IOMFB] set_digital_out_mode(color %u, timing %u)\n", color_id, timing_id);
 #if TARGET_ALTRA
-    if (g_mode_count) { /* windfall-amdgpu asks for the pick, and sets it on the card a moment later */
-        const uint32_t index = timing_id - kTimingId;
-        if (index >= g_mode_count || color_id != kColorId) return kIOReturnUnsupported;
-        const Mode &m = g_modes[index];
+    Screen &s = screen_of(self);
+    if (s.mode_count) { /* windfall-amdgpu asks for the pick, and sets it on the card a moment later */
+        const uint32_t index = timing_id - first_timing(s);
+        if (index >= s.mode_count || color_id != kColorId) return kIOReturnUnsupported;
+        const Mode &m = s.modes[index];
         kpi_IOLockLock(g_out.lock); /* against the VGA's copy */
-        g_screen_w = g_frame_w = m.width;
-        g_screen_h = g_frame_h = m.height;
-        g_cur.screen = Rect{};
-        g_vga_stale = true;
+        kpi_IOLockLock(s.lock);
+        s.screen_w = s.frame_w = m.width;
+        s.screen_h = s.frame_h = m.height;
+        set_refresh(s, mode_mhz(m));
+        kpi_IOLockUnlock(s.lock);
+        if (!s.index) {
+            g_cur.screen = Rect{};
+            g_vga_stale = true;
+        }
         kpi_IOLockUnlock(g_out.lock);
-        set_refresh(mode_mhz(m));
-        g_wanted = index;
+        s.wanted = index;
         __asm__ volatile("dmb ish" ::: "memory");
-        g_wanted_serial = g_wanted_serial + 1u;
+        s.wanted_serial = s.wanted_serial + 1u;
     } else
 #endif
     if (timing_id != kTimingId || color_id != kColorId) return kIOReturnUnsupported;
@@ -1048,6 +1225,11 @@ IOReturn mfb_do_swap_info_notify_gated(void *, void *notify_req, const SwapInfoB
 IOReturn mfb_notify_swap_done_gated(void *self, uint32_t tag, void *, uint32_t *, uint32_t) noexcept {
     void *req = at<void *>(self, off::kCurrentSwap);
     if (!req || at<uint32_t>(req, off::kSwapStatus) != 0u) return kIOReturnUnsupported;
+#if TARGET_ALTRA
+    Screen &s = screen_of(self);
+    auto &g_blobs = s.blobs;
+    uint32_t &g_blob_head = s.blob_head, &g_blob_tail = s.blob_tail;
+#endif
     SwapInfoBlob &b = g_blobs[g_blob_tail];
     b = SwapInfoBlob{tag,
                      0u,
@@ -1105,12 +1287,27 @@ void mfb_swap_begin_gated(void *self) noexcept {
 }
 
 IOReturn mfb_do_power_state_change_gated(void *self) noexcept {
+#if TARGET_ALTRA
+    Screen &s = screen_of(self);
+    bool &g_powered = s.powered;
+    /* Both words are nonzero while the display is on: a client's request for state 1 sets them, and the base class refuses swaps at 0. */
+    const bool desired = at<uint32_t>(self, off::kPowerRequested) != 0u && at<uint32_t>(self, off::kPowerOff) != 0u;
+#else
     const bool desired =
         at<uint32_t>(self, off::kPowerRequested) == 0u ? true : at<uint32_t>(self, off::kPowerOff) == 0u;
+#endif
     if (desired == g_powered) return kIOReturnSuccess;
     g_powered = desired;
+#if TARGET_ALTRA
+    klog("[MALUM-IOMFB] display %u power %s\n", s.index, desired ? "on" : "off");
+#else
     klog("[MALUM-IOMFB] display power %s\n", desired ? "on" : "off");
+#endif
     vcall<uint64_t>(self, kpi::kSlotMfbPowerstateNotify, true, desired);
+#if TARGET_ALTRA
+    s.off = !desired;
+    if (s.index) return kIOReturnSuccess;
+#endif
     if (g_blank_on_power_off || desired) (void)mbox::blank_screen(!desired);
     if (desired && g_out.pixels) {
         /* Repaint whatever was last on screen. */
@@ -1210,6 +1407,12 @@ OSObject *make_color_element(uint32_t id, uint32_t depth) noexcept {
 }
 
 void publish_attributes(void *self) noexcept {
+#if TARGET_ALTRA
+    const Screen &s = screen_of(self);
+    const auto &g_edid = s.edid;
+    const bool g_has_edid = s.has_edid;
+    const uint32_t g_mode_count = s.mode_count;
+#endif
     const bool av = kpi_OSKextLoadKextWithIdentifier("com.apple.iokit.IOAVFamily") == 0;
 
     /* Stable identity across boots: derived from the monitor's EDID vendor/product/serial block. */
@@ -1218,6 +1421,9 @@ void publish_attributes(void *self) noexcept {
         for (uint32_t i = 0u; i < 7u; ++i)
             id[9u + i] = g_edid[8u + i];
     }
+#if TARGET_ALTRA
+    id[8] = static_cast<uint8_t>(id[8] + s.index); /* Windfall's plug-in reads the display's number here */
+#endif
     char uuid[37];
     static constexpr char kHex[] = "0123456789ABCDEF";
     for (uint32_t i = 0u, o = 0u; i < 16u; ++i) {
@@ -1234,20 +1440,22 @@ void publish_attributes(void *self) noexcept {
     const bool have_timing = g_has_edid && edid_preferred_timing(g_edid, t) && t.h_active == g_out.width &&
                              t.v_active == g_out.height && !t.interlaced;
 #if TARGET_ALTRA
-    const uint32_t native_w = g_mode_count ? g_modes[0].width : g_out.width;
-    const uint32_t native_h = g_mode_count ? g_modes[0].height : g_out.height;
-    if (g_mode_count) { /* the size is in every detailed timing; the general one is in cm */
-        g_out.width_cm = g_edid[21];
-        g_out.height_cm = g_edid[22];
-    }
+    const uint32_t native_w = g_mode_count ? s.modes[0].width : g_out.width;
+    const uint32_t native_h = g_mode_count ? s.modes[0].height : g_out.height;
+    /* the size is in every detailed timing; the general one is in cm */
+    const uint32_t width_cm = g_mode_count ? g_edid[21] : g_out.width_cm, height_cm = g_mode_count ? g_edid[22] : g_out.height_cm;
+#define WIDTH_CM width_cm
+#define HEIGHT_CM height_cm
 #define NATIVE_W native_w
 #define NATIVE_H native_h
 #else
 #define NATIVE_W g_out.width
 #define NATIVE_H g_out.height
+#define WIDTH_CM g_out.width_cm
+#define HEIGHT_CM g_out.height_cm
 #endif
-    const uint32_t h_mm = (have_timing && t.h_mm) ? t.h_mm : g_out.width_cm * 10u;
-    const uint32_t v_mm = (have_timing && t.v_mm) ? t.v_mm : g_out.height_cm * 10u;
+    const uint32_t h_mm = (have_timing && t.h_mm) ? t.h_mm : WIDTH_CM * 10u;
+    const uint32_t v_mm = (have_timing && t.v_mm) ? t.v_mm : HEIGHT_CM * 10u;
 
     OSObject *attrs = kpi_OSDictionary_withCapacity(16u);
     OSObject *product = kpi_OSDictionary_withCapacity(6u);
@@ -1267,8 +1475,8 @@ void publish_attributes(void *self) noexcept {
                        (static_cast<uint32_t>(g_edid[15]) << 24))
                     : 0u);
 #if TARGET_ALTRA
-    if (g_monitor_name[0]) {
-        dstr(product, "ProductName", g_monitor_name);
+    if (s.monitor_name[0]) {
+        dstr(product, "ProductName", s.monitor_name);
     } else
 #endif
     dstr(product, "ProductName",
@@ -1300,8 +1508,13 @@ void publish_attributes(void *self) noexcept {
     dset(attrs, "DefaultWhitePoint", color_point(wx, wy));
     dbool(attrs, "SupportsStandby", true);
     dnum(attrs, "ContinuousFrequencySupport", 3u);
+#if TARGET_ALTRA
+    dnum(attrs, "MaxHorizontalImageSize", (h_mm + 5u) / 10u); /* in cm, as in the EDID; in mm a monitor is as large as a wall */
+    dnum(attrs, "MaxVerticalImageSize", (v_mm + 5u) / 10u);
+#else
     dnum(attrs, "MaxHorizontalImageSize", h_mm);
     dnum(attrs, "MaxVerticalImageSize", v_mm);
+#endif
     dnum(attrs, "NativeFormatHorizontalPixels", NATIVE_W);
     dnum(attrs, "NativeFormatVerticalPixels", NATIVE_H);
     dnum(attrs, "PreciseAspectRatio",
@@ -1323,7 +1536,7 @@ void publish_attributes(void *self) noexcept {
         if (g_mode_count) {
             OSObject *timings = kpi_OSArray_withCapacity(g_mode_count);
             for (uint32_t i = 0u; timings && i < g_mode_count; ++i) {
-                const Mode &m = g_modes[i];
+                const Mode &m = s.modes[i];
                 const uint32_t h_total = m.width + m.h_front + m.h_sync + m.h_back;
                 AvTiming t2{};
                 t2.h = AvAxis{h_total, m.width, m.h_sync, m.h_back, m.h_front,
@@ -1332,12 +1545,12 @@ void publish_attributes(void *self) noexcept {
                               static_cast<int32_t>((static_cast<uint64_t>(mode_mhz(m)) << 16) / 1000u), m.v_positive, 0u};
                 OSObject *timing = kpi_IOAVVideoTimingElement_withData(&t2, 2u, 4u);
                 if (!timing) continue;
-                at<uint64_t>(timing, 16) = kTimingId + i; // element ID
+                at<uint64_t>(timing, 16) = first_timing(s) + i; // element ID
                 at<uint32_t>(timing, 24) = kTimingId - i; // score
                 if (colors) vcall<bool>(timing, kpi::kSlotAvTimingSetColorElements, colors);
                 kpi_OSArray_setObject(timings, timing);
                 release(timing);
-                klog("[MALUM-IOMFB] timing %u: %ux%u at %u mHz\n", kTimingId + i, m.width, m.height, mode_mhz(m));
+                klog("[MALUM-IOMFB] timing %u: %ux%u at %u mHz\n", first_timing(s) + i, m.width, m.height, mode_mhz(m));
             }
             prop(self, "ColorElements", colors);
             prop(self, "TimingElements", timings);
@@ -1416,6 +1629,12 @@ void publish_attributes(void *self) noexcept {
 bool mfb_start(void *self, IOService *provider) noexcept {
     publish_attributes(self);
     const bool ok = g_legacy_start(self, provider);
+#if TARGET_ALTRA
+    if (const uint32_t i = screen_of(self).index) { /* no hotplug yet: it has no monitor */
+        klog("[MALUM-IOMFB] display %u for a monitor on the card -> %u\n", i, ok ? 1u : 0u);
+        return ok;
+    }
+#endif
     if (ok) {
         /* AppleParavirtDisplay::createDisplayAttributes: select the preferred mode, then report the display as
          * connected; until then WindowServer sees "hotplug state not active" and never swaps. */
@@ -1435,6 +1654,10 @@ bool mfb_start(void *self, IOService *provider) noexcept {
 /* IOMobileFramebufferLegacy::start blocks until IOSurfaceRoot exists, so it runs here, off the boot path. */
 void start_thread(void *) noexcept {
     (void)vcall<bool>(g_self, kpi::kSlotStart, g_provider);
+#if TARGET_ALTRA
+    for (uint32_t i = 1u; i < g_displays; ++i)
+        (void)vcall<bool>(g_more[i - 1u]->self, kpi::kSlotStart, g_provider);
+#endif
 }
 
 } // namespace
@@ -1452,7 +1675,9 @@ void compose_vga() noexcept {
     }
 }
 
-bool card_shows() noexcept { return g_direct; }
+bool card_shows() noexcept { return direct(); }
+
+void card_frames(bool on) noexcept { g_card_frames = on; }
 
 uint32_t cursor_changes() noexcept { return g_cursor_changes; }
 
@@ -1524,48 +1749,231 @@ void card_row(uint32_t *out, const CardFrame &f, uint32_t y) noexcept {
     }
 }
 
-void set_modes(const uint8_t *edid, const Mode *modes, uint32_t count) noexcept {
-    if (!g_self || !count || count > kMaxModes) return;
+namespace {
+void connect(Screen &s, const uint8_t *edid, const Mode *modes, uint32_t count) noexcept {
     /* As when a cable is pulled and another monitor plugged in: WindowServer reads the attributes again */
-    vcall<void>(g_self, kpi::kSlotMfbHotPlugNotify, static_cast<uint64_t>(0u));
-    kpi_IOSleep(500u);
+    if (!s.index || s.connected) {
+        vcall<void>(s.self, kpi::kSlotMfbHotPlugNotify, static_cast<uint64_t>(0u));
+        kpi_IOSleep(500u);
+    }
     for (uint32_t i = 0u; i < 128u; ++i)
-        g_edid[i] = edid[i];
-    g_has_edid = true;
-    g_monitor_name[0] = 0;
+        s.edid[i] = edid[i];
+    s.has_edid = true;
+    s.monitor_name[0] = 0;
     for (uint32_t d = 54u; d < 126u; d += 18u) {
-        if (g_edid[d] || g_edid[d + 1u] || g_edid[d + 3u] != 0xfcu) continue;
+        if (edid[d] || edid[d + 1u] || edid[d + 3u] != 0xfcu) continue;
         uint32_t n = 0u;
-        for (; n < 13u && g_edid[d + 5u + n] >= 0x20u && g_edid[d + 5u + n] < 0x7fu; ++n)
-            g_monitor_name[n] = static_cast<char>(g_edid[d + 5u + n]);
-        while (n && g_monitor_name[n - 1u] == ' ')
+        for (; n < 13u && edid[d + 5u + n] >= 0x20u && edid[d + 5u + n] < 0x7fu; ++n)
+            s.monitor_name[n] = static_cast<char>(edid[d + 5u + n]);
+        while (n && s.monitor_name[n - 1u] == ' ')
             --n;
-        g_monitor_name[n] = 0;
+        s.monitor_name[n] = 0;
     }
     for (uint32_t i = 0u; i < count; ++i)
-        g_modes[i] = modes[i];
-    g_mode_count = count;
-    publish_attributes(g_self);
-    const IOReturn mode = vcall<IOReturn>(g_self, kpi::kSlotMfbSetDigitalOutMode, kColorId, kTimingId);
-    vcall<void>(g_self, kpi::kSlotMfbHotPlugNotify, static_cast<uint64_t>(1u));
-    klog("[MALUM-IOMFB] the card's monitor '%s' has %u modes; first set: 0x%x\n", g_monitor_name, count,
+        s.modes[i] = modes[i];
+    s.mode_count = count;
+    publish_attributes(s.self);
+    const IOReturn mode = vcall<IOReturn>(s.self, kpi::kSlotMfbSetDigitalOutMode, kColorId, first_timing(s));
+    s.connected = true;
+    vcall<void>(s.self, kpi::kSlotMfbHotPlugNotify, static_cast<uint64_t>(1u));
+    klog("[MALUM-IOMFB] display %u: the card's monitor '%s' has %u modes; first set: 0x%x\n", s.index, s.monitor_name, count,
          static_cast<uint32_t>(mode));
 }
 
+/* Monitors that came or went, for a thread of their own: macOS hears of one after half a second, in which the caller has to
+ * show the other displays' frames. */
+struct Monitor {
+    uint8_t edid[128];
+    Mode modes[kMaxModes];
+    uint32_t count; /* 0: it went */
+};
+Monitor *g_next = nullptr; /* one for each display, and the one being told */
+IOLock *g_monitors = nullptr;
+
+void monitor_thread(void *) noexcept {
+    Monitor &m = g_next[altra::display::kDisplays];
+    kpi_IOLockLock(g_monitors);
+    for (;;) {
+        Screen *s = nullptr;
+        for (uint32_t i = 0u; i < g_displays && !s; ++i)
+            if (screen_at(i)->pending) s = screen_at(i);
+        if (!s) {
+            (void)kpi_IOLockSleep(g_monitors, g_next, 0u);
+            continue;
+        }
+        m = g_next[s->index];
+        s->telling = true;
+        s->pending = false;
+        kpi_IOLockUnlock(g_monitors);
+        if (m.count) {
+            connect(*s, m.edid, m.modes, m.count);
+        } else if (s->connected) {
+            s->connected = false;
+            vcall<void>(s->self, kpi::kSlotMfbHotPlugNotify, static_cast<uint64_t>(0u));
+            klog("[MALUM-IOMFB] display %u: its monitor was unplugged\n", s->index);
+        }
+        kpi_IOLockLock(g_monitors);
+        s->telling = false;
+    }
+}
+} // namespace
+
+void set_modes(const uint8_t *edid, const Mode *modes, uint32_t count) noexcept {
+    if (!g_self || !count || count > kMaxModes) return;
+    connect(g_first, edid, modes, count);
+}
+
+uint32_t displays() noexcept { return g_displays; }
+
+void set_monitor(uint32_t display, const uint8_t *edid, const Mode *modes, uint32_t count) noexcept {
+    Screen *s = screen_at(display);
+    if (!s || !s->self || !g_next || count > kMaxModes) return;
+    kpi_IOLockLock(g_monitors);
+    Monitor &m = g_next[display];
+    m.count = count;
+    for (uint32_t i = 0u; count && i < 128u; ++i)
+        m.edid[i] = edid[i];
+    for (uint32_t i = 0u; i < count; ++i)
+        m.modes[i] = modes[i];
+    s->pending = true;
+    kpi_IOLockWakeup(g_monitors, g_next, true);
+    kpi_IOLockUnlock(g_monitors);
+}
+
+bool pointer_memory(uint64_t phys, uint64_t bytes) noexcept {
+    if (bytes < 2ull * altra::display::kDisplays * kGlyphBytes) return false;
+    constexpr uint32_t kIOMapCopybackCache = 0x300u;
+    IOMemoryDescriptor *md = kpi_IOMemoryDescriptor_withPhysicalAddress(phys, bytes, kIODirectionInOut);
+    IOMemoryMap *m = md ? kpi_IOMemoryDescriptor_map(md, kIOMapCopybackCache) : nullptr;
+    auto *at = m ? reinterpret_cast<uint8_t *>(kpi_IOMemoryMap_getVirtualAddress(m)) : nullptr;
+    klog("[MALUM-IOMFB] the displays' pointers: %#llx %s\n", static_cast<unsigned long long>(phys), at ? "mapped" : "NOT mapped");
+    if (!at) return false;
+    g_pointers_phys = phys;
+    dsb();
+    g_pointers = at;
+    return true;
+}
+bool view(uint32_t display, altra::display::View &v) noexcept {
+    Screen *s = screen_at(display);
+    if (!s || !s->lock) return false;
+    s->seen_us = now_usec();
+    kpi_IOLockLock(s->lock);
+    const bool there = s->connected && !s->pending && !s->telling;
+    if (there) {
+        v = {};
+        v.width = s->screen_w;
+        v.height = s->screen_h;
+        v.flip = s->rate;
+        v.swap = s->surface | static_cast<uint64_t>(s->swaps) << 32;
+        if (s->glyph_w && s->glyph_h) {
+            v.cursor = g_pointers_phys + (2u * s->index + s->glyph) * kGlyphBytes;
+            v.cursor_x = s->glyph_x;
+            v.cursor_y = s->glyph_y;
+            v.cursor_w = s->glyph_w;
+            v.cursor_h = s->glyph_h;
+            v.cursor_pitch = kGlyphPitch;
+        }
+    }
+    kpi_IOLockUnlock(s->lock);
+    return there;
+}
+
+bool turned_off(uint32_t display) noexcept {
+    const Screen *s = screen_at(display);
+    return s && s->off;
+}
+
 uint32_t wanted_mode(uint32_t &index, uint32_t &w, uint32_t &h) noexcept {
-    const uint32_t serial = g_wanted_serial;
+    const uint32_t serial = g_first.wanted_serial;
     __asm__ volatile("dmb ish" ::: "memory");
-    index = g_wanted;
+    index = g_first.wanted;
     w = g_frame_w;
     h = g_frame_h;
     return serial;
 }
 #endif
 
+#if TARGET_ALTRA
+namespace {
+bool prepare(Screen &s) noexcept {
+    s.period_us = 16667u;
+    s.period_ns = 16666667u;
+    s.rate = 60000u;
+    s.lock = kpi_IOLockAlloc();
+    return s.lock != nullptr;
+}
+
+/* IOMobileFramebuffer.framework waits for as many displays as /arm-io has children of these types (as Pectin does it) */
+bool count_display(uint32_t index) noexcept {
+    static constexpr char kType[] = "ext-display-subsystem";
+    IORegistryEntry *parent = kpi_gIODTPlane ? kpi_IOBSDRegistryEntryForDeviceTree("/arm-io") : nullptr;
+    auto *type = reinterpret_cast<OSObject *>(kpi_OSData_withBytes(kType, sizeof(kType)));
+    IORegistryEntry *entry = parent && type ? kpi_IORegistryEntry_alloc(&kpi_gMetaClass_IORegistryEntry) : nullptr;
+    bool ok = entry && kpi_IORegistryEntry_init(entry, nullptr) && kpi_IORegistryEntry_setPropObj(entry, "device_type", type);
+    if (ok) {
+        char name[] = "disp0";
+        name[4] = static_cast<char>('0' + index);
+        kpi_IORegistryEntry_setName(entry, name, kpi_gIODTPlane);
+        ok = kpi_IORegistryEntry_attachToParent(entry, parent, kpi_gIODTPlane);
+    }
+    release(entry);
+    release(type);
+    release(parent);
+    return ok;
+}
+
+/* The displays beyond the first. macOS shows them only while the card has monitors for them. malum_displays=1: none */
+void add_displays(IOService *provider) noexcept {
+    uint32_t want = altra::display::kDisplays;
+    (void)kpi_PE_parse_boot_argn("malum_displays", &want, sizeof(want));
+    g_monitors = kpi_IOLockAlloc();
+    constexpr size_t kBytes = sizeof(Monitor) * (altra::display::kDisplays + 1u);
+    g_next = static_cast<Monitor *>(kpi_IOMallocData(kBytes));
+    if (!g_monitors || !g_next || !g_first.lock) return void(g_next = nullptr);
+    kpi_bzero(g_next, kBytes);
+    while (g_displays < want && g_displays < altra::display::kDisplays) {
+        auto *s = static_cast<CardScreen *>(kpi_IOMallocData(sizeof(CardScreen)));
+        void *self = kpi_IOMallocData(kInstanceSize);
+        if (!s || !self) break;
+        kpi_bzero(s, sizeof(CardScreen));
+        kpi_bzero(self, kInstanceSize);
+        s->self = self;
+        s->index = g_displays;
+        s->screen_w = s->frame_w = g_out.width;
+        s->screen_h = s->frame_h = g_out.height;
+        if (!prepare(*s)) break;
+        kpi_IOMobileFramebufferLegacy_ctor(self, g_meta.as_meta());
+        install_vptr(self, g_vptr);
+        kpi_OSMetaClass_instanceConstructed(g_meta.as_meta());
+        if (!kpi_IOMobileFramebufferLegacy_init(self, nullptr)) break;
+        at<uint32_t>(self, off::kDisplayWidth) = s->screen_w;
+        at<uint32_t>(self, off::kDisplayHeight) = s->screen_h;
+        char name[] = "display0";
+        name[7] = static_cast<char>('0' + s->index);
+        kpi_IORegistryEntry_setName(self, "MalumHDMIFramebuffer", nullptr);
+        kpi_IORegistryEntry_setPropStr(self, "IOClass", "MalumHDMIFramebuffer");
+        kpi_IORegistryEntry_setPropStr(self, "IOName", name);
+        if (!kpi_IOService_attach(static_cast<IOService *>(self), provider)) break;
+        g_more[s->index - 1u] = s;
+        __asm__ volatile("dmb ish" ::: "memory");
+        g_displays = s->index + 1u;
+        if (!count_display(s->index)) { /* macOS wouldn't wait for it */
+            klog("[MALUM-IOMFB] display %u isn't counted\n", s->index);
+            break;
+        }
+    }
+    if (!kpi_IOCreateThread(monitor_thread, nullptr)) g_next = nullptr;
+    klog("[MALUM-IOMFB] %u displays, %u of them only for monitors on the card\n", g_displays, g_displays - 1u);
+}
+} // namespace
+#endif
+
 IOService *start(IOService *provider, const Scanout &scanout) noexcept {
     if (g_self || !provider || !scanout.pixels || !scanout.width || !scanout.height) return nullptr;
     g_out = scanout;
 #if TARGET_ALTRA
+    if (!prepare(g_first)) klog("[MALUM-IOMFB] no lock for the card's display: one display\n");
+    if (!g_first.lock) return nullptr;
     g_screen_w = g_frame_w = g_out.width;
     g_screen_h = g_frame_h = g_out.height;
 #endif
@@ -1656,6 +2064,9 @@ IOService *start(IOService *provider, const Scanout &scanout) noexcept {
         klog("[MALUM-IOMFB] attach to provider failed\n");
         return nullptr;
     }
+#if TARGET_ALTRA
+    add_displays(provider);
+#endif
     (void)kpi_IOCreateThread(start_thread, nullptr);
     klog("[MALUM-IOMFB] MalumHDMIFramebuffer created (%ux%u stride %u), starting\n", g_out.width,
          g_out.height, g_out.stride);

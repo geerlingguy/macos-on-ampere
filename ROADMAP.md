@@ -330,7 +330,7 @@ Not scheduled.
 - [x] Display modes on the RX 6700 XT, from the monitor's own list and switched while macOS runs ([Windfall issue 54](https://github.com/geerlingguy/windfall/issues/54)). **Done in `navi-si-43`**, up to 3840x2160 at 30 Hz. 4K at 60 Hz is untested: it needs an HDMI 2.0 monitor. The PRO W7700 (`navi32-mac-5`) and the RX 9070 XT (`navi48-mac-3`) switch modes too. Dragging windows was slow above 1080p60 ([Windfall issue 84](https://github.com/geerlingguy/windfall/issues/84)); fixed in `navi-si-46`.
 - [x] DisplayPort monitors ([Windfall issue 9](https://github.com/geerlingguy/windfall/issues/9), closed). 3840x2160 at 60 Hz works on the PRO W7700 ([Windfall PR 104](https://github.com/geerlingguy/windfall/pull/104)) and the RX 9070 XT ([PR 185](https://github.com/geerlingguy/windfall/pull/185)), there also from boot (`rx9070b-4`). The RX 580 shows 1920x1080 ([PR 346](https://github.com/geerlingguy/windfall/pull/346)).
 - [ ] DisplayPort, untested: modes above 1920x1080 on the RX 580, and active adapters.
-- [ ] Extend the desktop across several monitors ([Windfall issue 355](https://github.com/geerlingguy/windfall/issues/355)). Low priority, after the cards' benchmarks.
+- [ ] Extend the desktop across several monitors ([Windfall issue 355](https://github.com/geerlingguy/windfall/issues/355)). Works with two monitors on the Radeon Pro W5500 (`w5500-displays-6`). Untested: an Nvidia card, a pulled cable, 4K.
 - [ ] Retest the RX 6700 XT when it is back in the Astra, because shared code changed for the W7700: cold and warm start, the desktop on HDMI and VGA, mode changes, Metal and llama.cpp. Also new to this machine: its lower idle power ([Windfall PR 102](https://github.com/geerlingguy/windfall/pull/102)).
 - [ ] Sound over HDMI and DisplayPort on the AMD cards and the RTX 3060 in the Astra. It works there on the RTX PRO 6000 (`rtxpro6000-mac-34`), RTX A2000 and RTX A4000 over DisplayPort.
 - [ ] The card as WindowServer's own display, instead of a page-flip target behind the VGA display.
@@ -457,7 +457,7 @@ Each step below is ready to pick up; the files, reasons and checks are in docs/U
 - [x] Tidy the owner's pectin PRs: all of them are on pectin's `main` or replaced there ([list](docs/UPSTREAM.md#our-pectin-pull-requests)).
 - [x] Take in a newer Malum: `0befe54` ([#99](https://github.com/geerlingguy/macos-on-ampere/pull/99)), running since `navi-si-29`. Then `9e7ee66`, running since `malum-sync5-1`, and the emulation, trap census and thread request parts of `6f631a6`, since `malum-sync6-1`.
 - [ ] Drop the copies Malum now carries.
-- [ ] Ask Malum whether it wants the Altra target at all, before preparing that series.
+- [ ] The Astra as a board in Malum, which asked for it ([issue 224](https://github.com/geerlingguy/macos-on-ampere/issues/224)). First part: a [draft in our fork](https://github.com/geerlingguy/ProjectMalum/pull/3), which got as far as `launchd` on the Astra (`thelio-astra-1`).
 
 **Done when:** each useful general change is merged in Project Malum, pectin, DarwinTV or Mesa, or the reason it isn't is recorded.
 

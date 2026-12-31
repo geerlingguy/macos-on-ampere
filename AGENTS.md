@@ -6,7 +6,7 @@ Applies to humans and agents. Malum-derived code lives in [malum/](malum/README.
 
 - `master` is protected by convention: work on a branch, one topic per PR, merge only after the PR's acceptance check passes on hardware.
 - A PR states what it changes, how it was tested (host checks vs. Astra boot), and links the serial log run name.
-- Malum changes (EL2 stub, packer, xlate, kexts) go in [malum/](malum/README.md), not to the ProjectMalum fork or upstream. Copy needed files there unmodified in their own commit, then change them, and record it in `malum/README.md`. Keep the Pi 5 path byte-identical.
+- Malum changes (EL2 stub, packer, xlate, kexts) are tried out in [malum/](malum/README.md). What Project Malum can use for the Astra then goes there as small MIT pull requests ([docs/UPSTREAM.md](docs/UPSTREAM.md)). Copy needed files there unmodified in their own commit, then change them, and record it in `malum/README.md`. Keep the Pi 5 path byte-identical.
 - `third_party/ProjectMalum` is a read-only reference; no build uses it.
 - Update README setup steps in the same PR as any setup change.
 - Record every hardware boot attempt in [docs/BRINGUP-LOG.md](docs/BRINGUP-LOG.md): date, run name, commit, result, next step.
