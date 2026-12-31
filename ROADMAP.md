@@ -457,7 +457,8 @@ Each step below is ready to pick up; the files, reasons and checks are in docs/U
 - [x] Tidy the owner's pectin PRs: all of them are on pectin's `main` or replaced there ([list](docs/UPSTREAM.md#our-pectin-pull-requests)).
 - [x] Take in a newer Malum: `0befe54` ([#99](https://github.com/geerlingguy/macos-on-ampere/pull/99)), running since `navi-si-29`. Then `9e7ee66`, running since `malum-sync5-1`, and the emulation, trap census and thread request parts of `6f631a6`, since `malum-sync6-1`.
 - [ ] Drop the copies Malum now carries.
-- [ ] The Astra as a board in Malum, which asked for it ([issue 224](https://github.com/geerlingguy/macos-on-ampere/issues/224)). First part: a [pull request to Malum](https://github.com/Cam396/ProjectMalum/pull/151), which gets to a root shell on the Astra (`thelio-astra-3`).
+- [x] The Astra as a board in Malum, which asked for it ([issue 224](https://github.com/geerlingguy/macos-on-ampere/issues/224)): [merged](https://github.com/Cam396/ProjectMalum/pull/151) on 2026-12-31. It gets to a root shell (`thelio-astra-3`).
+- [ ] The next parts for Malum, one pull request each: writing to the NVMe drive, which an installed macOS needs; more than 32 cores; a clock; USB; network.
 
 **Done when:** each useful general change is merged in Project Malum, pectin, DarwinTV or Mesa, or the reason it isn't is recorded.
 
