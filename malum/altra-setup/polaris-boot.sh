@@ -138,8 +138,8 @@ grep -q "kernel owns its ring" /var/log/malum_polaris_gfxinit.log || fallback "g
 touch /var/run/malum-polaris.started
 # MODESET_ARGS in boot.env: options for the monitor, e.g. --connector 3 to keep the desktop on that port
 read -ra monitor < <(sed -n 's/^MODESET_ARGS=//p' $dir/boot.env 2>/dev/null)
-# MONITOR=any in boot.env: a macOS display on every monitor (Navi cards), if the kext and Windfall have several
-if [ $navi = 1 ] && grep -qx MONITOR=any $dir/boot.env 2>/dev/null; then
+# MONITOR=any in boot.env: a macOS display on every monitor, if the kext and Windfall have several
+if grep -qx MONITOR=any $dir/boot.env 2>/dev/null; then
   out=/var/log/malum_polaris_displays.log
   : > $out
   ./windfall-amdgpu --fw fw --desktop card displays >> $out 2>&1 &
