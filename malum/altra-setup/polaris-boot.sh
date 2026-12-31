@@ -128,7 +128,7 @@ log "starting the card"
 # gpu.card: what radeonsi has to know about a Navi card, in place of a recording from Linux
 # GFX_INIT_ARGS (Navi: GFX10_INIT_ARGS) in boot.env: options for this card, e.g. --power-limit 110
 gfx_args=() monitor=() navi=0
-ioreg -rc WindfallAccelerator -d1 | grep -Eq 'RX 6700 XT|PRO W7700|RX 9070 XT' && navi=1
+ioreg -rc WindfallAccelerator -d1 | grep -Eq 'RX 6700 XT|PRO W7700|RX 9070 XT|Pro W5500' && navi=1
 key=GFX_INIT_ARGS
 [ $navi = 0 ] || key=GFX10_INIT_ARGS # its own, so that no Polaris option reaches a Navi card
 read -ra gfx_args < <(sed -n "s/^$key=//p" $dir/boot.env 2>/dev/null)
@@ -138,6 +138,29 @@ grep -q "kernel owns its ring" /var/log/malum_polaris_gfxinit.log || fallback "g
 touch /var/run/malum-polaris.started
 # MODESET_ARGS in boot.env: options for the monitor, e.g. --connector 3 to keep the desktop on that port
 read -ra monitor < <(sed -n 's/^MODESET_ARGS=//p' $dir/boot.env 2>/dev/null)
+# MONITOR=any in boot.env: a macOS display on every monitor (Navi cards), if the kext and Windfall have several
+if [ $navi = 1 ] && grep -qx MONITOR=any $dir/boot.env 2>/dev/null; then
+  out=/var/log/malum_polaris_displays.log
+  : > $out
+  ./windfall-amdgpu --fw fw --desktop card displays >> $out 2>&1 &
+  displays=$!
+  for ((i = 0; i < 100; i++)); do
+    grep -q "draws macOS's displays" $out && break
+    kill -0 $displays 2>/dev/null || break
+    sleep 0.1
+  done
+  if grep -q "draws macOS's displays" $out; then
+    env=(MALUM_GPU_DESKTOP=/private/tmp/windfall-nvidia.desktop) # which buffers the monitors show; displays makes it
+    while read -r kv; do env+=("$kv"); done < <(grep -E '^[A-Z_][A-Z0-9_]*=' $dir/boot.env | grep -Ev '^(GFX(10)?_INIT_ARGS|MODESET_ARGS|MONITOR|MALUM_GPU_SCANOUT[A-Z_]*)=')
+    renderer "${env[@]}" || { kill -TERM $displays; wait $displays; fallback "the card's renderer did not start"; }
+    log "WindowServer's renderer runs on the card, for several displays: ${env[*]}"
+    wait $displays
+    fallback "the card's displays stopped"
+  fi
+  kill -TERM $displays 2>/dev/null
+  wait $displays
+  log "one display only: $(tail -1 $out)"
+fi
 hdmi=1 own=()
 # UEFI may stretch a smaller picture to the monitor's 1080p; the desktop needs one at 1080p
 [ $navi = 0 ] || grep -q 'DCSURF_PRI_VIEWPORT_DIMENSION *04380780' /var/log/malum_polaris_display.log || own=(--own-mode)
@@ -149,7 +172,7 @@ step=$(sed -n 's/.*buffers are \([0-9]*\) MiB apart/\1/p' /var/log/malum_polaris
 env=()
 while read -r kv; do
   [[ $hdmi = 0 && $kv = MALUM_GPU_SCANOUT* ]] || env+=("$kv") # without a mode, WindowServer's own copy is all there is
-done < <(grep -E '^[A-Z_][A-Z0-9_]*=' $dir/boot.env 2>/dev/null | grep -Ev '^(GFX(10)?_INIT|MODESET)_ARGS=')
+done < <(grep -E '^[A-Z_][A-Z0-9_]*=' $dir/boot.env 2>/dev/null | grep -Ev '^((GFX(10)?_INIT|MODESET)_ARGS|MONITOR)=')
 [ -z "$step" ] || env+=("MALUM_GPU_SCANOUT_STEP=$step")
 renderer ${env[@]+"${env[@]}"} || fallback "the card's renderer did not start"
 log "WindowServer's renderer runs on the card: ${env[*]-}"
