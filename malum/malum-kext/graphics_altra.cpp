@@ -317,9 +317,11 @@ bool altra::display::vga_frame(uint64_t window, uint64_t bytes, uint64_t offset,
         g_card.fence = fence;
         g_card.ctx = ctx;
         g_card.fresh = true;
+        ::malum::display::iomfb::card_frames(true);
         held = g_card.held;
         kpi_IOLockWakeup(g_card.lock, &g_card, true);
     } else {
+        ::malum::display::iomfb::card_frames(false);
         g_card.fresh = false;
         g_card.held = ~0ULL;
         while (g_card.reading) {
@@ -344,8 +346,9 @@ void altra::display::flip(uint32_t slot) noexcept {
     if (m && !m->fb) windfall::flip(m->ctx, slot);
 }
 
-void altra::display::modes(const wf_display &d) noexcept {
-    static ::malum::display::iomfb::Mode list[WF_DISPLAY_MAX_MODES]; /* one caller: windfall-amdgpu */
+namespace {
+display::iomfb::Mode *mode_list(const wf_display &d) noexcept {
+    static display::iomfb::Mode list[WF_DISPLAY_MAX_MODES]; /* one caller: the program that has the card's monitors */
     for (uint32_t i = 0; i < d.count; ++i) {
         const wf_mode &m = d.modes[i];
         list[i] = {m.clock,
@@ -353,7 +356,17 @@ void altra::display::modes(const wf_display &d) noexcept {
                    m.vdisplay, uint32_t(m.vsync_start - m.vdisplay), uint32_t(m.vsync_end - m.vsync_start), uint32_t(m.vtotal - m.vsync_end),
                    !(m.negative & 1u), !(m.negative & 2u)};
     }
-    ::malum::display::iomfb::set_modes(d.edid, list, d.count);
+    return list;
+}
+} // namespace
+
+void altra::display::modes(const wf_display &d) noexcept { ::malum::display::iomfb::set_modes(d.edid, mode_list(d), d.count); }
+
+uint32_t altra::display::displays() noexcept { return ::malum::display::iomfb::displays(); }
+bool altra::display::view(uint32_t display, View &v) noexcept { return ::malum::display::iomfb::view(display, v); }
+bool altra::display::off(uint32_t display) noexcept { return ::malum::display::iomfb::turned_off(display); }
+void altra::display::monitor(uint32_t display, const wf_display *d) noexcept {
+    ::malum::display::iomfb::set_monitor(display, d ? d->edid : nullptr, d ? mode_list(*d) : nullptr, d ? d->count : 0u);
 }
 
 uint32_t altra::display::wanted(uint32_t &index, uint32_t &w, uint32_t &h) noexcept {

@@ -170,6 +170,10 @@ XNU's exception code sets x18 to 0 (`0xfffffe0009ece53c`), so any interrupt or p
 
 `IOMobileFramebuffer.framework` waits for as many displays as `arm-io` has children with `device_type` `display-subsystem` or `ext-display-subsystem`. With none, WindowServer runs without a display even though our framebuffer service is there. `pack_altra.py --desktop` adds one, as Malum does for the Pi 5.
 
+For several monitors on the card the kext adds up to three more `ext-display-subsystem` nodes and framebuffer services before WindowServer starts, all without a monitor until Windfall's `serve --monitor any --desktop card` finds one. Each has its own modes, vblanks, pointer and EDID name. Boot argument `malum_displays` sets how many there are, 1 to 4 (default 4). Not booted yet.
+
+The kext can't ask an `IOSurface` for its ID, because no symbol for it is known. The Metal plug-in writes it into the surface's `MalumSurfaceID` property at each present, and the kext tells Windfall which surface each display shows.
+
 ## Drivers
 
 - **GIC:** `AppleARMGICv3` matches `ARM,gicv3`.

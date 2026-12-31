@@ -6,6 +6,25 @@
 struct wf_display;
 
 namespace altra::display {
+constexpr uint32_t kDisplays = 4; // as many monitors as a card has
+
+// Windfall's DISPLAYS (iomfb_pi5.cpp): a display of macOS's for each of several monitors on the card, which draws them all.
+// The first is also the VGA's. What macOS shows there; the fields that Windfall's kernel/windfall_host.hpp wants, phys always 0.
+#ifndef ALTRA_DISPLAY_VIEW // graphics_altra.cpp has it from both
+#define ALTRA_DISPLAY_VIEW
+struct View {
+    uint64_t phys;
+    uint32_t width, height, pitch, flip; // the mode; flip: its rate in mHz
+    uint64_t cursor;
+    int32_t cursor_x, cursor_y;
+    uint32_t cursor_w, cursor_h, cursor_pitch;
+    uint64_t swap; // the newest IOSurface's ID | a count << 32
+};
+#endif
+uint32_t displays() noexcept;
+bool view(uint32_t display, View &v) noexcept; // false: it has no monitor
+bool off(uint32_t display) noexcept;           // turned off by macOS
+void monitor(uint32_t display, const wf_display *d) noexcept; // null: it was unplugged
 // Also copies the Astra's screen to `width` x `height` pixels at CPU physical address `phys`, `pitch` bytes per row,
 // calling flush(ctx) after each pass that wrote something; phys 0 stops. False when the copy cannot be set up.
 bool mirror(uint64_t phys, uint32_t width, uint32_t height, uint32_t pitch, void (*flush)(void *),
