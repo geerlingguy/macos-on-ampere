@@ -1498,8 +1498,13 @@ void publish_attributes(void *self) noexcept {
     dset(attrs, "DefaultWhitePoint", color_point(wx, wy));
     dbool(attrs, "SupportsStandby", true);
     dnum(attrs, "ContinuousFrequencySupport", 3u);
+#if TARGET_ALTRA
+    dnum(attrs, "MaxHorizontalImageSize", (h_mm + 5u) / 10u); /* in cm, as in the EDID; in mm a monitor is as large as a wall */
+    dnum(attrs, "MaxVerticalImageSize", (v_mm + 5u) / 10u);
+#else
     dnum(attrs, "MaxHorizontalImageSize", h_mm);
     dnum(attrs, "MaxVerticalImageSize", v_mm);
+#endif
     dnum(attrs, "NativeFormatHorizontalPixels", NATIVE_W);
     dnum(attrs, "NativeFormatVerticalPixels", NATIVE_H);
     dnum(attrs, "PreciseAspectRatio",
