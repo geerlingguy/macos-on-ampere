@@ -458,7 +458,8 @@ Each step below is ready to pick up; the files, reasons and checks are in docs/U
 - [x] Take in a newer Malum: `0befe54` ([#99](https://github.com/geerlingguy/macos-on-ampere/pull/99)), running since `navi-si-29`. Then `9e7ee66`, running since `malum-sync5-1`, and the emulation, trap census and thread request parts of `6f631a6`, since `malum-sync6-1`.
 - [ ] Drop the copies Malum now carries.
 - [x] The Astra as a board in Malum, which asked for it ([issue 224](https://github.com/geerlingguy/macos-on-ampere/issues/224)): [merged](https://github.com/Cam396/ProjectMalum/pull/151) on 2026-12-31. It gets to a root shell (`thelio-astra-3`).
-- [ ] The next parts for Malum, one pull request each: writing to the NVMe drive, which an installed macOS needs (works, `thelio-astra-4`; not sent yet); more than 32 cores; a clock; USB; network.
+- [x] Second part for Malum: writing to the NVMe drive, which an installed macOS needs (`thelio-astra-4`), merged as [155](https://github.com/Cam396/ProjectMalum/pull/155) and [157](https://github.com/Cam396/ProjectMalum/pull/157).
+- [ ] The next parts for Malum, one pull request each: up to 64 cores, then up to 126 (both work with the Base System, `thelio-astra-5` to `-9`; not sent yet); a clock; USB; network.
 
 **Done when:** each useful general change is merged in Project Malum, pectin, DarwinTV or Mesa, or the reason it isn't is recorded.
 
