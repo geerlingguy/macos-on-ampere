@@ -52,7 +52,7 @@ The last four rows are in Windfall now, not in `malum/`; they are here because t
 
 Malum's maintainer asked for the Astra as a board on 2026-12-30 ([issue 224](https://github.com/geerlingguy/macos-on-ampere/issues/224)), in small pull requests. This repo stays the place for experiments.
 
-- **First part:** start from UEFI with a serial console on up to 32 cores, and read the NVMe drive. It's a [draft in our fork](https://github.com/geerlingguy/ProjectMalum/pull/3), ready to go to Malum: Apple's Base System gets to a root shell with it (`thelio-astra-3`).
+- **First part:** start from UEFI with a serial console on up to 32 cores, and read the NVMe drive. It's a [pull request to Malum](https://github.com/Cam396/ProjectMalum/pull/151), opened on 2026-12-31: Apple's Base System gets to a root shell with it (`thelio-astra-3`).
 - **License:** what goes there is MIT, so only code that is wholly ours can go. The 128-CPU ticket-lock work by TheContentMaker3000 is not included.
 - **Graphics:** ask Malum before starting on it.
 
