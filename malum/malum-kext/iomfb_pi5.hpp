@@ -70,6 +70,7 @@ uint32_t wanted_mode(uint32_t &index, uint32_t &w, uint32_t &h) noexcept;
 /* display_altra.hpp's displays(), view(), off() and monitor(); no modes: unplugged */
 uint32_t displays() noexcept;
 bool view(uint32_t display, altra::display::View &v) noexcept;
+bool pointer_memory(uint64_t phys, uint64_t bytes) noexcept;
 bool turned_off(uint32_t display) noexcept;
 void set_monitor(uint32_t display, const uint8_t *edid, const Mode *modes, uint32_t count) noexcept;
 /* The VGA's frames come from the card (true) although no swap of the first display says so. */

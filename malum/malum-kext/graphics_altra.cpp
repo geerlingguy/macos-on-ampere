@@ -363,6 +363,7 @@ display::iomfb::Mode *mode_list(const wf_display &d) noexcept {
 void altra::display::modes(const wf_display &d) noexcept { ::malum::display::iomfb::set_modes(d.edid, mode_list(d), d.count); }
 
 uint32_t altra::display::displays() noexcept { return ::malum::display::iomfb::displays(); }
+bool altra::display::pointer_memory(uint64_t phys, uint64_t bytes) noexcept { return ::malum::display::iomfb::pointer_memory(phys, bytes); }
 bool altra::display::view(uint32_t display, View &v) noexcept { return ::malum::display::iomfb::view(display, v); }
 bool altra::display::off(uint32_t display) noexcept { return ::malum::display::iomfb::turned_off(display); }
 void altra::display::monitor(uint32_t display, const wf_display *d) noexcept {

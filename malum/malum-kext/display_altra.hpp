@@ -22,7 +22,9 @@ struct View {
 };
 #endif
 uint32_t displays() noexcept;
-bool view(uint32_t display, View &v) noexcept; // false: it has no monitor
+bool view(uint32_t display, View &v) noexcept;
+// Where the displays' pointer pictures go for the card to copy, a piece of its DMA window. False: no room
+bool pointer_memory(uint64_t phys, uint64_t bytes) noexcept; // false: it has no monitor
 bool off(uint32_t display) noexcept;           // turned off by macOS
 void monitor(uint32_t display, const wf_display *d) noexcept; // null: it was unplugged
 // Also copies the Astra's screen to `width` x `height` pixels at CPU physical address `phys`, `pitch` bytes per row,

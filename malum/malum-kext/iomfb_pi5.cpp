@@ -153,7 +153,6 @@ struct Screen {
     volatile bool connected, off; /* to a monitor on the card; turned off by macOS */
     volatile bool pending, telling; /* g_next has a change for it; macOS hears of one. Under g_monitors */
     uint32_t rate, surface, swaps;
-    platform::DeviceDmaRegion glyphs;
     uint32_t glyph, glyph_w, glyph_h; /* glyph: which of the two; no width: no pointer */
     uint64_t glyph_sum;
     int32_t glyph_x, glyph_y;
@@ -603,9 +602,12 @@ void note_swap(Screen &s, const IOSurface *surf) noexcept {
     kpi_IOLockUnlock(s.lock);
 }
 
+uint8_t *volatile g_pointers = nullptr; // two pictures for each display, cached: PCIe snoops
+uint64_t g_pointers_phys = 0u;
+
 /* ... and its pointer: BGRA, premultiplied, its top left corner in the mode's pixels. No px: none */
 void note_pointer(Screen &s, const uint8_t *px, uint32_t stride, uint32_t w, uint32_t h, int32_t x, int32_t y) noexcept {
-    if (!s.glyphs.phys) return;
+    if (!g_pointers || !s.lock) return;
     w = px ? umin(w, kGlyphSide) : 0u;
     h = umin(h, kGlyphSide);
     uint64_t sum = 0xcbf29ce484222325ull ^ (static_cast<uint64_t>(w) << 32 | h); // FNV-1a
@@ -616,7 +618,7 @@ void note_pointer(Screen &s, const uint8_t *px, uint32_t stride, uint32_t w, uin
     kpi_IOLockLock(s.lock);
     if (w && sum != s.glyph_sum) {
         const uint32_t next = s.glyph ^ 1u;
-        auto *to = static_cast<uint8_t *>(kpi_IOBufferMemoryDescriptor_getBytesNoCopy(s.glyphs.desc)) + next * kGlyphBytes;
+        auto *to = g_pointers + (2u * s.index + next) * kGlyphBytes;
         for (uint32_t r = 0u; r < h; ++r)
             for (uint32_t c = 0u; c < w; ++c)
                 reinterpret_cast<uint32_t *>(to + r * kGlyphPitch)[c] = row(r)[c];
@@ -1823,6 +1825,19 @@ void set_monitor(uint32_t display, const uint8_t *edid, const Mode *modes, uint3
     kpi_IOLockUnlock(g_monitors);
 }
 
+bool pointer_memory(uint64_t phys, uint64_t bytes) noexcept {
+    if (bytes < 2ull * altra::display::kDisplays * kGlyphBytes) return false;
+    constexpr uint32_t kIOMapCopybackCache = 0x300u;
+    IOMemoryDescriptor *md = kpi_IOMemoryDescriptor_withPhysicalAddress(phys, bytes, kIODirectionInOut);
+    IOMemoryMap *m = md ? kpi_IOMemoryDescriptor_map(md, kIOMapCopybackCache) : nullptr;
+    auto *at = m ? reinterpret_cast<uint8_t *>(kpi_IOMemoryMap_getVirtualAddress(m)) : nullptr;
+    klog("[MALUM-IOMFB] the displays' pointers: %#llx %s\n", static_cast<unsigned long long>(phys), at ? "mapped" : "NOT mapped");
+    if (!at) return false;
+    g_pointers_phys = phys;
+    dsb();
+    g_pointers = at;
+    return true;
+}
 bool view(uint32_t display, altra::display::View &v) noexcept {
     Screen *s = screen_at(display);
     if (!s || !s->lock) return false;
@@ -1836,7 +1851,7 @@ bool view(uint32_t display, altra::display::View &v) noexcept {
         v.flip = s->rate;
         v.swap = s->surface | static_cast<uint64_t>(s->swaps) << 32;
         if (s->glyph_w && s->glyph_h) {
-            v.cursor = s->glyphs.phys + s->glyph * kGlyphBytes;
+            v.cursor = g_pointers_phys + (2u * s->index + s->glyph) * kGlyphBytes;
             v.cursor_x = s->glyph_x;
             v.cursor_y = s->glyph_y;
             v.cursor_w = s->glyph_w;
@@ -1870,7 +1885,7 @@ bool prepare(Screen &s) noexcept {
     s.period_ns = 16666667u;
     s.rate = 60000u;
     s.lock = kpi_IOLockAlloc();
-    return s.lock && s.glyphs.alloc(2u * kGlyphBytes, 16384u);
+    return s.lock != nullptr;
 }
 
 /* IOMobileFramebuffer.framework waits for as many displays as /arm-io has children of these types (as Pectin does it) */
@@ -1899,7 +1914,7 @@ void add_displays(IOService *provider) noexcept {
     g_monitors = kpi_IOLockAlloc();
     constexpr size_t kBytes = sizeof(Monitor) * (altra::display::kDisplays + 1u);
     g_next = static_cast<Monitor *>(kpi_IOMallocData(kBytes));
-    if (!g_monitors || !g_next || !g_first.glyphs.phys) return void(g_next = nullptr);
+    if (!g_monitors || !g_next || !g_first.lock) return void(g_next = nullptr);
     kpi_bzero(g_next, kBytes);
     while (g_displays < want && g_displays < altra::display::kDisplays) {
         auto *s = static_cast<CardScreen *>(kpi_IOMallocData(sizeof(CardScreen)));
@@ -1942,7 +1957,7 @@ IOService *start(IOService *provider, const Scanout &scanout) noexcept {
     if (g_self || !provider || !scanout.pixels || !scanout.width || !scanout.height) return nullptr;
     g_out = scanout;
 #if TARGET_ALTRA
-    if (!prepare(g_first)) klog("[MALUM-IOMFB] no memory for the card's pointer: one display\n");
+    if (!prepare(g_first)) klog("[MALUM-IOMFB] no lock for the card's display: one display\n");
     if (!g_first.lock) return nullptr;
     g_screen_w = g_frame_w = g_out.width;
     g_screen_h = g_frame_h = g_out.height;

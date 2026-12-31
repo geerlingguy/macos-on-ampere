@@ -15,6 +15,7 @@
 #include "gpu_pci_altra.hpp"
 #include "altra_machine.hpp"
 #include "windfall_accel.hpp"
+#include "display_altra.hpp"
 #include "vma2_kpi.hpp"
 
 using namespace malum;
@@ -176,11 +177,15 @@ void start_driver(IOService *nub) {
     klog("[ALTRA-GPU] command %#x, VRAM BAR%d %#llx+%#llx, registers BAR%d, ROM signature %#x\n", cmd, vramBar,
          static_cast<unsigned long long>(vram), static_cast<unsigned long long>(vramSize), regsBar, copy[0] & 0xFFFFu);
     if ((copy[0] & 0xFFFFu) != 0xAA55u) return;
+    const uint64_t sound = dmaSize ? start_sound() : 0u;
+    constexpr uint64_t kPointers = 1u << 20; /* an AMD card reaches no other RAM than the window */
+    const uint64_t kept = dmaSize > 64u << 20 &&
+        altra::display::pointer_memory(dma + dmaSize - (sound ? windfall::kSoundBytes : 0u) - kPointers, kPointers) ? kPointers : 0u;
     windfall::publish({nub, vram, vramSize, regs, static_cast<uint32_t>(regsSize), 0u, static_cast<uint16_t>(g_real[0] >> 16),
                        static_cast<uint8_t>(g_real[2]), g_real[11], reinterpret_cast<IOMemoryDescriptor *>(buf),
                        static_cast<uint32_t>(romSize), dma, dmaSize, nullptr,
                        dmaSize ? 0u : WF_CAP_HOST_WINDOW, false,
-                       navi && dmaSize ? +[] { start_dma(); } : nullptr, dmaSize ? start_sound() : 0u});
+                       navi && dmaSize ? +[] { start_dma(); } : nullptr, sound, kept});
 }
 
 /* System Information lists only PCI devices with a slot name. IOPCIFamily did not take one from a DeviceTree node
