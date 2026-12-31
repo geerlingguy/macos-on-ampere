@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Usage: astra-load NAME [SECONDS]
+# Loads the AMD card on the Astra's Linux, with amdgpu bound, for SECONDS at full load (default 180) after half a minute of
+# partial load, and prints its clocks, voltage, power, temperatures and fan every second. Changes no setting. No macOS boot.
+# Output: logs/NAME-DATE-load.log, written as it arrives, so a card that hangs Linux still leaves its last lines.
+source "$(dirname "$0")/lib.sh"
+name="${1:-}" seconds="${2:-180}"
+[[ "$name" =~ ^[A-Za-z0-9._-]+$ && "$seconds" =~ ^[1-9][0-9]{0,3}$ ]] || { sed -n 3,6p "$0" >&2; exit 2; }
+log="$LOG_DIR/$name-$(date +%Y%m%d-%H%M%S)-load.log"
+mkdir -p "$LOG_DIR"
+ssh "$ASTRA" mkdir -p gpu-load
+rsync -a "$HARNESS_DIR/gpu-load.c" "$ASTRA:gpu-load/"
+echo "logging to $log"
+rc=0
+# shellcheck disable=SC2029  # seconds expands locally on purpose.
+ssh -o ServerAliveInterval=5 -o ServerAliveCountMax=6 "$ASTRA" "bash -s $seconds" >"$log" 2>&1 <<'REMOTE' || rc=$?
+{ # read whole before it runs, so that no command eats the rest of it from stdin
+exec </dev/null
+set -euo pipefail
+seconds=$1
+cd "$HOME/gpu-load"
+hw=""
+for h in /sys/class/hwmon/hwmon*; do [[ "$(cat "$h/name")" != amdgpu ]] || hw=$h; done
+if [[ -z "$hw" ]]; then
+  echo "RESULT: FAIL, amdgpu runs no card:"
+  lspci -Dnnk -d 1002::0300 || true
+  sudo -n dmesg | grep -iE 'amdgpu|\[drm' | tail -40 || true
+  exit 1
+fi
+dev=$(readlink -f "$hw/device")
+card=$(basename "$dev")
+lspci -Dnn -s "$card"
+echo "Linux $(uname -r), link $(cat "$dev/current_link_speed") x$(cat "$dev/current_link_width")"
+grep -H . "$dev"/pp_dpm_{sclk,mclk} "$dev/power_dpm_force_performance_level" "$dev/pp_od_clk_voltage" 2>/dev/null || true
+gcc -O2 -o gpu-load gpu-load.c -l:libEGL.so.1 -l:libGLESv2.so.2
+value() { # FILE DIVISOR: a dash if the card has none
+  local v
+  v=$(cat "$hw/$1" 2>/dev/null) && echo $((v / $2)) || echo -
+}
+watch_card() {
+  local power
+  while sleep 1; do
+    power=$(value power1_average 1000000)
+    [[ "$power" != - ]] || power=$(value power1_input 1000000)
+    echo "$(date +%T) engine $(value freq1_input 1000000) MHz, memory $(value freq2_input 1000000) MHz, $(value in0_input 1) mV, $power W, edge $(value temp1_input 1000) C, hotspot $(value temp2_input 1000) C, memory $(value temp3_input 1000) C, fan $(value fan1_input 1) rpm"
+  done
+}
+since=$(date '+%F %T')
+watch_card &
+watcher=$!
+trap 'kill $watcher 2>/dev/null || true' EXIT
+ok=0
+echo "== idle"
+sleep 5
+for step in "10 10" "10 30" "10 60" "$seconds 100"; do
+  echo "== ${step#* }% load for ${step% *} s"
+  # shellcheck disable=SC2086  # two arguments
+  sudo -n timeout $((${step% *} + 60)) ./gpu-load $step || { ok=1; break; }
+done
+echo "== kernel log"
+sudo -n journalctl -k --since "$since" --no-pager | grep -iE 'amdgpu|\[drm|pcie|aer' || echo "nothing about the card"
+((ok == 0)) && echo "RESULT: PASS" || echo "RESULT: FAIL"
+exit "$ok"
+}
+REMOTE
+grep -E '^(==|RESULT|device)' "$log" || true
+# The voltages seen at each engine clock, in steps of 100 MHz
+awk '/ engine [0-9]+ MHz/ { c = int($3 / 100) * 100; if (!(c in lo) || $8 < lo[c]) lo[c] = $8; if ($8 > hi[c]) hi[c] = $8; n[c]++ }
+  END { for (c in n) printf "%5d MHz: %s to %s mV (%d samples)\n", c, lo[c], hi[c], n[c] }' "$log" | sort -n
+tail -3 "$log"
+echo "exit $rc; log: $log"
+exit "$rc"

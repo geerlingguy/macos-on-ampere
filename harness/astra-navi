@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Usage: astra-navi record|trace|test|restore NAME
-# The RX 6700 XT (Navi 22, 1002:73df), Radeon PRO W7700 (Navi 32, 1002:7470) or RX 9070 XT (Navi 48, 1002:7550) on
-# the Astra's Linux; run nothing else there meanwhile. No macOS boot.
+# The Radeon Pro W5500 (Navi 14, 1002:7341), RX 6700 XT (Navi 22, 1002:73df), Radeon PRO W7700 (Navi 32, 1002:7470)
+# or RX 9070 XT (Navi 48, 1002:7550) on the Astra's Linux; run nothing else there meanwhile. No macOS boot.
 #   record   Changes nothing; best with amdgpu bound: PCI state, kernel log, VBIOS, IP discovery table, firmware versions, clocks.
 #   trace    Unbinds amdgpu, resets the card's bus and binds amdgpu again, logging every register access it makes.
 #   test     Builds Windfall's windfall-amdgpu there, unbinds amdgpu, resets the card's bus, then runs our own
@@ -40,12 +40,13 @@ rm -rf "$out"
 mkdir "$out"
 say() { echo "== $* ($(date +%T))"; }
 
-mapfile -t cards < <(lspci -Dn | grep -E ' 1002:(73df|7470|7550)( |$)')
-[[ ${#cards[@]} = 1 ]] || { echo "found ${#cards[@]} cards with ID 1002:73df, 7470 or 7550, want 1" >&2; exit 1; }
+mapfile -t cards < <(lspci -Dn | grep -E ' 1002:(7341|73df|7470|7550)( |$)')
+[[ ${#cards[@]} = 1 ]] || { echo "found ${#cards[@]} cards with ID 1002:7341, 73df, 7470 or 7550, want 1" >&2; exit 1; }
 gpu=${cards[0]%% *}
 case ${cards[0]} in
   *1002:7550*) id=7550 chip="Navi 48" ;;
   *1002:7470*) id=7470 chip="Navi 32" ;;
+  *1002:7341*) id=7341 chip="Navi 14" ;;
   *) id=73df chip="Navi 22" ;;
 esac
 vbios=$work/vbios-$id.rom
@@ -79,7 +80,7 @@ reset_card() {
     [[ -e "$f/driver" ]] && basename "$f" | sudo -n tee "$f/driver/unbind" >/dev/null
   done
   # A bus reset does not stop the security processor of Navi 32, and Navi 48 needs the same reset.
-  if [[ $id != 73df ]]; then
+  if [[ $id != 73df && $id != 7341 ]]; then
     prepare
     tool gfx-reset
     say "link after gfx-reset: $(link)"
@@ -183,6 +184,8 @@ PY
       ls -l /lib/firmware/amdgpu/{psp_14_0_3,smu_14_0_3,sdma_7_0_1,gc_12_0_1}* || true
     elif [[ $id = 7470 ]]; then
       ls -l /lib/firmware/amdgpu/{psp_13_0_10,smu_13_0_10,sdma_6_0_3,gc_11_0_3}* || true
+    elif [[ $id = 7341 ]]; then
+      ls -l /lib/firmware/amdgpu/navi14_* || true
     else
       ls -l /lib/firmware/amdgpu/navy_flounder_* || true
     fi
@@ -191,7 +194,7 @@ PY
     ;;
   trace)
     t=/sys/kernel/tracing
-    if [[ $id != 73df ]]; then # amdgpu resets this one itself when its security processor runs
+    if [[ $id != 73df && $id != 7341 ]]; then # amdgpu resets this one itself when its security processor runs
       echo "$gpu" | sudo -n tee "$dev/driver/unbind" >/dev/null || true
     else
       reset_card
@@ -217,6 +220,9 @@ PY
     elif [[ $id = 7470 ]]; then
       gfx=11
       fw=(psp_13_0_10_sos smu_13_0_10 sdma_6_0_3 dcn_3_2_0_dmcub gc_11_0_3_{pfp,me,mec,mes_2,mes1,imu,rlc})
+    elif [[ $id = 7341 ]]; then
+      gfx=10.1
+      fw=(navi14_{sos,smc,sdma,sdma1,rlc,{ce,pfp,me,mec,mec2}_wks})
     else
       gfx=10
       fw=(navy_flounder_{sos,smc,sdma,ce,pfp,me,mec,mec2,rlc})
@@ -241,7 +247,7 @@ PY
       say "done"
       exit "$ok"
     fi
-    if [[ $id != 73df ]]; then
+    if [[ $id != 73df && $id != 7341 ]]; then
       tool display-edid || true
       tool modeset || true
       sleep 10
@@ -256,7 +262,7 @@ PY
     ((ok == 0)) || exit "$ok"
     ;;
   restore)
-    [[ $id != 73df ]] || reset_card
+    [[ $id != 73df && $id != 7341 ]] || reset_card
     bind_amdgpu
     sudo -n dmesg | grep -iE 'amdgpu|\[drm' | tail -40
     ;;
