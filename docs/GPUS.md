@@ -16,6 +16,7 @@ macOS on the Astra drives AMD Polaris cards (GCN 4, gfx8, display engine DCE 11.
 |---|---|---|---|---|
 | XFX RX 460 4 GB | Polaris 11 | `1002:67ef` (`cf`) | **Tested on the Astra** | M13, boots 1–58; `m13-polany1-20261219-193330`: radeonsi checks, GPU direct HDMI at 57 fps |
 | RX 580 8 GB | Polaris 20 | `1002:67df` (`e7`) | **Tested on the Astra** | M14, `m14-580-8` (power management, Metal compute), `m14-580-11` to `-13` (radeonsi desktop on HDMI from boot), `rx580-retest-2` (HDMI and DisplayPort at once at 1080p60, apps and games); also on the Pi 5 (pectin fork, 2026-12-18 to 20) |
+| Radeon Pro W5500 8 GB | Navi 14 | `1002:7341` | **Tested on the Astra** (compute only) | `w5500-mac-1` to `-3`: Metal compute with textures (174 checks), Blender, llama.cpp. The desktop drawn by the card is untested here; [details](#radeon-pro-w5500-navi-14-bring-up) |
 | RX 6700 XT 12 GB | Navi 22 | `1002:73df` (`c1`) | **Tested on the Astra** | M17, `navi-si-14` to `-29`: desktop on HDMI and VGA, power management, Metal compute with textures; [details](#rx-6700-xt-navi-22-bring-up) |
 | Radeon PRO W7700 16 GB | Navi 32 | `1002:7470` | **Tested on the Astra** | `navi32-mac-1` to `-5`: desktop on DisplayPort (passive HDMI adapter) and VGA, display modes, power management, Metal compute with textures, apps; [details](#radeon-pro-w7700-navi-32-bring-up) |
 | RX 9070 XT 16 GB | Navi 48 | `1002:7550` (`c0`) | **Tested on the Astra** | `navi48-mac-1` to `-4`: desktop on HDMI and VGA, display modes, power management, Metal compute with textures, apps; [details](#rx-9070-xt-navi-48-bring-up) |
@@ -49,7 +50,7 @@ What could still differ from the RX 460, by card:
 |---|---|---|---|
 | Polaris 12 | RX 540, 550 (`699f:c7`), 540X, 550X, RX 640, Pro WX 2100 / 3100 / 3200, E9170 / E9171 | `6980`–`699f` | Its own firmware and golden registers, which pectin lacks |
 | Vega M | Intel Kaby Lake-G's Radeon RX Vega M | `694c` `694e` `694f` | Not a PCIe card |
-| Others | Tonga, Fiji, Vega, RDNA and later except the RX 6700 XT, the PRO W7700 and the RX 9070 XT; Nvidia except the RTX 3060, the RTX A2000, the RTX A4000 and the RTX PRO 6000 Blackwell; Intel | | No driver |
+| Others | Tonga, Fiji, Vega, RDNA and later except the Radeon Pro W5500, the RX 6700 XT, the PRO W7700 and the RX 9070 XT; Nvidia except the RTX 3060, the RTX A2000, the RTX A4000 and the RTX PRO 6000 Blackwell; Intel | | No driver |
 
 ## RX 6700 XT (Navi 22): bring-up
 
@@ -90,6 +91,19 @@ What the runs of 2026-12-22 showed:
 - macOS loses writes the same way if it asks for a write-combined mapping (`navi-si-7`, [HARDWARE.md](HARDWARE.md)). radeonsi did; it now uses the plain mapping, like Metal and `windfall-amdgpu`.
 - The kext keeps bus mastering off until it takes over the ring, then turns it on for the DMA window (`GPU_DMA_SIZE`). The card moves 11.6 GB/s each way (`navi-si-3`).
 - Power management without memory clock control leaves the memory at a low clock: copies fell from 60 to 12 GB/s until it was turned on and held at 1000 MHz.
+
+## Radeon Pro W5500 (Navi 14): bring-up
+
+In the Astra since 2026-12-31. It passes `windfall-metal-test`, and renders Blender's scene as the CPU does. The CPU drew the desktop in these runs. The card has four DisplayPorts and no HDMI.
+
+**Power management is off by default**, so the card starts at 300 MHz. This one (from eBay, a Dell) stops answering with its own power table, whose lowest engine voltage is 700 mV: its SMU stops when it takes over the memory clock (`w5500-step700`). Linux's amdgpu can't start it either (`w5500-1`). With 750 mV it runs at up to 1800 MHz (`w5500-mac-3`). Once after `gfx-init`, until the next restart:
+
+```bash
+sudo ./windfall-amdgpu --fw fw power --pp-patch 104:bb8
+sudo ./windfall-amdgpu clocks --sclk 0
+```
+
+llama.cpp heats it to a 96 C hotspot at its 105 W limit; `clocks --sclk 800` keeps it cooler. After the SMU has stopped, only a power cycle brings the card back, not a bus reset. `harness/astra-load NAME` loads an AMD card under Linux's amdgpu and logs its clocks, voltage and temperatures; amdgpu didn't start this card, so it hasn't measured one yet.
 
 ## After a swap
 

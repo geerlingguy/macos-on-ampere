@@ -15,6 +15,7 @@
 #include "gpu_pci_altra.hpp"
 #include "altra_machine.hpp"
 #include "windfall_accel.hpp"
+#include "display_altra.hpp"
 #include "vma2_kpi.hpp"
 
 using namespace malum;
@@ -136,10 +137,10 @@ void start_driver(IOService *nub) {
     }
     if (nvidia) g_ecam.wr16(4u, static_cast<uint16_t>(g_ecam.rd16(4u) | 0x400u)); /* nothing takes its interrupt line */
     const uint16_t cmd = g_ecam.rd16(4u);
-    /* Navi 22 (RX 6700 XT), Navi 32 (Radeon PRO W7700) and Navi 48 (RX 9070 XT): UEFI starts the card and leaves
+    /* Navi 14 (Radeon Pro W5500), Navi 22 (RX 6700 XT), Navi 32 (Radeon PRO W7700) and Navi 48 (RX 9070 XT): UEFI starts the card and leaves
      * bus mastering on (m17-1). Off until Windfall's page table is in place (start_dma at HANDOFF). */
     const uint32_t id = g_real[0] >> 16;
-    const bool navi = id == 0x73DFu || id == 0x7470u || id == 0x7550u;
+    const bool navi = id == 0x7341u || id == 0x73DFu || id == 0x7470u || id == 0x7550u;
     g_ecam.wr16(4u, static_cast<uint16_t>((navi ? cmd & ~4u : cmd) | 2u)); /* memory decode */
     MmioRegion mmio{};
     const bool regsMapped = !nvidia && mmio.map(regs, 0x8000u);
@@ -176,11 +177,15 @@ void start_driver(IOService *nub) {
     klog("[ALTRA-GPU] command %#x, VRAM BAR%d %#llx+%#llx, registers BAR%d, ROM signature %#x\n", cmd, vramBar,
          static_cast<unsigned long long>(vram), static_cast<unsigned long long>(vramSize), regsBar, copy[0] & 0xFFFFu);
     if ((copy[0] & 0xFFFFu) != 0xAA55u) return;
+    const uint64_t sound = dmaSize ? start_sound() : 0u;
+    constexpr uint64_t kPointers = 1u << 20; /* an AMD card reaches no other RAM than the window */
+    const uint64_t kept = dmaSize > 64u << 20 &&
+        altra::display::pointer_memory(dma + dmaSize - (sound ? windfall::kSoundBytes : 0u) - kPointers, kPointers) ? kPointers : 0u;
     windfall::publish({nub, vram, vramSize, regs, static_cast<uint32_t>(regsSize), 0u, static_cast<uint16_t>(g_real[0] >> 16),
                        static_cast<uint8_t>(g_real[2]), g_real[11], reinterpret_cast<IOMemoryDescriptor *>(buf),
                        static_cast<uint32_t>(romSize), dma, dmaSize, nullptr,
                        dmaSize ? 0u : WF_CAP_HOST_WINDOW, false,
-                       navi && dmaSize ? +[] { start_dma(); } : nullptr, dmaSize ? start_sound() : 0u});
+                       navi && dmaSize ? +[] { start_dma(); } : nullptr, sound, kept});
 }
 
 /* System Information lists only PCI devices with a slot name. IOPCIFamily did not take one from a DeviceTree node
