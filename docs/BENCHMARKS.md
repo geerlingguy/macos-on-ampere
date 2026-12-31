@@ -9,7 +9,7 @@ macOS 27.2.1 (26B131) on the Astra (Ampere Altra Max, 128 Neoverse N1 cores, of 
 | Geekbench 7.1.2 CPU, multi-core | 1883 | 17112 | **23633** | `bench-gb7-cpu-20261220-0859`, `bench-gb7-cpu64-hide-20261220-1314` ([1141333](https://browser.geekbench.com/v7/cpu/1141333)) |
 | Cinebench 2026, multi-thread | 589 | not run | **11298** | `bench-cb-cpux64-noam-20261220-1124` |
 | Cinebench 2026, single-thread | 165 | not run | **206** | `bench-cb-cpu1-64-20261220-1140` |
-| Geekbench 7.1.2 Metal | 219 (V3D), 25463 (RX 580, [536374](https://browser.geekbench.com/v7/gpu/536374)), 94220 (RX 6700 XT, [554843](https://browser.geekbench.com/v7/gpu/554843)), 134044 (RX 9070 XT, [554714](https://browser.geekbench.com/v7/gpu/554714)), 93373 (PRO W7700, [540574](https://browser.geekbench.com/v7/gpu/540574)) | crashed (RX 460) | **49889** (RX 580, no power limit, 128 CPUs, [558371](https://browser.geekbench.com/v7/gpu/558371); 4682 before Windfall's buffer fixes), **119074** (RX 6700 XT), **117190** (PRO W7700), **161493** (RX 9070 XT, 128 CPUs; 158304 with 64), **262208** (RTX PRO 6000 Max-Q, 128 CPUs, [555798](https://browser.geekbench.com/v7/gpu/555798)) | `bench-gb7-gpu-rx460-20261220-0906`, `shared-1-20261222-133018` ([533753](https://browser.geekbench.com/v7/gpu/533753)), `navi-si-29` ([536071](https://browser.geekbench.com/v7/gpu/536071)), `bench-w7700-20261223-1938` ([537853](https://browser.geekbench.com/v7/gpu/537853)), `bench-9070xt-20261224` ([540763](https://browser.geekbench.com/v7/gpu/540763)), `rx9070b-2` ([554977](https://browser.geekbench.com/v7/gpu/554977)) |
+| Geekbench 7.1.2 Metal | 219 (V3D), 25463 (RX 580, [536374](https://browser.geekbench.com/v7/gpu/536374)), 94220 (RX 6700 XT, [554843](https://browser.geekbench.com/v7/gpu/554843)), 134044 (RX 9070 XT, [554714](https://browser.geekbench.com/v7/gpu/554714)), 93373 (PRO W7700, [540574](https://browser.geekbench.com/v7/gpu/540574)) | crashed (RX 460) | **49889** (RX 580, no power limit, 128 CPUs, [558371](https://browser.geekbench.com/v7/gpu/558371); 4682 before Windfall's buffer fixes), **119074** (RX 6700 XT), **117190** (PRO W7700), **171612** (RX 9070 XT, 128 CPUs, [565702](https://browser.geekbench.com/v7/gpu/565702); 161493 on 2026-12-28, 158304 with 64), **262208** (RTX PRO 6000 Max-Q, 128 CPUs, [555798](https://browser.geekbench.com/v7/gpu/555798)) | `bench-gb7-gpu-rx460-20261220-0906`, `shared-1-20261222-133018` ([533753](https://browser.geekbench.com/v7/gpu/533753)), `navi-si-29` ([536071](https://browser.geekbench.com/v7/gpu/536071)), `bench-w7700-20261223-1938` ([537853](https://browser.geekbench.com/v7/gpu/537853)), `bench-9070xt-20261224` ([540763](https://browser.geekbench.com/v7/gpu/540763)), `rx9070b-2` ([554977](https://browser.geekbench.com/v7/gpu/554977)), `rx9070c-2` ([565702](https://browser.geekbench.com/v7/gpu/565702)) |
 
 With 126 CPUs and 500 GiB (an experiment, see [KERNEL.md](KERNEL.md)), Geekbench 7.1.2 CPU scores 1005 single-core and **20173** multi-core, 15% less than with 64 CPUs and 256 GiB ([1167880](https://browser.geekbench.com/v7/cpu/1167880), one run, `bench-gb7-cpu126-20261224` on boot `cores126-ram500c-desk-20261224-084355`). Why was not measured. HPL gains from the same CPUs ([HPL.md](HPL.md)).
 
@@ -341,6 +341,33 @@ The PowerColor RX 9070 XT (16 GB, RDNA4) in the Astra under macOS on 2026-12-24,
 - **Qwen4 35B A3B UD-IQ2_XXS, 2026-12-28:** all layers on the card, `GGML_METAL_BF16=1 -lm none -t 8`: 1431.69 ± 7.62 (pp512) and 88.89 ± 0.16 (tg128). With 128 threads 1394.93 ± 8.20 and 1384.20 ± 19.97 (pp512, two runs), 76.77 ± 1.20 (tg128). pp4096 runs out of VRAM.
 - **Output, 2026-12-28:** as on 2026-12-24: 24 tokens match the CPU's for 1B with both kernels and for 3B with `GCN=1`; 3B with the stock kernel differs and reads well. Qwen4's text was not compared.
 - **Power, 2026-12-28:** 303 W and up to 87 °C at the hotspot during 3B, up to 154 W and 62 °C in Geekbench.
+
+### GPU: RX 9070 XT on 2026-12-31
+
+The same card back in the Astra, runs in the boots of `rx9070c-2` and, for Qwen4 UD-IQ2_XXS, `rx9070c-3`: Windfall fa684fa5, llama.cpp 3e09b63 with its patch, 128 CPUs, 256 GiB, the memory clock held high. Tokens per second, unless noted. The older column is from the table above.
+
+| Test | 2026-12-28 | 2026-12-31 |
+|---|---:|---:|
+| Geekbench 7.1.2 Metal | 161493 | **171612** ([565702](https://browser.geekbench.com/v7/gpu/565702)); 169355 ([565711](https://browser.geekbench.com/v7/gpu/565711)) |
+| Llama 3.2 3B Instruct Q4_K_M, pp512 | 2598.04 | **2744.83 ± 32.82** |
+| Same, pp4096 | 1907.33 | **2357.45 ± 2.31** |
+| Same, tg128 | 190.36 | **211.77 ± 0.95** |
+| Llama 3.2 1B Q8_0, pp512 | 7539.11 | 7391.02 ± 165.25 |
+| Same, pp4096 | 5174.81 | **5313.97 ± 3.60** |
+| Same, tg128 | 282.30 | **311.91 ± 1.94** |
+| Qwen4 35B A3B UD-IQ2_XXS, pp512 / tg128 | 1431.69 / 88.89 | 1277.68 ± 7.75 / 91.66 ± 0.61 |
+| Qwen4 35B A3B UD-Q4_K_M, `-ncmoe 33`, pp512 / tg128 | 124.63 / 18.41 | 125.00 ± 0.29 / 18.74 ± 0.01 |
+| Blender 4.2.0, Windfall's chart scene | not run | 1.83 s, 4195 samples per minute |
+| 4K encoding, H.264 / HEVC | not run | 93.3 / 67.3 fps |
+| 4K decoding, H.264 / HEVC | not run | 112.7 / 62.8 fps |
+| vkQuake, LibreQuake's `demo1`, 1920x1080 full screen | not run | 278.3 fps (276.7) |
+| Godot's third-person shooter demo, Windfall's `benchdraws.tscn`, 1280x720 window | not run | 39.7 fps (39.5) |
+
+- **Llama** ran with `-t 8`, `GGML_METAL_ADD_NORM=1` and `GGML_METAL_CHUNK=44`. Without the last two: 3B 2748.97, 2347.14 and 203.88, 1B 7392.10, 5278.51 and 294.65 (pp512, pp4096, tg128). 24 tokens of both match the CPU's text.
+- **Qwen4:** the text of both was read this time and is sane. The older numbers may come from wrong weights ([Windfall issue 382](https://github.com/geerlingguy/windfall/issues/382)). UD-IQ2_XXS (`GGML_METAL_BF16=1 -lm none -t 8`) read prompts at only 436.80 in the first run after the restart, then at 1277.68 and 1275.60. UD-Q4_K_M's first run gave 104.74 and 18.29.
+- **Blender** traces rays in the card's hardware. Its picture differs from the CPU's by 0.0227 of 255 on average.
+- **vkQuake and Godot** can't be compared with the other cards' results on this page: those used the shareware game's 969-frame `demo1`, not LibreQuake's 2917 frames, and Godot's own level with MetalFX, with about 5,700 draws per frame instead of 1,300. vkQuake is our own build of 1.38 from this machine.
+- **Power and hotspot:** 303 W and 89 °C in Llama, 252 W and 72 °C in Blender, 155 W and 63 °C in Geekbench, 73 W and 59 °C in vkQuake, 61 W and 55 °C in the video tests, 57 W and 56 °C in Godot.
 
 ### GPU: GeForce RTX 3060 against RX 6700 XT
 
