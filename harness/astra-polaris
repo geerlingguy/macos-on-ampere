@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Usage: astra-polaris build|record|install|start|desktop [KEY=VALUE...]|desktop-off|boot [KEY=VALUE...]|boot-off|video|video-off|sound|sound-off
+# Usage: astra-polaris build|record|install|start|desktop [KEY=VALUE...]|desktop-off|boot [KEY=VALUE...]|boot-off|video|video-off|sound|sound-off|menu|menu-off
 #   build    On the Astra's Linux, from Windfall (malum/windfall): windfall-amdgpu for macOS (with astra-gpu's zig: run astra-gpu once first),
 #            windfall-aco and its fill and copy kernels, the WindfallMetal bundle and its test, the desktop renderer
 #            on radeonsi (malum_gpud.macsi) with its tools (si_probe.mac, rec_replay.mac, host_dma.mac, vram_peek.mac,
@@ -30,6 +30,8 @@
 #            DisplayPort monitor. Builds the Core Audio plug-in on macOS (Command Line Tools), keeps a copy in build/polaris
 #            for astra-pack, and starts the service (org.windfall.audio) now and at every boot. macOS loads the plug-in only
 #            from a payload packed after that. sound-off removes both.
+#   menu     After install: Windfall's icon in macOS's menu bar, with the card's name, load and temperature (an Nvidia card's
+#            too). Builds Windfall.app on macOS (Command Line Tools); it opens now and at every login. menu-off removes it.
 source "$(dirname "$0")/lib.sh"
 mac="${MACOS_HOST:-root@astra-macos}"
 out="$REPO_DIR/build/polaris"
@@ -168,7 +170,7 @@ PLIST
     ;;
   video-off)
     ssh "$mac" "launchctl bootout system/org.windfall.video 2>/dev/null
-      rm -f /Library/LaunchDaemons/org.windfall.video.plist /usr/local/bin/windfall /usr/local/windfall/WindfallVideo.dylib; rmdir /usr/local/windfall"
+      rm -f /Library/LaunchDaemons/org.windfall.video.plist /usr/local/bin/windfall /usr/local/windfall/WindfallVideo.dylib; rmdir /usr/local/windfall 2>/dev/null || true"
     ;;
   sound)
     # shellcheck disable=SC2029  # dir expands locally on purpose.
@@ -194,8 +196,40 @@ PLIST
       rm -rf /Library/LaunchDaemons/org.windfall.audio.plist /Library/Audio/Plug-Ins/HAL/WindfallSound.driver; killall coreaudiod"
     rm -rf "$out/WindfallSound.driver"
     ;;
+  menu)
+    # Windfall's own app and jobs, as on the Raspberry Pi 5 (malum/windfall/package/README.md). They look in /usr/local/windfall.
+    # shellcheck disable=SC2029  # dir expands locally on purpose.
+    ssh "$mac" "grep -q 'windfall-amdgpu load' $dir/windfall-amdgpu || { echo 'run astra-polaris build and install first: windfall-amdgpu is missing or has no load command' >&2; exit 1; }
+      xcrun -f clang++ > /dev/null || { echo 'install the Command Line Tools on macOS first (README, llama.cpp)' >&2; exit 1; }"
+    version="$(git -C "$REPO_DIR/malum/windfall" describe --always --tags)"
+    # shellcheck disable=SC2029  # version and dir expand locally on purpose.
+    tar c -C "$REPO_DIR/malum" windfall/hosts/mac windfall/include windfall/package |
+      ssh "$mac" "version=$version dir=$dir; "'set -e; w=$(mktemp -d); trap "rm -rf $w" EXIT; tar x -C "$w"
+        bash "$w/windfall/hosts/mac/app/build.sh" "$w/Windfall.app" "$version" "$(date -u +%Y%m%d.%-H.%-M)" -DWINDFALL_KERNEL
+        codesign --force --sign - --timestamp=none "$w/Windfall.app"
+        app=/Applications/Windfall.app; user=$(stat -f %u /dev/console)
+        mkdir -p /usr/local/windfall /Library/LaunchAgents
+        ln -sfn "$dir/windfall-amdgpu" /usr/local/windfall/windfall-amdgpu
+        ln -sfn /usr/local/malum-gpu/nvidia/windfall-nvidia /usr/local/windfall/windfall-nvidia # astra-nvidia install puts it there
+        put() { cp "$w/windfall/package/$1" "$2/$1.new"; chown 0:0 "$2/$1.new"; chmod 644 "$2/$1.new"; mv "$2/$1.new" "$2/$1"; }
+        put org.windfall.load.plist /Library/LaunchDaemons
+        put org.windfall.menu.plist /Library/LaunchAgents
+        launchctl bootout system/org.windfall.load 2>/dev/null && sleep 1
+        launchctl bootout "gui/$user/org.windfall.menu" 2>/dev/null && sleep 1
+        chown -R 0:0 "$w/Windfall.app"; chmod -R go-w "$w/Windfall.app"
+        rm -rf "$app"; mv "$w/Windfall.app" "$app"
+        launchctl bootstrap system /Library/LaunchDaemons/org.windfall.load.plist
+        [ "$user" = 0 ] || launchctl bootstrap "gui/$user" /Library/LaunchAgents/org.windfall.menu.plist' # 0: nobody is logged in
+    echo "the icon is in the menu bar; on macOS, nc -U /var/run/windfall-load.sock < /dev/null prints an AMD card's load"
+    ;;
+  menu-off)
+    ssh "$mac" 'launchctl bootout "gui/$(stat -f %u /dev/console)/org.windfall.menu" 2>/dev/null
+      launchctl bootout system/org.windfall.load 2>/dev/null
+      rm -rf /Applications/Windfall.app /Library/LaunchAgents/org.windfall.menu.plist /Library/LaunchDaemons/org.windfall.load.plist
+      rm -f /usr/local/windfall/windfall-amdgpu /usr/local/windfall/windfall-nvidia; rmdir /usr/local/windfall 2>/dev/null || true'
+    ;;
   *)
-    sed -n 3,32p "$0" >&2
+    sed -n 3,34p "$0" >&2
     exit 1
     ;;
 esac

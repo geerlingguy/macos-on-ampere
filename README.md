@@ -457,6 +457,8 @@ windfall video /Applications/OBS.app/Contents/MacOS/OBS
 
 Sound over the card's HDMI or DisplayPort works on the RTX PRO 6000, the RTX A2000 and the RTX A4000, heard on a DisplayPort monitor on 2026-12-29. Other cards are untested on the Altra. macOS gets a sound output while a monitor with speakers is connected. The kernel driver turns the card's HD Audio function on if the machine config has the card's DMA window; for a card that UEFI gives no addresses (the RTX PRO 6000 Blackwell), run `astra-machine` again first, which adds `GPU_SOUND_BARS`. Then run `harness/astra-polaris sound` with macOS up (it needs the Command Line Tools), and `astra-pack` and boot the new payload: macOS loads the plug-in only if the payload lists it. `harness/astra-polaris sound-off` removes it. The service's log is `/var/log/windfall_audio.log`.
 
+`harness/astra-polaris menu` puts [Windfall's icon](https://github.com/geerlingguy/windfall/blob/master/package/README.md#the-icon-in-the-menu-bar) in the menu bar, the same app as on a Raspberry Pi 5. It shows the card and whether it runs, and its load and temperature while the menu is open. Run it once after `install`, with macOS up; it needs the Command Line Tools. The icon then opens at every login. `harness/astra-polaris menu-off` removes it.
+
 llama.cpp runs on the card through `WindfallMetal.bundle` (as root on macOS, after `start`). Building it needs Apple's Command Line Tools, which `softwareupdate` installs without an Apple ID, and cmake:
 
 ```bash
