@@ -54,7 +54,7 @@ Malum's maintainer asked for the Astra as a board on 2026-12-30 ([issue 224](htt
 
 - **First part:** start from UEFI with a serial console on up to 32 cores, and read the NVMe drive. It's [in Malum](https://github.com/Cam396/ProjectMalum/pull/151) since 2026-12-31 (`520a31e`). Apple's Base System gets to a root shell with it (`thelio-astra-3`).
 - **Second part:** writing to the one drive that is named by its serial number. In Malum since 2026-12-31 ([155](https://github.com/Cam396/ProjectMalum/pull/155), [157](https://github.com/Cam396/ProjectMalum/pull/157)). An installed macOS starts with it (`thelio-astra-4`).
-- **Next, one pull request each:** up to 64 cores, then up to 126, which both work with the Base System (`thelio-astra-5` to `-9`); a clock; USB; network. 127 and 128 cores need YeetTeamYT's ticket-lock patch, which isn't ours to send.
+- **Next, one pull request each:** up to 64 cores, then 126, then all 128, which all work (`thelio-astra-5` to `-12`); a clock; USB; network. The step to 128 has the places of YeetTeamYT's ticket-lock patch (MIT, [#150](https://github.com/geerlingguy/macos-on-ampere/pull/150)) and names them, because it isn't our own work.
 - **License:** what goes there is MIT, so only code that is wholly ours can go. The 128-CPU ticket-lock work by TheContentMaker3000 is not included.
 - **Graphics:** ask Malum before starting on it.
 
