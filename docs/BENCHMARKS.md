@@ -344,7 +344,7 @@ The PowerColor RX 9070 XT (16 GB, RDNA4) in the Astra under macOS on 2026-12-24,
 
 ### GPU: RX 9070 XT on 2026-12-31
 
-The same card back in the Astra, runs in the boots of `rx9070c-2` and, for Qwen4 UD-IQ2_XXS, `rx9070c-3`: Windfall fa684fa5, llama.cpp 3e09b63 with its patch, 128 CPUs, 256 GiB, the memory clock held high. Tokens per second, unless noted. The older column is from the table above.
+The same card back in the Astra, runs in the boots of `rx9070c-2` and, for Qwen4 UD-IQ2_XXS and Godot, `rx9070c-3`: Windfall fa684fa5, llama.cpp 3e09b63 with its patch, 128 CPUs, 256 GiB, the memory clock held high. Tokens per second, unless noted. The older column is from the table above.
 
 | Test | 2026-12-28 | 2026-12-31 |
 |---|---:|---:|
@@ -361,12 +361,13 @@ The same card back in the Astra, runs in the boots of `rx9070c-2` and, for Qwen4
 | 4K encoding, H.264 / HEVC | not run | 93.3 / 67.3 fps |
 | 4K decoding, H.264 / HEVC | not run | 112.7 / 62.8 fps |
 | vkQuake, LibreQuake's `demo1`, 1920x1080 full screen | not run | 278.3 fps (276.7) |
-| Godot's third-person shooter demo, Windfall's `benchdraws.tscn`, 1280x720 window | not run | 39.7 fps (39.5) |
+| Godot's third-person shooter demo, Windfall's `benchdraws.tscn`, 1280x720 window, FSR 2 | not run | 39.7 fps (39.5) |
 
 - **Llama** ran with `-t 8`, `GGML_METAL_ADD_NORM=1` and `GGML_METAL_CHUNK=44`. Without the last two: 3B 2748.97, 2347.14 and 203.88, 1B 7392.10, 5278.51 and 294.65 (pp512, pp4096, tg128). 24 tokens of both match the CPU's text.
 - **Qwen4:** the text of both was read this time and is sane. The older numbers may come from wrong weights ([Windfall issue 382](https://github.com/geerlingguy/windfall/issues/382)). UD-IQ2_XXS (`GGML_METAL_BF16=1 -lm none -t 8`) read prompts at only 436.80 in the first run after the restart, then at 1277.68 and 1275.60. UD-Q4_K_M's first run gave 104.74 and 18.29.
 - **Blender** traces rays in the card's hardware. Its picture differs from the CPU's by 0.0227 of 255 on average.
 - **vkQuake and Godot** can't be compared with the other cards' results on this page: those used the shareware game's 969-frame `demo1`, not LibreQuake's 2917 frames, and Godot's own level with MetalFX, with about 5,700 draws per frame instead of 1,300. vkQuake is our own build of 1.38 from this machine.
+- **Godot with MetalFX**, the demo's default, later that day: 30.5 to 30.9 fps with the same renderer, and 39.5 to 40.5 fps with Windfall a745f3a (PRs 506 and 507), installed since `pr507-1`. One of our renderer's threads is the limit, not the card. A second desktop makes no difference.
 - **Power and hotspot:** 303 W and 89 °C in Llama, 252 W and 72 °C in Blender, 155 W and 63 °C in Geekbench, 73 W and 59 °C in vkQuake, 61 W and 55 °C in the video tests, 57 W and 56 °C in Godot.
 
 ### GPU: GeForce RTX 3060 against RX 6700 XT
