@@ -201,7 +201,7 @@ PLIST
     # shellcheck disable=SC2029  # dir expands locally on purpose.
     ssh "$mac" "grep -q 'windfall-amdgpu load' $dir/windfall-amdgpu || { echo 'run astra-polaris build and install first: windfall-amdgpu is missing or has no load command' >&2; exit 1; }
       xcrun -f clang++ > /dev/null || { echo 'install the Command Line Tools on macOS first (README, llama.cpp)' >&2; exit 1; }"
-    version="$(git -C "$REPO_DIR/malum/windfall" describe --always --tags)"
+    version="$(git -C "$REPO_DIR/malum/windfall" describe --always --tags --match 'v[0-9]*')"
     # shellcheck disable=SC2029  # version and dir expand locally on purpose.
     tar c -C "$REPO_DIR/malum" windfall/hosts/mac windfall/include windfall/package |
       ssh "$mac" "version=$version dir=$dir; "'set -e; w=$(mktemp -d); trap "rm -rf $w" EXIT; tar x -C "$w"
