@@ -77,6 +77,7 @@ Background: [docs/AUDIT.md](docs/AUDIT.md). Hardware facts and open questions: [
 | `.claude/settings.json` | Claude Code command allow/deny rules |
 | `machines/` | One config per machine, and the picture macOS shows of it ([credits](machines/astra/LICENSE.md)) |
 | `malum/` | Malum files used here, with the Altra target (MIT) |
+| `bench/desktop/` | How fast the desktop feels, on the Astra and on a Mac ([README](bench/desktop/README.md)) |
 | `bench/hpl/` | HPL (Linpack) build for macOS ([docs/HPL.md](docs/HPL.md)) |
 | `third_party/ProjectMalum/` | Unmodified Malum (submodule, optional, for reference) |
 | `docs/` | Audit, boot flow, hardware notes, bring-up log |

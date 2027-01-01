@@ -428,15 +428,17 @@ An RTX A4000 (16 GB, 140 W, GA104) in the Astra under macOS on 2026-12-29, run `
 | Same, tg128 | **213.80 ± 0.17** | 151.20 |
 | Llama 3.2 3B Instruct Q4_K_M, pp512 | **2480.47 ± 10.92** | 1201.71 |
 | Same, tg128 | **138.15 ± 0.20** | 95.73 |
-| Qwen4 35B A3B UD-Q4_K_M, `-ncmoe 33 -nopo 1 -t 24`, pp512 | **102.32 ± 0.21** (one run) | 96.82 |
-| Same, tg128 | **18.14 ± 0.11** (one run) | 17.03 |
-| Qwen4 35B A3B UD-IQ2_XXS, per-layer embeddings on the CPU, pp512 | **669.89 ± 5.26** | doesn't fit |
-| Same, tg128 | **49.77 ± 0.25** | doesn't fit |
+| Qwen4 35B A3B UD-Q4_K_M, `-ncmoe 33 -nopo 1 -t 24`, pp512 | **121.38 ± 0.96** (2026-12-30; other run 104.65) | 96.82 |
+| Same, tg128 | **18.69 ± 0.04** (other run 18.31) | 17.03 |
+| Qwen4 35B A3B UD-IQ2_XXS, per-layer embeddings on the CPU, pp512 | **585.98 ± 5.34** (2026-12-30; other run 322.54) | doesn't fit |
+| Same, tg128 | **45.51 ± 0.10** (other run 42.67) | doesn't fit |
 | Geekbench 7.1.2 Metal | **109244** ([558872](https://browser.geekbench.com/v7/gpu/558872)) | 70070 |
 | vkQuake, `timedemo demo1`, 1920x1080 full screen | 118.9 fps (limit 120) | 117.2 fps |
 | Godot's third-person shooter demo, 1280x720 window | 16 fps | 15 fps |
 | 4K video, encode H.264 / HEVC | 79.3 / 71.3 fps | 79.9 / 71.9 fps |
 | 4K video, decode H.264 / HEVC | **98.2 / 144.7 fps** | 89.8 / 132.9 fps |
+
+The RTX A4000's first Qwen4 results (102.32 / 18.14 and 669.89 / 49.77) came from a model that wrote only commas: the driver misread more than 4 GiB in one block of card memory. These are with [Windfall PR 379](https://github.com/geerlingguy/windfall/pull/379) and correct text (`qwen379-2`).
 
 - **Runs:** Geekbench (the other: 108794, [558864](https://browser.geekbench.com/v7/gpu/558864)), Llama (the other within 1%) and vkQuake (118.7) ran twice, the better run is in the table.
 - **Qwen4 UD-IQ2_XXS varies:** its prompts ran at only 337 to 443 tokens/s in the first run and through most of a later one. The cause isn't known.
