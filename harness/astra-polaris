@@ -226,7 +226,7 @@ PLIST
     ssh "$mac" 'launchctl bootout "gui/$(stat -f %u /dev/console)/org.windfall.menu" 2>/dev/null
       launchctl bootout system/org.windfall.load 2>/dev/null
       rm -rf /Applications/Windfall.app /Library/LaunchAgents/org.windfall.menu.plist /Library/LaunchDaemons/org.windfall.load.plist
-      rm -f /usr/local/windfall/windfall-amdgpu /usr/local/windfall/windfall-nvidia; rmdir /usr/local/windfall 2>/dev/null || true'
+      rm -f /usr/local/windfall/windfall-amdgpu /usr/local/windfall/windfall-nvidia /var/run/windfall-load.sock; rmdir /usr/local/windfall 2>/dev/null || true'
     ;;
   *)
     sed -n 3,34p "$0" >&2
