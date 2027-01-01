@@ -1,5 +1,7 @@
 # Project Malum → Ampere Altra Max (Thelio Astra) audit
 
+> The first look at the port, from 2026-12-16, before macOS had booted. Kept as a record; [HARDWARE.md](../HARDWARE.md), [KERNEL.md](../KERNEL.md) and [BOOT-FLOW.md](../BOOT-FLOW.md) have what turned out to be true.
+
 Audited `geerlingguy/ProjectMalum` @ `e7290ca` (main). Goal: reach a serial-console shell, then a framebuffer desktop, on the Thelio Astra.
 
 ## Summary

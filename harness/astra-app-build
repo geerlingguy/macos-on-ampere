@@ -18,7 +18,7 @@ ssh "$mac" "bash -s -- $tools $branch" <<'REMOTE' 2>&1 | tee "$log"
 set -euo pipefail
 { # Read whole before it runs: the commands below would eat the rest of the script from stdin.
 tools=$1 branch=$2
-[ -d "$tools" ] || { echo "no $tools: install it first (README, llama.cpp, has the Command Line Tools' commands)"; exit 1; }
+[ -d "$tools" ] || { echo "no $tools: install it first (docs/USING-A-GPU.md, llama.cpp, has the Command Line Tools' commands)"; exit 1; }
 uid=$(stat -f %u /dev/console)
 [ "$uid" -ge 501 ] || { echo "nobody is logged in at the screen"; exit 1; }
 user=$(id -un "$uid")

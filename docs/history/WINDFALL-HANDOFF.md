@@ -3,11 +3,11 @@
 
 > **Done (M16, 2026-12-21).** The Astra now builds its GPU stack from Windfall (`malum/windfall`), and the copies this page names (`pectin/amdgpu/`, `pectin/polaris/`, `polaris_accel.*`, the radeonsi files) are gone from this repo. The page stays as the record of what the Altra brought to the merge; the paths below are as they were at `master` after PR #59.
 
-The owner is merging the GPU driver work done here, for macOS on the Ampere Altra (this repo, built on Project Malum), with pectin's work for macOS on the Raspberry Pi 5. This page lists what the Altra's stack has and why, so the merged driver keeps it, and how to check it on the Astra. It describes this repo at `master` after PR #59. Every claim cites a file, a run in [BRINGUP-LOG.md](BRINGUP-LOG.md), or both.
+The owner is merging the GPU driver work done here, for macOS on the Ampere Altra (this repo, built on Project Malum), with pectin's work for macOS on the Raspberry Pi 5. This page lists what the Altra's stack has and why, so the merged driver keeps it, and how to check it on the Astra. It describes this repo at `master` after PR #59. Every claim cites a file, a run in [BRINGUP-LOG.md](../BRINGUP-LOG.md), or both.
 
 ## In short
 
-- **Where our pectin code came from.** We copied pectin's Polaris code from the owner's fork, branch `claude/project-thread-463tfg`, at `58abd00`, and the stitchable-function reflection from `0e524ef`. The Pi branches have moved on since (`claude/project-thread-ow6mxk` was at `d3a6bc8` on 2026-12-21). Diff our copies against `58abd00` to see exactly what the Altra changed. Our README lists each change: [malum/README.md](../malum/README.md).
+- **Where our pectin code came from.** We copied pectin's Polaris code from the owner's fork, branch `claude/project-thread-463tfg`, at `58abd00`, and the stitchable-function reflection from `0e524ef`. The Pi branches have moved on since (`claude/project-thread-ow6mxk` was at `d3a6bc8` on 2026-12-21). Diff our copies against `58abd00` to see exactly what the Altra changed. Our README lists each change: [malum/README.md](../../malum/README.md).
 - **WindowServer draws with different engines on the two machines.** On the Altra, WindowServer's renderer is Mesa's radeonsi (`malum_gpud.macsi`), through our `ac_windfall_drm.c`. Apps get pectin's `WindfallMetal` compute device. The Pi branch has its own WindowServer path (`graphics/polaris/mfws_polaris.c`, `graphics/metal/polaris_rx.inc`); I have not read it. Deciding which renderer the merged driver uses is the first decision of the merge.
 - **What breaks most easily in a merge:**
   - The kernel's class registration order, with its lock (question 11's panic).
@@ -17,7 +17,7 @@ The owner is merging the GPU driver work done here, for macOS on the Ampere Altr
   - The VRAM aperture is mapped as Device memory.
   - The tile-mode table must be rewritten at start.
   - The memory clock must be pinned at its top level on the Altra. On the Pi, the RX 580 dropped off the bus with it pinned. This is a per-board choice that the merged driver has to keep.
-- **The Pi 5 must stay byte-identical** in everything this repo builds for it ([CLAUDE.md](../CLAUDE.md)). The Altra-only code is behind `TARGET_ALTRA`.
+- **The Pi 5 must stay byte-identical** in everything this repo builds for it ([CLAUDE.md](../../CLAUDE.md)). The Altra-only code is behind `TARGET_ALTRA`.
 
 ## How the Altra's stack fits together
 
@@ -70,14 +70,14 @@ apps:  Metal app → WindfallMetal.bundle (compute only, headless) → windfall-
 
 ## Other limits the merge inherits
 
-- Apps' Metal device is compute only, so CoreImage-drawn icons can be blank ([malum/altra-gpu/README.md](../malum/altra-gpu/README.md#known-limits)).
+- Apps' Metal device is compute only, so CoreImage-drawn icons can be blank ([malum/altra-gpu/README.md](../../malum/altra-gpu/README.md#known-limits)).
 - The Safari seam on the Geekbench result page is already in WebKit's CPU-painted tiles (boot 89), so it's not a renderer bug.
-- Cinebench's window is blank because `WindfallMetal` can't make textures from an IOSurface. Geekbench Metal gives a valid score on the RX 580 since Windfall PR 30 ([BENCHMARKS.md](BENCHMARKS.md#notes)).
+- Cinebench's window is blank because `WindfallMetal` can't make textures from an IOSurface. Geekbench Metal gives a valid score on the RX 580 since Windfall PR 30 ([BENCHMARKS.md](../BENCHMARKS.md#notes)).
 
 ## Rules carried over
 
-- **Licenses.** MIT for anything linked into Apple's kernel or processes; GPL-3.0-or-later by default ([LICENSING.md](../LICENSING.md)). Linux code under GPL-2.0-only, and APSL code, are off limits. amdgpu's powerplay and `atom.c` are MIT. GPU firmware is downloaded, never committed. Recordings and Apple's shader libraries stay out of git.
-- **Evidence.** Every boot result gets a log in `logs/` and a row in [BRINGUP-LOG.md](BRINGUP-LOG.md). Nothing about the machine is compiled in.
+- **Licenses.** MIT for anything linked into Apple's kernel or processes; GPL-3.0-or-later by default ([LICENSING.md](../../LICENSING.md)). Linux code under GPL-2.0-only, and APSL code, are off limits. amdgpu's powerplay and `atom.c` are MIT. GPU firmware is downloaded, never committed. Recordings and Apple's shader libraries stay out of git.
+- **Evidence.** Every boot result gets a log in `logs/` and a row in [BRINGUP-LOG.md](../BRINGUP-LOG.md). Nothing about the machine is compiled in.
 
 ## Acceptance on the Astra
 
@@ -88,11 +88,11 @@ Run these after the merged driver is packed (`harness/astra-pack --macos --deskt
 | Card starts, no panic, several boots | Serial log: `[ALTRA-GFX] display ok, accelerator ok`, no `panic(cpu` | Boot 88 had the risky order and did not panic. |
 | radeonsi checks | `si_probe.mac` | All pass with DCC and 2D tiling off. |
 | Desktop on the GPU | `astra-polaris boot MALUM_GPU_SCANOUT=16 MALUM_GPU_SCANOUT_ONLY=1`, then reboot | Desktop correct on HDMI from boot. |
-| Speed | `test/move.js`; `test/scroll.html` in Safari; `present times` in `/var/log/malum_gpud.log` | Window move 57–58 fps (llvmpipe 30); Safari 59–60 ([METRICS.md](METRICS.md)). |
+| Speed | `test/move.js`; `test/scroll.html` in Safari; `present times` in `/var/log/malum_gpud.log` | Window move 57–58 fps (llvmpipe 30); Safari 59–60 ([METRICS.md](../METRICS.md)). |
 | Compute | `windfall-amdgpu client-run fill.paco --check fill-buffer` as a user | Passes (`m13-polaris2-20261219-000831`). |
 
 This session can run these on the Astra, as boots on a branch of this repo, once the merged code is ready.
 
 ## Aside: NVMe
 
-Pectin's NVMe driver (`drivers/storage/nvme/`, `Cursor::execute`) runs one command at a time, as Malum's did here. PR #59 moved the Altra to up to 63 commands in flight: 8,300 → 167,796 random-read IOPS at 32 threads, and faster than Linux at one thread ([BENCHMARKS.md](BENCHMARKS.md#nvme)). The slot design (command IDs, per-slot PRP lists, waiters that reap for everyone) would carry over to the Pi 5. Dropping cache maintenance would not, since the BCM2712's PCIe isn't coherent.
+Pectin's NVMe driver (`drivers/storage/nvme/`, `Cursor::execute`) runs one command at a time, as Malum's did here. PR #59 moved the Altra to up to 63 commands in flight: 8,300 → 167,796 random-read IOPS at 32 threads, and faster than Linux at one thread ([BENCHMARKS.md](../BENCHMARKS.md#nvme)). The slot design (command IDs, per-slot PRP lists, waiters that reap for everyone) would carry over to the Pi 5. Dropping cache maintenance would not, since the BCM2712's PCIe isn't coherent.

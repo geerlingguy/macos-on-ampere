@@ -19,7 +19,7 @@ HPL itself is not in this repo. Its license (BSD-style, with an advertising clau
 
 ## Step by step
 
-1. Boot macOS with more than 32 CPUs and the desktop, from the repo on the Linux host (see [README.md](../README.md#test-loop)):
+1. Boot macOS with more than 32 CPUs and the desktop, from the repo on the Linux host (see [HARNESS.md](HARNESS.md#test-loop)):
 
    ```bash
    harness/astra-build

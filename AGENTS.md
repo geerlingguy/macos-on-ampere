@@ -8,7 +8,8 @@ Applies to humans and agents. Malum-derived code lives in [malum/](malum/README.
 - A PR states what it changes, how it was tested (host checks vs. Astra boot), and links the serial log run name.
 - Malum changes (EL2 stub, packer, xlate, kexts) are tried out in [malum/](malum/README.md). What Project Malum can use for the Astra then goes there as small MIT pull requests ([docs/UPSTREAM.md](docs/UPSTREAM.md)). Copy needed files there unmodified in their own commit, then change them, and record it in `malum/README.md`. Keep the Pi 5 path byte-identical.
 - `third_party/ProjectMalum` is a read-only reference; no build uses it.
-- Update README setup steps in the same PR as any setup change.
+- Update [docs/SETUP.md](docs/SETUP.md) in the same PR as any setup change.
+- Keep README.md short: details go in `docs/`. Open work is in [ROADMAP.md](ROADMAP.md); move finished items to [docs/MILESTONES.md](docs/MILESTONES.md).
 - Record every hardware boot attempt in [docs/BRINGUP-LOG.md](docs/BRINGUP-LOG.md): date, run name, commit, result, next step.
 
 ## Evidence
@@ -49,4 +50,4 @@ Applies to humans and agents. Malum-derived code lives in [malum/](malum/README.
 harness/astra-cycle NAME ARTIFACT_DIR
 ```
 
-See [README.md](README.md#test-loop). Read the log with `grep`/`tail`; don't paste whole logs into PRs.
+See [docs/HARNESS.md](docs/HARNESS.md#test-loop). Read the log with `grep`/`tail`; don't paste whole logs into PRs.

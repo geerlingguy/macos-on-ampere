@@ -1,9 +1,9 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # Working on this repo with Claude Code
 
-Optional. [README.md](../README.md#setup) sets up everything without it. This page is for contributors who let Claude Code drive the harness, as we do from `astra-jump`, a Raspberry Pi 5 on the same network as the Astra and its BMC.
+Optional. [SETUP.md](SETUP.md) sets up everything without it. This page is for contributors who let Claude Code drive the harness, as we do from `astra-jump`, a Raspberry Pi 5 on the same network as the Astra and its BMC.
 
-Do step 1 and step 2 of the README's setup first. Then, on astra-jump (Pi OS Trixie 64-bit), add the development tools and Claude Code:
+Do its steps 1 and 2 first. Then, on astra-jump (Pi OS Trixie 64-bit), add the development tools and Claude Code:
 
 ```bash
 sudo apt update && sudo apt install -y tmux shellcheck gh gcc clang lld llvm clang-format && \

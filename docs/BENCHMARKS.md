@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # Benchmarks
 
-macOS 27.2.1 (26B131) on the Astra (Ampere Altra Max, 128 Neoverse N1 cores, of which macOS can use 64; Geekbench reads 3.0 GHz; 256 GiB given to macOS) as `VirtualMac2,1`, with the RX 460 drawing the desktop. Pi 5 numbers are from the owner's "macOS on Pi 5" project (pectin, Cortex-A76), run with the same builds.
+macOS 27.2.1 (26B131) on the Astra (Ampere Altra Max, 128 Neoverse N1 cores, Geekbench reads 3.0 GHz; 256 GiB given to macOS) as `VirtualMac2,1`. This first table was measured with 32 and 64 CPUs and the RX 460 drawing the desktop, before macOS ran on all 128 ([64 against 128](#64-against-128-cores)). Pi 5 numbers are from the owner's "macOS on Pi 5" project (pectin, Cortex-A76), run with the same builds.
 
 | Test | Pi 5 (4 cores) | Astra, 32 CPUs | Astra, 64 CPUs | Run |
 |---|---|---|---|---|
@@ -711,7 +711,7 @@ launchctl asuser 501 sudo -H -u astra /Volumes/Cinebench/Cinebench.app/Contents/
 grep -a "CB " LOG
 ```
 
-llama.cpp, with Windfall's `metal/llama.cpp/ggml-metal-device.patch` applied and `mul_mm_gcn.metal` copied in ([README](../README.md)), as root on macOS. For the CPU rows: `-ngl 0 -dev none -t 32`. [bench/llama/cool-bench.sh](../bench/llama/cool-bench.sh) runs the whole table and waits for the card to cool.
+llama.cpp, with Windfall's `metal/llama.cpp/ggml-metal-device.patch` applied and `mul_mm_gcn.metal` copied in ([USING-A-GPU.md](USING-A-GPU.md#llamacpp)), as root on macOS. For the CPU rows: `-ngl 0 -dev none -t 32`. [bench/llama/cool-bench.sh](../bench/llama/cool-bench.sh) runs the whole table and waits for the card to cool.
 
 ```bash
 /usr/local/malum-gpu/polaris/windfall-amdgpu clocks --mclk-level max   # optional: hold memory at its top clock until the next boot

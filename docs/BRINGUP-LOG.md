@@ -1,43 +1,6 @@
 # Bring-up log
 
-Newest first. One row per hardware run.
-
-## Handoff, 2026-12-22 (M15, boot 20 of 50 used)
-
-The five steps of the earlier handoff are done (rows `m15-13` to `m15-18` below), and the owner has repasted the RX 580 (`m15-19`, `m15-20`). Logs are git-ignored and exist only on astra-jump.
-
-### State of the machine
-
-- The Astra has an RX 9070 XT since 2026-12-24, at `0004:03:00.0`, and macOS draws the desktop on it from boot. Installed now, since `m2v-altra-1`: Windfall 3b13723 (Mesa 26.3.3; plug-in for desktop and apps 2088a334, card renderer f95ac354, CPU renderer c223d7a9, WindfallMetal 24aa1b07, `windfall-amdgpu` b94ff1b4), payload 5834df82 (the kernel and names of about-name-1's d74d5699 plus the new files' hashes; in `~/m2v-altra/set` on astra-jump) with 128 CPUs and OpenGL on the card; `machines/astra.conf` describes this card. The installed `polaris-boot.sh` pins HDMI with `--connector 3`, so a DisplayPort monitor stays dark until that is taken out (`~/gpu-queues/INSTALL.txt` on astra-jump). To go back to Windfall 4ef92e8, run `/var/root/before-m2v-altra-20261226/restore.sh` on macOS, then boot `~/m2v-altra/set` again, which trusts both sets; about-name-1's payload doesn't trust the new files (`~/m2v-altra/HANDOVER.md`). This restore hasn't been tried. No `windfall-amdgpu` older than that may run `post` on it ([GPUS.md](GPUS.md#rx-9070-xt-navi-48-bring-up)). From 2026-12-23 it had a Radeon PRO W7700. From 2026-12-22 to `navi-si-46` it had an RX 6700 XT at `0004:03:00.0`. amdgpu fails to start the RX 6700 XT; under macOS that card runs Metal kernels and draws the desktop on its own HDMI port ([GPUS.md](GPUS.md)). M17 is done; 49 of its 100 boots are used, 42 of them after it was done. The RX 580's boot job is off in macOS; with that card back in, run `astra-machine` again.
-- The payload that runs is in `build/app-gpu-moa/build/efi`. What ran before (`navi-si-32`: payload, renderers, plug-ins, launchd files) is in `build/before-appgpu-20261223`, and in macOS's `/var/root/before-appgpu-20261223`. VGA is frozen on purpose; `astra-polaris boot MALUM_GPU_SCANOUT=16` and a restart bring it back.
-- `build/moa-rsi/build` (a second clone) has `navi-si-28`'s build (Windfall PR 58 plus 55, 60 to 64, the llama.cpp waits and the shader compiler's grouped reads), with `boot.env` set for HDMI and VGA; older files are in macOS's `/var/root/before28`, `before27`, `before25`, `before24`, `before22` and `before19`; `build/efi` and `build/polaris` still have M17's (Windfall ff6f61e). `shared-2`'s payload (Windfall 19ae058, RX 580) is in `build/efi-prev-m17`, with the I210 driver and Rosetta on; the one before it (`sync3-7`, Windfall 9a44558) is in `build/efi-prev-shared`, and M15's own in `build/efi-prev-m15`. Rosetta's runtime is parked in `/var/root/rosetta-off`. The payload and build with Windfall's `metal-textures` (62f1eb3) are in `build/efi-textures-62f1eb3` and `build/polaris-62f1eb3`; that payload trusts the 9a44558 plug-in too. Older rollback: `build/efi-prev-b7d5fc9` and `build/polaris-prev-b7d5fc9`.
-- **Power limit: removed** on 2026-12-22, on the owner's decision. `/usr/local/malum-gpu/polaris/boot.env` on macOS has `GFX_INIT_ARGS=--tiling gpu.rec`, and the card's start log in `shared-1-20261222-133018` has no `package power limit` line. If the card drops again, the fallback is `harness/astra-polaris boot MALUM_GPU_SCANOUT=16 MALUM_GPU_SCANOUT_ONLY=1 GFX_INIT_ARGS="--power-limit 110 --tiling gpu.rec"`. Editing `boot.env` at the first serial prompt is too late for that boot (`m15-19`).
-- **Network:** Linux uses the onboard I210 (`ASTRA_HOST` in `harness/altra.env`) as well as the USB adapter; macOS too, since `i210-apple-2`: `en1`, whose DHCP address can change, and the USB adapter (`astra-macos`). Payloads built without `ETH` in `machines/astra.conf` have only the adapter.
-- After a UEFI crash the harness stops logging and power-cycles; if macOS then comes up, the harness cuts its power about 10 minutes later, when Linux hasn't answered. In `m15-18` that came just after the tests. Check `astra-cycle`'s output for `result: 1` before starting a long run.
-- macOS stamps the card's start log with the previous boot's time, because network time comes later.
-
-### What we know
-
-- **Card drops:** before the repaste, without a power limit, the card left the bus within a minute in 3 of 3 runs, at 70-73 C and up to 156 W. After it, the same test finished 2 of 2 times, about 3 minutes under load each, at up to 72 C and 157 W (`m15-20`). About 35 s into the load it read 61 C in the first run (from 43 C) and 66 C in the second (from 50 C), against 69-73 C before (from 30-35 C). So it heats up more slowly at the same power, which fits poor heatsink contact as the cause. It isn't proof: two runs are few, and the card was also taken out and refitted.
-- **USB network:** the hub still dies after 5-8 GB at 60 MB/s or more. Keep downloads to macOS at 20 MB/s: `curl --limit-rate 20M`.
-- **`test-backend-ops -o FLASH_ATTN_EXT`** still crashes at the end, on a dk576 kernel that needs scratch memory our compiler lacks.
-
-### Next steps
-
-1. Find why Qwen4's first `-nopo 1` run after the boot was 13% slower at pp512 than the same run later (`shared-1-20261222-133018`: 71.54 and 81.17).
-2. Windfall: `newBufferWithBytesNoCopy` hashes writable client memory before each commit, about 30% of a Qwen4 prompt when experts are copied to the card. It also needs as much free VRAM as the read is long, which stopped `llama-perplexity` at `-ncmoe 33`.
-3. The I210 port is done ([I210.md](I210.md)): `i210-apple-3` ran master's code and passed the cable pull.
-
-## Built-in Intel I210 Ethernet port (since `i210-apple-2`)
-
-macOS can use the motherboard's own gigabit port, without a USB adapter, through Apple's `AppleEthernetE1000.dext`. The design is in [I210.md](I210.md); in short:
-
-- **Finding the card:** `harness/astra-machine` records the port in `machines/astra.conf` (`ETH_*`), and `astra-pack` puts it in the device tree. Our kext lists it on the emulated PCI bridge, next to the USB controller, if the card's ID and BAR match. The BAR is the one UEFI sets (`0x11200000`), read from Linux's kernel log, because Linux moves it (`0x11500000`).
-- **Interrupts:** no PCIe interrupt reaches XNU ([HARDWARE.md](HARDWARE.md), question 8), so the kext raises a spare one (149) by hand: every 0.25 ms while frames flow, otherwise every 10 ms. `kernel_task` takes about 13% of a CPU idle and 1.5 CPUs at full speed, the driver up to 0.9 more.
-- **Memory:** there is no IOMMU for macOS here, so the boot argument `skmem_drv_buf_seg_size=16384` keeps each packet buffer segment in one page. Without it, `i210-apple-1` panicked.
-- **In macOS:** the port is `en1`, a normal network service that needs no setup.
-- **Speed:** 117.0 MB/s in over 30 GB, checksums equal; out 117.5 MB/s in 1 MB writes, 70.3 in small ones. The USB adapter's 20 MB/s limit doesn't apply to this port.
-- **Our own driver** (`igb0`, `i210-1`) worked too. The owner chose Apple's instead; the code stays on the branch `i210-ethernet`.
+Newest first. One row per hardware run. Logs are git-ignored and exist only on the computer that runs the harness. What each milestone came to is in [MILESTONES.md](MILESTONES.md).
 
 ## Boots
 

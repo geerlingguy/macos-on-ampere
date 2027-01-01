@@ -155,7 +155,7 @@ PLIST
   video)
     # shellcheck disable=SC2029  # dir expands locally on purpose.
     ssh "$mac" "[ -f $dir/fw/vcn_5_0_0.bin ] || { echo 'run astra-polaris build and install first' >&2; exit 1; }
-      xcrun -f clang++ > /dev/null || { echo 'install the Command Line Tools on macOS first (README, llama.cpp)' >&2; exit 1; }"
+      xcrun -f clang++ > /dev/null || { echo 'install the Command Line Tools on macOS first (docs/USING-A-GPU.md, llama.cpp)' >&2; exit 1; }"
     tar c -C "$REPO_DIR/malum" windfall/video windfall/include windfall/amdgpu altra-setup/windfall-video.sh altra-gpu/org.windfall.video.plist |
       ssh "$mac" 'set -e; w=$(mktemp -d); trap "rm -rf $w" EXIT; tar x -C "$w"
         sh "$w/windfall/video/build.sh" "$w/WindfallVideo.dylib"
@@ -175,7 +175,7 @@ PLIST
   sound)
     # shellcheck disable=SC2029  # dir expands locally on purpose.
     ssh "$mac" "[ -x $dir/windfall-amdgpu ] || { echo 'run astra-polaris build and install first' >&2; exit 1; }
-      xcrun -f clang > /dev/null || { echo 'install the Command Line Tools on macOS first (README, llama.cpp)' >&2; exit 1; }"
+      xcrun -f clang > /dev/null || { echo 'install the Command Line Tools on macOS first (docs/USING-A-GPU.md, llama.cpp)' >&2; exit 1; }"
     tar c -C "$REPO_DIR/malum" windfall/sound windfall/amdgpu/sound_shared.h altra-gpu/org.windfall.audio.plist |
       ssh "$mac" 'set -e; w=$(mktemp -d); trap "rm -rf $w" EXIT; tar x -C "$w"
         sh "$w/windfall/sound/build.sh" "$w/WindfallSound.driver"
@@ -200,7 +200,7 @@ PLIST
     # Windfall's own app and jobs, as on the Raspberry Pi 5 (malum/windfall/package/README.md). They look in /usr/local/windfall.
     # shellcheck disable=SC2029  # dir expands locally on purpose.
     ssh "$mac" "grep -q 'windfall-amdgpu load' $dir/windfall-amdgpu || { echo 'run astra-polaris build and install first: windfall-amdgpu is missing or has no load command' >&2; exit 1; }
-      xcrun -f clang++ > /dev/null || { echo 'install the Command Line Tools on macOS first (README, llama.cpp)' >&2; exit 1; }"
+      xcrun -f clang++ > /dev/null || { echo 'install the Command Line Tools on macOS first (docs/USING-A-GPU.md, llama.cpp)' >&2; exit 1; }"
     version="$(git -C "$REPO_DIR/malum/windfall" describe --always --tags --match 'v[0-9]*')"
     # shellcheck disable=SC2029  # version and dir expand locally on purpose.
     tar c -C "$REPO_DIR/malum" windfall/hosts/mac windfall/include windfall/package |
