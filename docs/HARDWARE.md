@@ -15,12 +15,12 @@ Fill in from measurements (M0) and the EFI inventory (M1). Mark each value with 
 | BMC console account | Must be created as Administrator | Owner |
 | Board, UEFI | ALTRAD8UD2-1L2Q, BIOS 2.01.SYS01 (11/22/2024) | Linux kernel log (DMI) |
 | UEFI mode | "MFG mode" | Owner |
-| Display | UEFI and macOS draw to the BMC's VGA (KVM); Linux switches to the RTX 4080 | Owner |
+| Display | UEFI and macOS draw to the BMC's VGA (KVM); Linux switches to the card | Owner |
 | Secure Boot | Disabled | Owner, `mokutil --sb-state` |
 | Linux | Ubuntu 26.04 on the Kingston NVMe, LVM root | Owner, `lsblk` |
 | Linux NVMe (never write) | KINGSTON SKC3000S1024G, serial `50026B7686D50F6C` | `lsblk` |
 | macOS NVMe | KXG60ZNV1T02 TOSHIBA, serial `51IF300SFQH1`; free to erase. Holds the Base System (`harness/astra-install`). Link trains at x1 of x4 | Owner, `lsblk`, `lspci` |
-| GPU | AMD RX 460 (Polaris11, `1002:67ef`, XFX `1682:9460`) at `0004:01:00.0`, with HDMI audio at `.1`. BAR0 4 GiB and BAR2 2 MiB, 64-bit prefetchable, at `0x2800_0000_0000` and `0x2801_0000_0000`; BAR5 (registers) 256 KiB at `0x20000000`; ROM at `0x20040000`. Linux and firmware agree. Gen3 x8 | `lspci`, sysfs, `[ALTRA-GPU]` boot log |
+| GPU | Changed often; [GPUS.md](GPUS.md) has the cards that ran, and `machines/astra.conf` the one it was last written for. The first: AMD RX 460 (Polaris11, `1002:67ef`, XFX `1682:9460`) at `0004:01:00.0`, with HDMI audio at `.1`. BAR0 4 GiB and BAR2 2 MiB, 64-bit prefetchable, at `0x2800_0000_0000` and `0x2801_0000_0000`; BAR5 (registers) 256 KiB at `0x20000000`; ROM at `0x20040000`. Linux and firmware agree. Gen3 x8 | `lspci`, sysfs, `[ALTRA-GPU]` boot log |
 | USB | One controller, ASMedia ASM3042 (`1b21:3042`) at `0003:04:00.0`, BAR 0 `0x11300000`; its INTA is GIC INTID 148, as is every INTA of segment 3, the I210's too. ACPI's `_PRT` also gives the segment 149 to 151, which nothing uses | `lspci`, `/proc/interrupts`, DSDT |
 | Network | In use: USB adapter, ASIX AX88179 (`0b95:1790`), and the built-in Intel I210 port (`0003:05:00.0`, 1 Gb/s, [driver](I210.md)). UEFI puts the I210's BAR 0 at `0x11200000`; Linux moves it to `0x11500000`. Two SFP28 ports, one with a cable to a 10 Gb/s switch since 2026-12-26: Broadcom BCM57414 (`14e4:16d7`, `0002:03:00.0` and `.1`, [driver](SFP28.md)), behind root port `0002:00:03.0` on a PCIe 3.0 x4 link (31.5 Gb/s, the chip can do x8), which got stuck at 5 GT/s once ([SFP28.md](SFP28.md#limits)). Firmware 224.0.158.0. UEFI puts their BAR 0 at `0x200000210000` and `0x200000200000` and BAR 2 at `0x200000100000` and `0x200000000000`; Linux moves them (`m0-run1-20261216-170843`). A virtual USB adapter (`26ce:00a0`) leads only to the BMC | `lsusb`, `ip link` |
 | UEFI boot entries | `Boot0000` Ubuntu, `Boot0003` built-in EFI Shell | `efibootmgr` |
@@ -92,7 +92,7 @@ Another system needs Linux on its own drive, a second NVMe for macOS, and a USB 
 | Console is an SBSA Generic UART set up by firmware | `UART_PATCHES` | No |
 | A UEFI GOP framebuffer in 32-bit BGRX, for the screen | `loader/boot.c` | At boot |
 
-What stays specific to the kernel, not the machine: every `*_PATCHES` entry in `pack_altra.py` is an address in the 26B131 kernelcache, and the 32-CPU limit is its CPU table. A newer macOS needs these found again; another Ampere machine does not.
+What stays specific to the kernel, not the machine: every `*_PATCHES` entry in `pack_altra.py` is an address in the 26B131 kernelcache, as are the ones that lift its limit of 32 CPUs. A newer macOS needs these found again; another Ampere machine does not.
 
 ### Other Altra chips
 
@@ -114,13 +114,13 @@ The ADLINK Ampere Altra Developer Platform (32 to 128 cores) is the next one to 
 
 - Does the USB controller work with Apple's driver? Only the Astra's ASM3042 has been tried. Some uPD720201 boards need the operating system to load its firmware, which we don't do.
 - Is the I210's BAR next to the USB controller's? If not, `astra-pack` refuses it: run `astra-machine` without the port and use the AX88179 adapter.
-- Which console does the SPCR name, and how is the machine power-cycled? The harness expects the Astra's BMC ([README](../README.md#without-this-bmc)).
+- Which console does the SPCR name, and how is the machine power-cycled? The harness expects the Astra's BMC ([HARNESS.md](HARNESS.md#without-this-bmc)).
 
 ## Open questions
 
 1. ~~Does the vma2 kernelcache include a generic NVMe driver?~~ No ([KERNEL.md](KERNEL.md)).
 2. ~~Can `AppleVirtualPlatformPCIEMSIController` work without a GICv2m MSI frame (Altra has ITS)?~~ It starts with a page of memory posing as the frame, as long as no device uses MSI ([KERNEL.md](KERNEL.md)).
-3. ~~XNU arm64 CPU-count ceiling in 26B131.~~ 32, and all 32 work ([KERNEL.md](KERNEL.md)).
+3. ~~XNU arm64 CPU-count ceiling in 26B131.~~ 32 as shipped, 128 with our patches ([CORES.md](CORES.md)).
 4. Is the GIC-400 WFI relay in Malum's EL2 stub needed on GICv3? Not so far: XNU reached its root device wait without it, with interrupts passed through the virtual GIC interface ([KERNEL.md](KERNEL.md)).
 5. Does vma2 XNU accept DRAM and device addresses above 8 TiB (`0x80000000000`)? Not as shipped: it sets a 40-bit limit. With a three-word patch to 48 bits it runs from DRAM there ([KERNEL.md](KERNEL.md)); its console and timer interrupts, through the UART and GIC at `0x100000000000` and up, work too.
 6. ~~Is large memory fully usable?~~ Yes: with 500 GiB and 126 CPUs, one process filled 450 GiB and read all of it back intact (`cores126-ram500-20261224-035117`). Still open: With 256 jobs on 32 CPUs, macOS was about 5 times slower than with 96 jobs on the same CPUs and memory (`m6-ram500-steps-20261217-010015`). Cause unknown; pipe buffers are the first suspect.

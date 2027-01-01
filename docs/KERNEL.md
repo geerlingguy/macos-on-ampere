@@ -87,7 +87,7 @@ CPU-count constants (every 32 and 31 in the functions above, the topology and CP
 
 ### Past 64: a second processor set
 
-An experiment; 126 CPUs boot. The scheduler keeps sets of CPUs as one 64-bit word (`cpumap_t`): `cpu_bitmask`, `recommended_bitmask`, `cpu_state_map[]` and others in `processor_set`, set with `1ULL << cpu_id` on the global CPU number. On arm64 a shift by 64 wraps to 0, so CPU 64 gets CPU 0's bit. Widening the words needs a kernel built from source. But the words belong to a processor set, so `malum-xlate/xnu_psets.py` gives the kernel, built with `MAX_PSETS = 1`, a second one: CPUs 0 to 63 stay in set 0, CPUs 64 and up go to set 1, and the two CPUs that share a bit are never in the same word. `--cpus` above 64 uses it. `--cpus 64 --pset-split 32` puts 32 CPUs in each set, to try the second set before any two CPUs share a bit. Without either, the output has none of this.
+The scheduler keeps sets of CPUs as one 64-bit word (`cpumap_t`): `cpu_bitmask`, `recommended_bitmask`, `cpu_state_map[]` and others in `processor_set`, set with `1ULL << cpu_id` on the global CPU number. On arm64 a shift by 64 wraps to 0, so CPU 64 gets CPU 0's bit. Widening the words needs a kernel built from source. But the words belong to a processor set, so `malum-xlate/xnu_psets.py` gives the kernel, built with `MAX_PSETS = 1`, a second one: CPUs 0 to 63 stay in set 0, CPUs 64 and up go to set 1, and the two CPUs that share a bit are never in the same word. `--cpus` above 64 uses it. `--cpus 64 --pset-split 32` puts 32 CPUs in each set, to try the second set before any two CPUs share a bit. Without either, the output has none of this.
 
 What it changes:
 
@@ -127,7 +127,7 @@ Code that only runs with the flag on keeps its steps of 2. `--cpus` above 127 ap
 
 The patch is [#150](https://github.com/geerlingguy/macos-on-ampere/pull/150) by YeetTeamYT, after their [xnu-128core](https://github.com/YeetTeamYT/xnu-128core). S0CT's [#145](https://github.com/geerlingguy/macos-on-ampere/pull/145) proposed the same steps of 1 first, and found the `--watch` fix for 92 to 127 CPUs.
 
-Without the second set, the other 64 cores could still run a second operating system beside macOS, each on its own CPUs and memory; that is ROADMAP M11 path 2.
+Without the second set, the other 64 cores could still run a second operating system beside macOS, each on its own CPUs and memory ([M11](MILESTONES.md#m11--more-than-32-cores-after-the-desktop), path 2, dropped).
 
 ## CPU identity: redistributor index
 

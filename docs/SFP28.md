@@ -4,7 +4,27 @@ The board has a Broadcom BCM57414 (`14e4:16d7`) with two 25 Gb/s SFP28 ports. ma
 
 **State: it works (`sfp28-9`, 2026-12-26).** 9.4 Gb/s each way, one at a time, to another machine over a 10 Gb/s switch, and up to 17.9 Gb/s between the two ports with 25 Gb/s links. Both ways at once it sends 9.1 and receives 9.2 Gb/s over the switch, as Linux does. [Results](#results).
 
-It runs only if `machines/NAME.conf` names the ports (`harness/astra-machine`, sixth argument). `altra_sfp=0` in the boot arguments turns it off.
+## Turn it on
+
+The driver is off until the machine config names the ports; `machines/astra.conf` in this repo does.
+
+1. In the Astra's Linux, find the ports. Ours are `0002:03:00.0` and `0002:03:00.1`:
+
+   ```bash
+   lspci -Dnn | grep 14e4:16d7
+   ```
+2. On your computer, add both to [step 3](SETUP.md#3-describe-the-machine)'s command, after the I210 (`''` without one), then build and boot the payload as before:
+
+   ```bash
+   harness/astra-machine astra 51IF300SFQH1 0003:04:00.0 0004:03:00.0 0003:05:00.0 0002:03:00.0,0002:03:00.1
+   ```
+3. Plug in a cable. macOS lists the ports in System Settings > Network and asks for their addresses; in the first boot, only once a user had logged in. If they aren't there, have it look for new ports:
+
+   ```bash
+   ssh root@astra-macos networksetup -detectnewhardware
+   ```
+
+**It worked if** System Settings > Network lists "Ethernet SFP28 1" with an address, or `ssh root@astra-macos ipconfig getifaddr bnxt0` prints one. The boot argument `altra_sfp=0` turns the driver off.
 
 ## Why our own driver
 
@@ -128,7 +148,7 @@ The model comes from the same FreeBSD source as the driver, so it can't show a m
 
 Steps 1 to 4 and 7 passed in `sfp28-1` and `sfp28-2`, and step 8 in `sfp28-3`, except for the `listed` lines, which the CPUs' start messages overwrote, and an address after a cable pull. Step 9 passed in `sfp28-4`, except for a SHA-256 copy. The speeds of step 5 are [above](#results), except for a second 25 Gb/s machine and 30 GB copies. Record each boot in [BRINGUP-LOG.md](BRINGUP-LOG.md).
 
-1. In Linux, describe the machine again with the ports, as in the [README](../README.md#sfp28-25-gbs-ports), and look at `git diff machines/astra.conf`. Expected, from `m0-run1`: `SFP_REGS_PA` `0x200000210000,0x200000200000` and `SFP_BELLS_PA` `0x200000100000,0x200000000000`.
+1. In Linux, describe the machine again with the ports, as [above](#turn-it-on), and look at `git diff machines/astra.conf`. Expected, from `m0-run1`: `SFP_REGS_PA` `0x200000210000,0x200000200000` and `SFP_BELLS_PA` `0x200000100000,0x200000000000`.
 2. **Without a cable:** boot as usual and look for these lines. They show that the firmware answers, and takes the rings:
 
    ```

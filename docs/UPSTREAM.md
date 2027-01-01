@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # What could go upstream
 
-Our changes in [malum/](../malum/README.md), sorted into general fixes, Altra support and local-only (ROADMAP, "Upstream to Project Malum and pectin"). Two changes in the "General" table have been sent (see there). Sending any other needs the owner's OK.
+Our changes in [malum/](../malum/README.md), sorted into general fixes, Altra support and local-only ([ROADMAP](../ROADMAP.md#upstream)). Sending anything needs the owner's OK.
 
 Compared on 2026-12-22 by reading the code; nothing was built or booted for this list:
 
@@ -20,8 +20,6 @@ Compared on 2026-12-22 by reading the code; nothing was built or booted for this
 |---|---|---|---|---|
 | Stop the NVMe controller before freeing its queues when setup fails | Malum has its own since `b29dace` | pectin | It frees the queues with the controller possibly still enabled, so a late completion can be written to freed memory | Point to Malum's version, which also takes Bus Master away; ours is gone. The failure path has not been tested on hardware |
 | Set `VTTBR_EL2` to 0 on every CPU and clear stale EL1 TLB entries | `el2_setup_cpu()` in `malum_el2.c` | Malum, pectin | Neither sets it. Its VMID tags EL1 TLB entries even without stage 2, is unknown after reset, and broadcast invalidations only reach CPUs with the same value ([KERNEL.md](KERNEL.md)) | Correct by the architecture, but no known Pi 5 failure: it may always reset to 0 there. On the Astra it was not the only cause of the M6 hang (`m6-smp8`). Boot a Pi 5 |
-| Check that an address is in RAM before the EL1 shim asks `phystokv` for its alias | `call_phystokv()` in `malum_el1_shim.c` | Malum, pectin | An emulated `LDAPUR` or `STLUR` to a graphics card's memory panics macOS (`illegal PA`). Neither checks | Sent on 2026-12-27: [Malum #58](https://github.com/Cam396/ProjectMalum/pull/58), [pectin #71](https://github.com/Cosmo/pectin/pull/71). Works on the Astra (`nvidia-pr178-1`); not booted on a Pi 5 yet |
-| Ask the add-on's bundle for a device in apps too | Windfall's `include/addon_slot.h` | Malum | pectin's version is its #61; Malum asks only in WindowServer, so apps stay on the V3D there | Sent on 2026-12-27: [Malum #59](https://github.com/Cam396/ProjectMalum/pull/59). Not run on a Pi 5 |
 | Compile from a copy of the shader, so the disk cache finds every variant | `lp_bld_nir_soa.c` in Windfall's `radeonsi/mesa.patch` | Mesa (llvmpipe) | `main` still changes the shader that variants share | Rebase on `main`, run Mesa's own tests |
 | Flush, don't wait, when a fragment shader samples an earlier pass | `lp_state_sampler.c`, same patch | Mesa (llvmpipe) | `main` still waits | As above; Mesa may want proof that scene order is guaranteed for shared resources |
 | Imageblock size separate from the threadgroup size | `air_intrinsics.c`, `air_metal.c`, `nir_air.h` in Windfall's `radeonsi/air.patch` | DarwinTV | It still uses the threadgroup size | Split out of `air.patch`, which mixes it with radeonsi support |
@@ -35,6 +33,8 @@ The last four rows are in Windfall now, not in `malum/`; they are here because t
 
 | Change | Upstream |
 |---|---|
+| Check that an address is in RAM before the EL1 shim asks `phystokv` for its alias, so an emulated access to a graphics card's memory doesn't panic macOS | Malum `265f1f2` ([#58](https://github.com/Cam396/ProjectMalum/pull/58)). Sent to pectin too ([#71](https://github.com/Cosmo/pectin/pull/71)) |
+| Ask the add-on's bundle for a device in apps too | Malum `c38d1c0` ([#59](https://github.com/Cam396/ProjectMalum/pull/59)); pectin's version is its #61 |
 | Up to 63 NVMe commands in flight, TRIM and flush in slots, sleeping waiters, retry after a reset, `malum_nvme_pollers` | Malum `648eb02`, `ed068ef`, `e3d8082`, `812f9a8` (from our Malum PR 38). Upstream moved the slots to `nvme_io_slots.hpp`, with a host test. pectin has its own, driven by interrupts |
 | `tests/test_el1_simd.py`, `tests/el0_simd_probe.c` | Malum `09bf7af`, `64772d0`. The probe is identical; take upstream's test, which follows its new `fp_fast_emulate` |
 | `-ffixed-x18` for kernel code | Malum `49f06a3`, pectin (`kernel/interfaces/build.py`). Already in our base, so `--altra` passes it twice |
@@ -54,7 +54,8 @@ Malum's maintainer asked for the Astra as a board on 2026-12-30 ([issue 224](htt
 
 - **First part:** start from UEFI with a serial console on up to 32 cores, and read the NVMe drive. It's [in Malum](https://github.com/Cam396/ProjectMalum/pull/151) since 2026-12-31 (`520a31e`). Apple's Base System gets to a root shell with it (`thelio-astra-3`).
 - **Second part:** writing to the one drive that is named by its serial number. In Malum since 2026-12-31 ([155](https://github.com/Cam396/ProjectMalum/pull/155), [157](https://github.com/Cam396/ProjectMalum/pull/157)). An installed macOS starts with it (`thelio-astra-4`).
-- **Next, one pull request each:** up to 64 cores, then 126, then all 128, which all work (`thelio-astra-5` to `-12`); a clock (`thelio-astra-13`) and USB (`-14`), which both work; network. The step to 128 has the places of YeetTeamYT's ticket-lock patch (MIT, [#150](https://github.com/geerlingguy/macos-on-ampere/pull/150)) and names them, because it isn't our own work.
+- **More cores and the clock:** in Malum since 2026-12-31: 64 cores ([159](https://github.com/Cam396/ProjectMalum/pull/159)), up to 126 ([161](https://github.com/Cam396/ProjectMalum/pull/161)), and the clock ([163](https://github.com/Cam396/ProjectMalum/pull/163), `thelio-astra-13`).
+- **Next:** USB (open as [164](https://github.com/Cam396/ProjectMalum/pull/164), `thelio-astra-14`; its shared part is merged, [162](https://github.com/Cam396/ProjectMalum/pull/162)), then all 128 cores (`thelio-astra-12`), then network. The step to 128 has the places of YeetTeamYT's ticket-lock patch (MIT, [#150](https://github.com/geerlingguy/macos-on-ampere/pull/150)) and names them, because it isn't our own work.
 - **License:** what goes there is MIT, so only code that is wholly ours can go. The 128-CPU ticket-lock work by TheContentMaker3000 is not included.
 - **Graphics:** ask Malum before starting on it.
 
@@ -63,7 +64,7 @@ Here, each part builds only with `TARGET_ALTRA` or `--altra`:
 | Part | Files |
 |---|---|
 | EL2 stub: handoff from the loader, GICv3 virtual interrupts, CPU IDs by redistributor, 128 CPUs, watchdog sampler | `malum_el2.c`, `malum_el2.S`, `malum_handoff.h` |
-| Packer, machine config, more than 32 CPUs | `pack_altra.py`, `machine_conf.py`, `xnu_cpus.py`, `xnu_psets.py` (more than 64, an experiment), `tests/test_pack_altra.py` |
+| Packer, machine config, more than 32 CPUs | `pack_altra.py`, `machine_conf.py`, `xnu_cpus.py`, `xnu_psets.py` (more than 64), `tests/test_pack_altra.py` |
 | Kext build and entry | `build_malum_kext.py`, `malum_pi5_entry.cpp`, `malum_platform.hpp`, `altra_machine.hpp`, `gen_vma2_kpi.py`, `vma2_kpi.hpp` |
 | NVMe: finding the drive by ECAM, the SMMU check, No Snoop off instead of cache maintenance | `nvme_bcm2712.cpp` |
 | USB through Apple's driver on a cache-coherent controller | `usb_altra.cpp`, `apple_usb_patches.py` |
