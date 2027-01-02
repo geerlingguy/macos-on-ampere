@@ -1,0 +1,45 @@
+From 9ba21aa3d44697ba0ccbdfb697bf7cdd7e9f0bbc Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 2 Jan 2027 09:07:06 -0600
+Subject: [PATCH] Intel: the log of a slow job has the engine's command and
+ hand-over status
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ intel/share.cpp   | 6 +++---
+ intel/xe2_sim.cpp | 2 +-
+ 2 files changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/intel/share.cpp b/intel/share.cpp
+index 8bc0dade..96bb308c 100644
+--- a/intel/share.cpp
++++ b/intel/share.cpp
+@@ -85,9 +85,9 @@ std::string Shared::watch(uint32_t us) {
+     const auto read = [&](uint64_t at) { return at >= kAddress && at - kAddress < usable_ ? bus.vram32((at - kAddress) & ~3ull) : 0; };
+     const uint32_t base = engine().base;
+     const uint64_t at = bus.rd32(base + 0x74) | uint64_t(bus.rd32(base + 0x5c)) << 32; // RING_ACTHD
+-    char t[256];
+-    snprintf(t, sizeof t, "job %u takes long. The engine is at 0x%llx of the batch at 0x%llx, INSTDONE 0x%08x, SC_INSTDONE 0x%08x. Its last kernels:", done + 1, (unsigned long long)at,
+-             (unsigned long long)batch, bus.rd32(base + 0x6c), bus.rd32(0x7100));
++    char t[384];
++    snprintf(t, sizeof t, "job %u takes long. The engine is at 0x%llx of the batch at 0x%llx, command 0x%08x, INSTDONE 0x%08x, SC_INSTDONE 0x%08x, CS_CHICKEN1 0x%x, EXECLIST_STATUS 0x%08x 0x%08x. Its last kernels:", done + 1,
++             (unsigned long long)at, (unsigned long long)batch, bus.rd32(base + 0x68), bus.rd32(base + 0x6c), bus.rd32(0x7100), bus.rd32(base + 0x580), bus.rd32(base + 0x234), bus.rd32(base + 0x238));
+     std::vector<std::string> kernels;
+     uint64_t heap = 0;
+     for (uint64_t p = batch; p < batch + (4 << 20) && !(at > batch && p > at);) { // if the engine is elsewhere, all
+diff --git a/intel/xe2_sim.cpp b/intel/xe2_sim.cpp
+index 42f07cec..e44641d2 100644
+--- a/intel/xe2_sim.cpp
++++ b/intel/xe2_sim.cpp
+@@ -945,7 +945,7 @@ static void work_tests(const std::vector<uint8_t> &file) {
+                 check(shared.engine().kind == 4, "the programs' jobs on the engine that draws");
+                 wf_xe_job(job, 1, 0, address, 0, h[5] + h[3] + 64, 1); // kTurnFence in kernel/windfall_accel.cpp
+                 for (uint32_t i = 0; i < WF_XE_JOB_DWORDS; i++) card.set_vram32(h[0] + (h[2] + i) * 4, job[i]);
+-                for (const uint32_t r : {0x74, 0x5c, 0x6c}) card.regs[shared.engine().base + r] = 0;
++                for (const uint32_t r : {0x74, 0x5c, 0x68, 0x6c, 0x580, 0x234, 0x238}) card.regs[shared.engine().base + r] = 0;
+                 card.regs[0x7100] = 0;
+                 const std::string slow = shared.watch(0);
+                 char hash[16];
+-- 
+2.47.3
+
