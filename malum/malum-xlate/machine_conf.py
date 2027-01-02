@@ -23,6 +23,7 @@ import sys
 TABLES = "/sys/firmware/acpi/tables"
 GICR_FRAME_SIZE = 0x20000
 MIN_RAM_GIB = 8
+BDF = r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]"
 
 
 def table(name: str) -> bytes:
@@ -281,13 +282,26 @@ def sound_bars(dev: str) -> tuple[int, int] | None:
     return head[4], head[5]
 
 
+def switch_sound(gpu: str, bridges: list[str]) -> str | None:
+    """The HD Audio function behind another port of the switch that the card has (an Arc's), or None."""
+    top = os.path.dirname(os.path.dirname(os.path.realpath(gpu)))  # the switch's upstream port
+    if os.path.basename(top) != bridges[-2]:
+        return None
+    for port in sorted(os.listdir(top)):
+        for bdf in sorted(os.listdir(f"{top}/{port}")) if os.path.isdir(f"{top}/{port}") and re.fullmatch(BDF, port) else []:
+            dev = f"{top}/{port}/{bdf}"
+            if re.fullmatch(BDF, bdf) and read(dev + "/class").startswith("0x0403") and read(dev + "/vendor") == read(gpu + "/vendor"):
+                return bdf
+    return None
+
+
 I210_ID = 0x15338086  # the only Ethernet chip malum-kext/i210_pci_altra.cpp lists
 
 
 def bridges_above(dev: str) -> list[str]:
     """The PCI bridges between a device's root bus and the device, from its sysfs path."""
     path = os.path.realpath(dev).split("/")
-    return [p for p in path[:-1] if re.fullmatch(r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]", p)]
+    return [p for p in path[:-1] if re.fullmatch(BDF, p)]
 
 
 BNXT_ID = 0x16D714E4  # the only chip malum-kext/eth_bnxt_altra.cpp drives
@@ -468,6 +482,10 @@ def main() -> None:
             v["GPU_DMA_PA"], v["GPU_DMA_SIZE"] = gpu_dma_window()
         bridges = bridges_above(gpu)
         if len(bridges) > 1:  # a switch on the card: UEFI may leave bus mastering off in it
+            sound = switch_sound(gpu, bridges)
+            if sound:
+                v["GPU_SOUND"] = sound
+                bridges += [b for b in bridges_above(pci(sound)) if b not in bridges]
             v["GPU_BRIDGES"] = ",".join(bridges)
         v.update(gpu_bars(args.gpu, log, v["GPU_ID"] & 0xffff == 0x8086))
     if args.ethernet:

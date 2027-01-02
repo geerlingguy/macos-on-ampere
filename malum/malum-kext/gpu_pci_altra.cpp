@@ -26,7 +26,7 @@ constexpr uint32_t kCapPm = 0x01u, kCapMsi = 0x05u, kCapMsix = 0x11u;
 uint32_t g_cfg[64];  /* 0x00-0xFF, as macOS sees it */
 uint32_t g_real[64]; /* the card's own, at boot */
 MmioRegion g_ecam;
-MmioRegion g_sound; /* the second function's config space */
+MmioRegion g_sound; /* the HD Audio function's config space */
 int g_state;        /* 0 not yet, 1 listed, -1 none */
 
 uint8_t byte_at(uint32_t off) { return static_cast<uint8_t>(g_cfg[off / 4u] >> (8u * (off & 3u))); }
@@ -305,7 +305,10 @@ bool prepare() {
         g_ecam.wr32(0x488u, g_ecam.rd32(0x488u) | 1u << 25);
         klog("[ALTRA-GPU] sound function shown, header type %#x\n", g_ecam.rd32(0xCu) >> 16 & 0xFFu);
     }
-    if ((cfg >> 12 & 7u) == 0u && (g_ecam.rd32(0xCu) >> 16 & 0x80u) && !g_sound.map(ecam + cfg + 0x1000u, 0x1000u))
+    uint64_t sound = 0; /* a device of its own, as on an Arc; otherwise the card's second function */
+    if (machine::number("malum-gpu-sound", &sound)) {
+        if (!g_sound.map(ecam + sound, 0x1000u)) klog("[ALTRA-GPU] sound: could not map its config space\n");
+    } else if ((cfg >> 12 & 7u) == 0u && (g_ecam.rd32(0xCu) >> 16 & 0x80u) && !g_sound.map(ecam + cfg + 0x1000u, 0x1000u))
         klog("[ALTRA-GPU] sound: could not map its config space\n");
     if (!assign(ecam, cfg)) return false;
     open_bridges(ecam);
