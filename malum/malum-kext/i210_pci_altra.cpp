@@ -69,7 +69,10 @@ void run(void *) {
         if (quiet < kBusyTicks) udelay(kTickUs);
         else kpi_IOSleep(1u);
         const uint32_t now = (g_regs.rd32(kRdh) & 0xFFFFu) | g_regs.rd32(kTdh) << 16;
-        if (now == 0xFFFFFFFFu) continue; /* in reset or gone: the dext would read the same as its cause */
+        if (now == 0xFFFFFFFFu) { /* in reset or gone: the dext would read the same as its cause */
+            quiet = kBusyTicks;   /* or a chip that never comes back costs a core */
+            continue;
+        }
         if (now != heads) quiet = 0u;
         else if (++quiet >= kBusyTicks + kIdleTicks) quiet = kBusyTicks;
         else if (quiet > kBusyTicks) continue;
