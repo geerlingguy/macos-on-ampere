@@ -216,7 +216,7 @@ def nvme_by_serial(serial: str) -> str:
     return os.path.basename(os.path.realpath(f"/sys/class/nvme/{found[0]}/device"))
 
 
-def gpu_bars(bdf: str, log: str, needs_rom: bool = True) -> dict[str, int]:
+def gpu_bars(bdf: str, log: str, intel: bool = False) -> dict[str, int]:
     """The GPU's VRAM aperture (largest prefetchable memory BAR), register BAR (non-prefetchable, 256 KiB or more)
     and option ROM as UEFI set them, from the kernel log's first lines about the card: a bus reset since then
     (harness/astra-navi) or Linux itself may have moved or resized what sysfs shows. Nothing reads an Intel card's ROM."""
@@ -228,18 +228,18 @@ def gpu_bars(bdf: str, log: str, needs_rom: bool = True) -> dict[str, int]:
         else:
             bars.setdefault(m[1], (lo, size, "pref" in m[5].split()))
     if any(b[0] == 0 for b in bars.values()):
-        return assigned_bars(bdf, needs_rom)
+        return assigned_bars(bdf, intel)
     vram = max((b for b in bars.values() if b[2]), key=lambda b: b[1], default=None)
     regs = next((b for b in bars.values() if not b[2] and b[1] >= 256 << 10), None)
-    if not rom and not needs_rom:
-        rom = (0, 0)
+    if intel:  # its registers are BAR 0, prefetchable too
+        regs, rom = bars.get("0"), rom or (0, 0)
     if not vram or not regs or not rom:
         sys.exit(f"the kernel log lacks the BARs or ROM UEFI gave {bdf} (log rotated?): reboot Linux and run this again")
     return {"GPU_VRAM_PA": vram[0], "GPU_VRAM_SIZE": vram[1], "GPU_REGS_PA": regs[0], "GPU_REGS_SIZE": regs[1],
             "GPU_ROM_PA": rom[0], "GPU_ROM_SIZE": rom[1]}
 
 
-def assigned_bars(bdf: str, needs_rom: bool = True) -> dict[str, int | str]:
+def assigned_bars(bdf: str, intel: bool = False) -> dict[str, int | str]:
     """The same for a card that UEFI gave no addresses (seen with a 128 GiB BAR): the ones Linux chose, for
     malum-kext/gpu_pci_altra.cpp to write into the card and the bridge above it."""
     dev = pci(bdf)
@@ -255,7 +255,9 @@ def assigned_bars(bdf: str, needs_rom: bool = True) -> dict[str, int | str]:
     mem = [r for r in res[:6] if r[0] and r[2] & 0x200]  # IORESOURCE_MEM
     vram = max((r for r in mem if r[2] & 0x2000), key=lambda r: size(*r), default=None)  # IORESOURCE_PREFETCH
     regs = next((r for r in mem if not r[2] & 0x2000 and size(*r) >= 256 << 10), None)
-    if not vram or not regs or (needs_rom and not res[6][0]):
+    if intel:
+        regs = res[0] if res[0] in mem else None
+    if not vram or not regs or (not intel and not res[6][0]):
         sys.exit(f"neither UEFI nor Linux gave {bdf} addresses for its registers, memory and ROM")
     if any((card[4 + i] & ~0xF) != r[0] & 0xFFFFFFFF for i, r in enumerate(res[:6]) if r in mem):
         sys.exit(f"{bdf}'s BARs aren't what sysfs says: is a driver resetting it?")
@@ -464,7 +466,7 @@ def main() -> None:
         if seg in smmu:
             v["GPU_SMMU"] = smmu[seg]
             v["GPU_DMA_PA"], v["GPU_DMA_SIZE"] = gpu_dma_window()
-        v.update(gpu_bars(args.gpu, log, v["GPU_ID"] & 0xffff != 0x8086))
+        v.update(gpu_bars(args.gpu, log, v["GPU_ID"] & 0xffff == 0x8086))
     if args.ethernet:
         eth = pci(args.ethernet)
         if pci_id(eth) != I210_ID:
