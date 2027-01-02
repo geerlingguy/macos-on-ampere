@@ -1,0 +1,28 @@
+From b359caa5fd534ce60dbb765843cb97ce3767db49 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 2 Jan 2027 04:48:19 -0600
+Subject: [PATCH] Intel: the video part's GuC starts on a real card
+
+It refuses a list with the registers of 16021867713 and 14019449301, which Linux writes itself. With them left out every video
+engine of an Arc Pro B70 runs jobs, twice, also beside the graphics part.
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ intel/work.cpp | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/intel/work.cpp b/intel/work.cpp
+index b0e7210d..3a905a12 100644
+--- a/intel/work.cpp
++++ b/intel/work.cpp
+@@ -182,6 +182,7 @@ void Guc::work_tables(Tables &t) { // xe_guc_ads_populate
+         }
+         // guc_mmio_regset_write: what the GuC puts back when it resets an engine
+         auto list = settings(e, first_, logical);
++        std::erase_if(list, [&](const Setting &s) { return s.reg == e.base + 0x3f1c || s.reg == e.base + 0x3f08; }); // gt_was: not for the GuC, which refuses them
+         for (const uint32_t r : {RING_MODE, RING_HWS_PGA, RING_IMR}) list.push_back({e.base + r, 0, 0, r == RING_MODE, false});
+         if (e.kind == kRender) {
+             list.push_back({RCU_MODE, 0, 0, true, false});
+-- 
+2.47.3
+
