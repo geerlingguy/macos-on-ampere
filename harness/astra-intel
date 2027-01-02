@@ -32,19 +32,22 @@ case "${1:-}" in
     cp "$REPO_DIR/malum/altra-setup/polaris-boot.sh" "$out/"
     # A new file each time: macOS remembers the signature of the old one.
     # shellcheck disable=SC2029  # dir and boot expand locally on purpose.
-    tar c -C "$out" windfall-intel fw polaris-boot.sh -C "$REPO_DIR/build/polaris" WindfallMetal.bundle windfall-metal-test | ssh "$mac" "set -e
+    tar c -C "$out" windfall-intel fw polaris-boot.sh -C "$REPO_DIR/build/polaris" WindfallMetal.bundle windfall-metal-test windfall-amdgpu | ssh "$mac" "set -e
       [ -f $boot ] && [ -f /Library/LaunchDaemons/local.malum-polaris.plist ] || { echo 'run astra-polaris install and boot first' >&2; exit 1; }
       rm -rf $dir.new && mkdir -p $dir.new && tar x -C $dir.new && chown -R 0:0 $dir.new && chmod -R go-w $dir.new
       if [ -f $dir/polaris-boot.before ]; then cp -p $dir/polaris-boot.before $dir.new/; else cp -p $boot $dir.new/polaris-boot.before; fi
+      if [ -f $dir/windfall-amdgpu.before ]; then cp -p $dir/windfall-amdgpu.before $dir.new/; else cp -p ${boot%/*}/windfall-amdgpu $dir.new/windfall-amdgpu.before; fi
       rm -rf $dir && mv $dir.new $dir
       mv $dir/polaris-boot.sh $boot.new && mv $boot.new $boot
+      mv $dir/windfall-amdgpu ${boot%/*}/windfall-amdgpu.new && mv ${boot%/*}/windfall-amdgpu.new ${boot%/*}/windfall-amdgpu # the menu bar icon asks it about any card
       mkdir -p /Library/GPUBundles && rm -rf /Library/GPUBundles/WindfallMetal.bundle && cp -a $dir/WindfallMetal.bundle /Library/GPUBundles/"
     echo "installed in $dir: from the next boot on an Arc B-series card in the slot starts"
     ;;
   remove)
     # shellcheck disable=SC2029  # dir and boot expand locally on purpose.
     ssh "$mac" "set -e; [ -f $dir/polaris-boot.before ] || { echo 'not installed' >&2; exit 1; }
-      cp -p $dir/polaris-boot.before $boot.new && mv $boot.new $boot && rm -rf $dir"
+      cp -p $dir/polaris-boot.before $boot.new && mv $boot.new $boot
+      cp -p $dir/windfall-amdgpu.before ${boot%/*}/windfall-amdgpu.new && mv ${boot%/*}/windfall-amdgpu.new ${boot%/*}/windfall-amdgpu && rm -rf $dir"
     echo "removed"
     ;;
   *)
