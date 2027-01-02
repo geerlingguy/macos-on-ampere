@@ -285,3 +285,15 @@ harness/astra-nvidia install   # from the next boot on
 ```
 
 **It worked if** `/var/log/malum_polaris.log` says `WindowServer's renderer runs on the Nvidia card`. If the card doesn't start or its renderer keeps crashing, the CPU draws the desktop. `harness/astra-nvidia remove` undoes it.
+
+### An Intel Arc B-series card
+
+Only Metal compute so far: the CPU draws the desktop. Make the machine config with the card in the slot, and have the files of an AMD card's steps above on macOS once (`astra-polaris install` and `boot`, with an AMD card in). Then:
+
+```bash
+harness/astra-polaris build && harness/astra-intel build
+harness/astra-pack --macos --desktop    # trusts the new Metal bundle
+harness/astra-intel install             # on the running macOS; from the next boot on the card starts
+```
+
+`/var/log/malum_intel.log` on macOS says how the card's start went. `harness/astra-intel remove` undoes it.
