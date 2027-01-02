@@ -56,7 +56,9 @@ Malum's maintainer asked for the Astra as a board on 2026-12-30 ([issue 224](htt
 - **Second part:** writing to the one drive that is named by its serial number. In Malum since 2026-12-31 ([155](https://github.com/Cam396/ProjectMalum/pull/155), [157](https://github.com/Cam396/ProjectMalum/pull/157)). An installed macOS starts with it (`thelio-astra-4`).
 - **More cores and the clock:** in Malum since 2026-12-31: 64 cores ([159](https://github.com/Cam396/ProjectMalum/pull/159)), up to 126 ([161](https://github.com/Cam396/ProjectMalum/pull/161)), and the clock ([163](https://github.com/Cam396/ProjectMalum/pull/163), `thelio-astra-13`).
 - **USB:** in Malum since 2027-01-01 ([162](https://github.com/Cam396/ProjectMalum/pull/162), [164](https://github.com/Cam396/ProjectMalum/pull/164), `thelio-astra-14`).
-- **Next:** all 128 cores (open as [165](https://github.com/Cam396/ProjectMalum/pull/165), `thelio-astra-12`), then network (`thelio-astra-15`). The step to 128 has the places of YeetTeamYT's ticket-lock patch (MIT, [#150](https://github.com/geerlingguy/macos-on-ampere/pull/150)) and names them, because it isn't our own work.
+- **128 cores:** in Malum since 2027-01-01 ([165](https://github.com/Cam396/ProjectMalum/pull/165), `thelio-astra-12`). It has the places of YeetTeamYT's ticket-lock patch (MIT, [#150](https://github.com/geerlingguy/macos-on-ampere/pull/150)) and names them, because it isn't our own work.
+- **Network:** the I210 is open as [172](https://github.com/Cam396/ProjectMalum/pull/172) (`thelio-astra-15`).
+- **Next:** the SFP28 ports, in two parts: the driver (`thelio-astra-16`), then joined frames and the send thread.
 - **License:** what goes there is MIT, so only code that is wholly ours can go. The 128-CPU ticket-lock work by TheContentMaker3000 is not included.
 - **Graphics:** ask Malum before starting on it.
 
