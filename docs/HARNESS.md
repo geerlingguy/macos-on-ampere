@@ -40,8 +40,8 @@ The scripts in `harness/` only need Bash and a few tools, on any Linux computer 
 
 | Scripts | Reach | Beyond Bash, `ssh` and `rsync` |
 |---|---|---|
-| `astra-machine`, `astra-build`, `astra-pack`, `astra-gpu`, `astra-install`, `astra-install-macos`, `astra-boot`, `astra-wait-linux`, `astra-polaris build` and `record`, `astra-nvidia build` | The Astra's Linux, over SSH | `sha256sum` |
-| `astra-desktop`, `astra-picture`, the other `astra-polaris` and `astra-nvidia` commands | macOS, over SSH | `python3` |
+| `astra-machine`, `astra-build`, `astra-pack`, `astra-gpu`, `astra-install`, `astra-install-macos`, `astra-boot`, `astra-wait-linux`, `astra-polaris build` and `record`, `astra-nvidia build`, `astra-intel build` | The Astra's Linux, over SSH | `sha256sum` |
+| `astra-desktop`, `astra-picture`, the other `astra-polaris`, `astra-nvidia` and `astra-intel` commands | macOS, over SSH | `python3` |
 | `astra-power` | The BMC, IPMI over LAN | `ipmitool` |
 | `astra-console-log`, `astra-console-send` | The BMC's console, SSH on port 2200 | `sshpass`, `setsid`, `stdbuf`, `timeout` |
 | `astra-cycle` | All of the above but macOS | The same |

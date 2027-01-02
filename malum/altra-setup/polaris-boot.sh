@@ -4,6 +4,7 @@
 # WindowServer's renderer on it, so that the first renderer WindowServer meets is the card's: a renderer started later
 # gets the surfaces the first one drew from WindowServer's stale CPU copies (blank icons, missing glyphs).
 # With an Nvidia RTX 30 card in the slot instead it starts that one (astra-nvidia), and stays to look after it.
+# With an Intel Arc B-series card (astra-intel) it does too.
 # polaris-boot.sh renderer [KEY=VALUE...] | llvmpipe: only (re)starts that renderer (astra-polaris desktop, desktop-off).
 set -u
 dir=/usr/local/malum-gpu/polaris
@@ -59,11 +60,11 @@ fallback() {
   exit 1
 }
 
-# The PCI IDs of an Nvidia display controller (ioreg prints them little-endian), e.g. de10 0325 for an RTX 3060
-nvidia_card() {
-  ioreg -rc IOPCIDevice -d1 -w0 | awk -F'[<>]' '
+# The PCI IDs of a display controller of this vendor (ioreg prints them little-endian), e.g. de10 0325 for an RTX 3060
+card_of() {
+  ioreg -rc IOPCIDevice -d1 -w0 | awk -F'[<>]' -v vendor="$1" '
     /\+-o/ { v = d = c = "" } /"vendor-id"/ { v = $2 } /"device-id"/ { d = $2 } /"class-code"/ { c = $2 }
-    v ~ /^de10/ && c ~ /^00..03/ && d != "" { print substr(v, 1, 4), substr(d, 1, 4); exit }'
+    substr(v, 1, 4) == vendor && c ~ /^00..03/ && d != "" { print substr(v, 1, 4), substr(d, 1, 4); exit }'
 }
 
 # Starts the card and WindowServer's renderer on it, then waits: Windfall's tool looks after the card until it is told to
@@ -103,7 +104,12 @@ nvidia() {
   card_renderer nv $nv/malum_gpud RWA_ZINK=any HOME=/var/root ${env[@]+"${env[@]}"} || {
     kill -TERM $server; wait $server; fallback "the Nvidia card's renderer did not start"; }
   log "WindowServer's renderer runs on the Nvidia card: ${env[*]-}"
-  while kill -0 $server 2>/dev/null; do
+  look_after $server "the Nvidia card"
+}
+# Waits for the card's server and its renderer, and ends with the CPU's renderer
+look_after() {
+  local i
+  while kill -0 "$1" 2>/dev/null; do
     i=$(launchctl print system/local.malum-gpud-nv 2>/dev/null | sed -n 's/^[[:space:]]*runs = //p')
     [ "${i:-0}" -le 3 ] || { log "the renderer has started $i times"; break; } # 1 when nothing ever went wrong
     sleep 5 &
@@ -111,12 +117,45 @@ nvidia() {
   done
   # The renderer first: it uses the card
   launchctl bootout system/local.malum-gpud-nv 2>/dev/null
-  kill -TERM $server 2>/dev/null
-  wait $server
-  fallback "the Nvidia card stopped"
+  kill -TERM "$1" 2>/dev/null
+  wait "$1"
+  fallback "$2 stopped"
 }
-card=$(nvidia_card)
+# The same for an Intel card. Without a renderer for it (malum_gpud), or with MONITOR=none in boot.env there, only for Metal's
+# compute: then the CPU draws the desktop.
+intel() {
+  local xe=/usr/local/malum-gpu/intel out=/var/log/malum_intel.log env=() kv server i
+  [ -x $xe/windfall-intel ] || fallback "an Intel card, but no windfall-intel in $xe"
+  for _ in $(seq 30); do ioreg -rc WindfallAccelerator -d1 | grep -q WindfallAccelerator && break; sleep 1; done
+  log "starting the Intel card ($1)"
+  if [ ! -x $xe/malum_gpud ] || grep -qx MONITOR=none $xe/boot.env 2>/dev/null; then
+    llvmpipe
+    exec $xe/windfall-intel serve $xe/fw/bmg_guc_70.bin > $out 2>&1
+  fi
+  apps_on $xe/malum_gpud
+  : > $out
+  $xe/windfall-intel serve $xe/fw/bmg_guc_70.bin any >> $out 2>&1 &
+  server=$!
+  # shellcheck disable=SC2064 # server is this one
+  trap "launchctl bootout system/local.malum-gpud-nv 2>/dev/null; kill -TERM $server; wait $server; exit 0" TERM INT
+  for ((i = 0; i < 300; i++)); do # it takes 4 seconds with monitors
+    grep -q '^macOS has the' $out && break
+    kill -0 $server 2>/dev/null || break
+    sleep 0.1
+  done
+  grep -q '^macOS has the' $out || { kill -TERM $server 2>/dev/null; wait $server; fallback "the Intel card did not start"; }
+  env=(MALUM_GPU_DESKTOP=/private/tmp/windfall-nvidia.desktop) # Windfall's name for it: which buffers the monitors show
+  while read -r kv; do env+=("$kv"); done < <(grep -E '^[A-Z_][A-Z0-9_]*=' $xe/boot.env 2>/dev/null)
+  # Zink as with an Nvidia card, and its label, so that whatever stops that renderer stops this one
+  card_renderer nv $xe/malum_gpud RWA_ZINK=any HOME=/var/root "${env[@]}" || {
+    kill -TERM $server; wait $server; fallback "the Intel card's renderer did not start"; }
+  log "WindowServer's renderer runs on the Intel card: ${env[*]}"
+  look_after $server "the Intel card"
+}
+card=$(card_of de10)
 [ -z "$card" ] || nvidia "$card"
+card=$(card_of 8680)
+[ -z "$card" ] || intel "$card"
 
 [ -x $dir/windfall-amdgpu ] || fallback "no $dir/windfall-amdgpu"
 cd $dir || fallback "no $dir"
