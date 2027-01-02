@@ -58,7 +58,7 @@ Malum's maintainer asked for the Astra as a board on 2026-12-30 ([issue 224](htt
 - **USB:** in Malum since 2027-01-01 ([162](https://github.com/Cam396/ProjectMalum/pull/162), [164](https://github.com/Cam396/ProjectMalum/pull/164), `thelio-astra-14`).
 - **128 cores:** in Malum since 2027-01-01 ([165](https://github.com/Cam396/ProjectMalum/pull/165), `thelio-astra-12`). It has the places of YeetTeamYT's ticket-lock patch (MIT, [#150](https://github.com/geerlingguy/macos-on-ampere/pull/150)) and names them, because it isn't our own work.
 - **Network:** the I210 is open as [172](https://github.com/Cam396/ProjectMalum/pull/172) (`thelio-astra-15`).
-- **Next:** the SFP28 ports, in two parts: the driver (`thelio-astra-16`), then joined frames and the send thread.
+- **Next:** the SFP28 ports, in two parts: the driver, then joined frames and the send thread. Both are tested together (`thelio-astra-17`).
 - **License:** what goes there is MIT, so only code that is wholly ours can go. The 128-CPU ticket-lock work by TheContentMaker3000 is not included.
 - **Graphics:** ask Malum before starting on it.
 
