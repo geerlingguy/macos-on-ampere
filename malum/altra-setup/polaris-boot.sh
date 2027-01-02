@@ -4,6 +4,7 @@
 # WindowServer's renderer on it, so that the first renderer WindowServer meets is the card's: a renderer started later
 # gets the surfaces the first one drew from WindowServer's stale CPU copies (blank icons, missing glyphs).
 # With an Nvidia RTX 30 card in the slot instead it starts that one (astra-nvidia), and stays to look after it.
+# With an Intel Arc B-series card (astra-intel) it does too, for Metal's compute; the CPU draws the desktop then.
 # polaris-boot.sh renderer [KEY=VALUE...] | llvmpipe: only (re)starts that renderer (astra-polaris desktop, desktop-off).
 set -u
 dir=/usr/local/malum-gpu/polaris
@@ -59,11 +60,11 @@ fallback() {
   exit 1
 }
 
-# The PCI IDs of an Nvidia display controller (ioreg prints them little-endian), e.g. de10 0325 for an RTX 3060
-nvidia_card() {
-  ioreg -rc IOPCIDevice -d1 -w0 | awk -F'[<>]' '
+# The PCI IDs of a display controller of this vendor (ioreg prints them little-endian), e.g. de10 0325 for an RTX 3060
+card_of() {
+  ioreg -rc IOPCIDevice -d1 -w0 | awk -F'[<>]' -v vendor="$1" '
     /\+-o/ { v = d = c = "" } /"vendor-id"/ { v = $2 } /"device-id"/ { d = $2 } /"class-code"/ { c = $2 }
-    v ~ /^de10/ && c ~ /^00..03/ && d != "" { print substr(v, 1, 4), substr(d, 1, 4); exit }'
+    substr(v, 1, 4) == vendor && c ~ /^00..03/ && d != "" { print substr(v, 1, 4), substr(d, 1, 4); exit }'
 }
 
 # Starts the card and WindowServer's renderer on it, then waits: Windfall's tool looks after the card until it is told to
@@ -115,8 +116,19 @@ nvidia() {
   wait $server
   fallback "the Nvidia card stopped"
 }
-card=$(nvidia_card)
+# Starts the card and waits, as nvidia() does. The renderer is the CPU's from the start.
+intel() {
+  local xe=/usr/local/malum-gpu/intel
+  [ -x $xe/windfall-intel ] || fallback "an Intel card, but no windfall-intel in $xe"
+  llvmpipe
+  for _ in $(seq 30); do ioreg -rc WindfallAccelerator -d1 | grep -q WindfallAccelerator && break; sleep 1; done
+  log "starting the Intel card ($1)"
+  exec $xe/windfall-intel serve $xe/fw/bmg_guc_70.bin > /var/log/malum_intel.log 2>&1
+}
+card=$(card_of de10)
 [ -z "$card" ] || nvidia "$card"
+card=$(card_of 8680)
+[ -z "$card" ] || intel "$card"
 
 [ -x $dir/windfall-amdgpu ] || fallback "no $dir/windfall-amdgpu"
 cd $dir || fallback "no $dir"

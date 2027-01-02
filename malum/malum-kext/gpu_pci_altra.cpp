@@ -125,17 +125,20 @@ void start_driver(IOService *nub) {
         return;
     }
     const bool nvidia = (g_real[0] & 0xFFFFu) == 0x10DEu; /* no driver yet: windfall-nvidia starts it by hand */
+    const bool intel = (g_real[0] & 0xFFFFu) == 0x8086u;  /* and windfall-intel this one */
+    const bool amd = !nvidia && !intel;
+    if (intel) rom = romSize = 0; /* nothing reads it */
     /* Workstation Blackwell cards have 64 MiB of registers; everything Windfall uses is in the first 16 */
-    if (nvidia && regsSize > 16u << 20) regsSize = 16u << 20;
+    if (!amd && regsSize > 16u << 20) regsSize = 16u << 20;
     const int vramBar = bar_at(vram), regsBar = bar_at(regs);
-    if (vramBar < 0 || regsBar < 0 || (g_real[12] & ~0x7FFu) != rom || romSize > (1u << 20) ||
-        (!nvidia && regsSize > 1u << 20)) {
+    if (vramBar < 0 || regsBar < 0 || (!intel && (g_real[12] & ~0x7FFu) != rom) || romSize > (1u << 20) ||
+        (amd && regsSize > 1u << 20)) {
         klog("[ALTRA-GPU] BARs %#llx/%#llx/%#llx not at the config's addresses: no driver\n",
              static_cast<unsigned long long>(vram), static_cast<unsigned long long>(regs),
              static_cast<unsigned long long>(rom));
         return;
     }
-    if (nvidia) g_ecam.wr16(4u, static_cast<uint16_t>(g_ecam.rd16(4u) | 0x400u)); /* nothing takes its interrupt line */
+    if (!amd) g_ecam.wr16(4u, static_cast<uint16_t>(g_ecam.rd16(4u) | 0x400u)); /* nothing takes its interrupt line */
     const uint16_t cmd = g_ecam.rd16(4u);
     /* Navi 14 (Radeon Pro W5500), Navi 22 (RX 6700 XT), Navi 32 (Radeon PRO W7700) and Navi 48 (RX 9070 XT): UEFI starts the card and leaves
      * bus mastering on (m17-1). Off until Windfall's page table is in place (start_dma at HANDOFF). */
@@ -143,7 +146,7 @@ void start_driver(IOService *nub) {
     const bool navi = id == 0x7341u || id == 0x73DFu || id == 0x7470u || id == 0x7550u;
     g_ecam.wr16(4u, static_cast<uint16_t>((navi ? cmd & ~4u : cmd) | 2u)); /* memory decode */
     MmioRegion mmio{};
-    const bool regsMapped = !nvidia && mmio.map(regs, 0x8000u);
+    const bool regsMapped = amd && mmio.map(regs, 0x8000u);
     /* CONFIG_MEMSIZE (dword 0x150a; Navi, nbio_2_3_offset.h: 0xd20 + 0xc3): 0 before the card is posted, all ones if
      * the registers don't answer. AMD only */
     const uint32_t memsizeReg = (navi ? 0xDE3u : 0x150Au) * 4u;
@@ -161,22 +164,27 @@ void start_driver(IOService *nub) {
         if ((cr0 & 1u) != 0u || (gbpa & (1u << 20)) != 0u) dma = dmaSize = 0; /* translated or blocked */
         else if (!navi) start_dma();
     }
-    auto *buf = kpi_IOBufferMemoryDescriptor_withOptions(kIODirectionInOut, romSize, 4096u);
-    auto *copy = buf ? static_cast<uint32_t *>(kpi_IOBufferMemoryDescriptor_getBytesNoCopy(buf)) : nullptr;
-    MmioRegion r{};
-    if (!copy || !r.map(rom, romSize)) {
-        klog("[ALTRA-GPU] could not map the option ROM: no driver\n");
-        return;
+    decltype(kpi_IOBufferMemoryDescriptor_withOptions(kIODirectionInOut, romSize, 4096u)) buf = nullptr;
+    uint32_t signature = 0;
+    if (!intel) {
+        buf = kpi_IOBufferMemoryDescriptor_withOptions(kIODirectionInOut, romSize, 4096u);
+        auto *copy = buf ? static_cast<uint32_t *>(kpi_IOBufferMemoryDescriptor_getBytesNoCopy(buf)) : nullptr;
+        MmioRegion r{};
+        if (!copy || !r.map(rom, romSize)) {
+            klog("[ALTRA-GPU] could not map the option ROM: no driver\n");
+            return;
+        }
+        g_ecam.wr32(0x30u, g_real[12] | 1u); /* ROM decode, only while copying */
+        for (uint32_t i = 0; i < romSize / 4u; ++i)
+            copy[i] = r.rd32(4u * i);
+        g_ecam.wr32(0x30u, g_real[12]);
+        signature = copy[0] & 0xFFFFu;
     }
-    g_ecam.wr32(0x30u, g_real[12] | 1u); /* ROM decode, only while copying */
-    for (uint32_t i = 0; i < romSize / 4u; ++i)
-        copy[i] = r.rd32(4u * i);
-    g_ecam.wr32(0x30u, g_real[12]);
     klog("[ALTRA-GPU] CONFIG_MEMSIZE %#x after decode on, %#x after the ROM copy; command now %#x\n", memsize,
          regsMapped ? mmio.rd32(memsizeReg) : ~0u, g_ecam.rd16(4u));
     klog("[ALTRA-GPU] command %#x, VRAM BAR%d %#llx+%#llx, registers BAR%d, ROM signature %#x\n", cmd, vramBar,
-         static_cast<unsigned long long>(vram), static_cast<unsigned long long>(vramSize), regsBar, copy[0] & 0xFFFFu);
-    if ((copy[0] & 0xFFFFu) != 0xAA55u) return;
+         static_cast<unsigned long long>(vram), static_cast<unsigned long long>(vramSize), regsBar, signature);
+    if (!intel && signature != 0xAA55u) return;
     const uint64_t sound = dmaSize ? start_sound() : 0u;
     constexpr uint64_t kPointers = 1u << 20; /* an AMD card reaches no other RAM than the window */
     const uint64_t kept = dmaSize > 64u << 20 &&

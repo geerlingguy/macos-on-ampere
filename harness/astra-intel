@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Usage: astra-intel build|install|remove
+#   build    On the Astra's Linux, from Windfall (malum/windfall): windfall-intel for macOS, and the GuC firmware of Intel's
+#            Arc B-series cards from Linux's linux-firmware, into build/intel. The firmware is Intel's: it stays out of git.
+#            Needs astra-gpu's zig (run astra-gpu once first). The Metal bundle is astra-polaris build's.
+#   install  Copies build/intel to /usr/local/malum-gpu/intel on the running macOS (astra-macos). From the next boot on, with such
+#            a card in the slot, astra-polaris boot's job starts it, and programs can use it through Metal. The CPU draws the
+#            desktop. Also the Metal bundle from build/polaris (astra-polaris install wants an AMD card), which platform processes
+#            load only from a payload packed after its build. The payload must describe the card in the slot (astra-machine).
+#   remove   Undoes install.
+source "$(dirname "$0")/lib.sh"
+mac="${MACOS_HOST:-root@astra-macos}"
+out="$REPO_DIR/build/intel"
+dir=/usr/local/malum-gpu/intel
+boot=/usr/local/malum-gpu/polaris/polaris-boot.sh
+
+case "${1:-}" in
+  build)
+    rsync -a --delete --exclude build --exclude .git "$REPO_DIR/malum/" "$ASTRA:malum/"
+    ssh "$ASTRA" "set -eo pipefail
+      mkdir -p intel-build/fw
+      ZIG=\$HOME/malum-gpu/zig/ziglang/zig malum/windfall/intel/build.sh malum intel-build/windfall-intel
+      zstd -q -d -f /lib/firmware/xe/bmg_guc_70.bin.zst -o intel-build/fw/bmg_guc_70.bin"
+    mkdir -p "$out"
+    rsync -a --checksum "$ASTRA:intel-build/"{windfall-intel,fw} "$out/"
+    sha256sum "$out/windfall-intel"
+    ;;
+  install)
+    [[ -x "$out/windfall-intel" && -f "$out/fw/bmg_guc_70.bin" ]] || { echo "run astra-intel build first" >&2; exit 1; }
+    [[ -d "$REPO_DIR/build/polaris/WindfallMetal.bundle" ]] || { echo "run astra-polaris build first" >&2; exit 1; }
+    cp "$REPO_DIR/malum/altra-setup/polaris-boot.sh" "$out/"
+    # A new file each time: macOS remembers the signature of the old one.
+    # shellcheck disable=SC2029  # dir and boot expand locally on purpose.
+    tar c -C "$out" windfall-intel fw polaris-boot.sh -C "$REPO_DIR/build/polaris" WindfallMetal.bundle windfall-metal-test | ssh "$mac" "set -e
+      [ -f $boot ] && [ -f /Library/LaunchDaemons/local.malum-polaris.plist ] || { echo 'run astra-polaris install and boot first' >&2; exit 1; }
+      rm -rf $dir.new && mkdir -p $dir.new && tar x -C $dir.new && chown -R 0:0 $dir.new && chmod -R go-w $dir.new
+      if [ -f $dir/polaris-boot.before ]; then cp -p $dir/polaris-boot.before $dir.new/; else cp -p $boot $dir.new/polaris-boot.before; fi
+      rm -rf $dir && mv $dir.new $dir
+      mv $dir/polaris-boot.sh $boot.new && mv $boot.new $boot
+      mkdir -p /Library/GPUBundles && rm -rf /Library/GPUBundles/WindfallMetal.bundle && cp -a $dir/WindfallMetal.bundle /Library/GPUBundles/"
+    echo "installed in $dir: from the next boot on an Arc B-series card in the slot starts"
+    ;;
+  remove)
+    # shellcheck disable=SC2029  # dir and boot expand locally on purpose.
+    ssh "$mac" "set -e; [ -f $dir/polaris-boot.before ] || { echo 'not installed' >&2; exit 1; }
+      cp -p $dir/polaris-boot.before $boot.new && mv $boot.new $boot && rm -rf $dir"
+    echo "removed"
+    ;;
+  *)
+    sed -n 3,13p "$0" >&2
+    exit 1
+    ;;
+esac
