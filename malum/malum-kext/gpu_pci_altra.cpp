@@ -276,6 +276,21 @@ bool assign(uint64_t ecam, uint64_t cfg) {
     return good;
 }
 
+/* Turns on memory decode and bus mastering on the bridges above the card, if the machine config lists them: an Arc's are
+ * part of a switch on the card, and UEFI may leave bus mastering off where nothing booted from behind it. */
+void open_bridges(uint64_t ecam) {
+    uint8_t list[8u * 4u];
+    const uint32_t bytes = machine::property("malum-gpu-bridges", list, sizeof list);
+    for (uint32_t i = 0; i + 8u <= bytes && bytes <= sizeof list; i += 8u) {
+        MmioRegion bridge{};
+        if (!bridge.map(ecam + (dword(list, i / 4u) | static_cast<uint64_t>(dword(list, i / 4u + 1u)) << 32), 0x1000u)) return;
+        const uint32_t command = bridge.rd32(4u), type = bridge.rd32(0xCu) >> 16 & 0x7Fu;
+        klog("[ALTRA-GPU] bridge %#x command %#x buses %#x\n", bridge.rd32(0u), command & 0xFFFFu, bridge.rd32(0x18u));
+        if (type != 1u) return;
+        bridge.wr32(4u, (command & 0xFFFFu) | 6u); /* the upper half is write-1-to-clear status */
+    }
+}
+
 bool prepare() {
     if (g_state != 0) return g_state == 1;
     g_state = -1;
@@ -293,6 +308,7 @@ bool prepare() {
     if ((cfg >> 12 & 7u) == 0u && (g_ecam.rd32(0xCu) >> 16 & 0x80u) && !g_sound.map(ecam + cfg + 0x1000u, 0x1000u))
         klog("[ALTRA-GPU] sound: could not map its config space\n");
     if (!assign(ecam, cfg)) return false;
+    open_bridges(ecam);
     for (uint32_t i = 0; i < 64u; ++i)
         g_real[i] = g_cfg[i] = g_ecam.rd32(4u * i);
     klog("[ALTRA-GPU] id %#x class %#x BAR0 %#x:%#x BAR5 %#x\n", g_cfg[0], g_cfg[2] >> 8, g_cfg[5], g_cfg[4], g_cfg[9]);

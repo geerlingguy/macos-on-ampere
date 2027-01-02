@@ -466,6 +466,9 @@ def main() -> None:
         if seg in smmu:
             v["GPU_SMMU"] = smmu[seg]
             v["GPU_DMA_PA"], v["GPU_DMA_SIZE"] = gpu_dma_window()
+        bridges = bridges_above(gpu)
+        if len(bridges) > 1:  # a switch on the card: UEFI may leave bus mastering off in it
+            v["GPU_BRIDGES"] = ",".join(bridges)
         v.update(gpu_bars(args.gpu, log, v["GPU_ID"] & 0xffff == 0x8086))
     if args.ethernet:
         eth = pci(args.ethernet)
