@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Usage: astra-intel build|install|remove
-#   build    On the Astra's Linux, from Windfall (malum/windfall): windfall-intel for macOS, and the GuC firmware of Intel's
-#            Arc B-series cards from Linux's linux-firmware, into build/intel. The firmware is Intel's: it stays out of git.
-#            Needs astra-gpu's zig (run astra-gpu once first). The Metal bundle is astra-polaris build's.
+#   build    On the Astra's Linux, from Windfall (malum/windfall): windfall-intel for macOS, the desktop renderer on Mesa's
+#            Zink and anv (malum_gpud), and the GuC firmware of Intel's Arc B-series cards from Linux's linux-firmware, into
+#            build/intel. The firmware is Intel's: it stays out of git. Needs astra-gpu's zig (run astra-gpu once first), and
+#            Mesa's mesa_clc and vtn_bindgen2 in intel-build/tools. The Metal bundle is astra-polaris build's.
 #   install  Copies build/intel to /usr/local/malum-gpu/intel on the running macOS (astra-macos). From the next boot on, with such
-#            a card in the slot, astra-polaris boot's job starts it, and programs can use it through Metal. The CPU draws the
-#            desktop. Also the Metal bundle from build/polaris (astra-polaris install wants an AMD card), which platform processes
-#            load only from a payload packed after its build. The payload must describe the card in the slot (astra-machine).
+#            a card in the slot, astra-polaris boot's job starts it: it draws the desktop on its monitors, and programs can use
+#            it through Metal. With KEY=VALUE pairs for the renderer; MONITOR=none leaves the desktop to the CPU. Also the
+#            Metal bundle from build/polaris (astra-polaris install wants an AMD card), which platform processes load only
+#            from a payload packed after its build. The payload must describe the card in the slot (astra-machine).
 #   remove   Undoes install.
 source "$(dirname "$0")/lib.sh"
 mac="${MACOS_HOST:-root@astra-macos}"
@@ -21,18 +23,26 @@ case "${1:-}" in
     ssh "$ASTRA" "set -eo pipefail
       mkdir -p intel-build/fw
       ZIG=\$HOME/malum-gpu/zig/ziglang/zig malum/windfall/intel/build.sh malum intel-build/windfall-intel
+      PATH=\$HOME/intel-build/tools:\$PATH WINDFALL_INTEL=1 WINDFALL_RENDERER_BUILD=\$HOME/intel-build/renderer \
+        ZIG=\$HOME/malum-gpu/zig/ziglang/zig MAC_LLVM_LIB=\$HOME/malum-gpu/llvm/lib \
+        MAC_LLVM_INCLUDE=\"\$(echo \$HOME/malum-gpu/llvm-project-*.src/llvm/include) \$HOME/malum-gpu/llvm/include\" \
+        malum/windfall/renderer/build.sh zig
       zstd -q -d -f /lib/firmware/xe/bmg_guc_70.bin.zst -o intel-build/fw/bmg_guc_70.bin"
     mkdir -p "$out"
-    rsync -a --checksum "$ASTRA:intel-build/"{windfall-intel,fw} "$out/"
-    sha256sum "$out/windfall-intel"
+    rsync -a --checksum "$ASTRA:intel-build/"{windfall-intel,fw,renderer/malum_gpud} "$out/"
+    sha256sum "$out/windfall-intel" "$out/malum_gpud"
     ;;
   install)
-    [[ -x "$out/windfall-intel" && -f "$out/fw/bmg_guc_70.bin" ]] || { echo "run astra-intel build first" >&2; exit 1; }
+    [[ -x "$out/windfall-intel" && -x "$out/malum_gpud" && -f "$out/fw/bmg_guc_70.bin" ]] || { echo "run astra-intel build first" >&2; exit 1; }
     [[ -d "$REPO_DIR/build/polaris/WindfallMetal.bundle" ]] || { echo "run astra-polaris build first" >&2; exit 1; }
+    for kv in "${@:2}"; do
+      [[ $kv =~ ^[A-Z_][A-Z0-9_]*=[^\|\'\"\<\>]*$ ]] || { echo "not KEY=VALUE: $kv" >&2; exit 1; }
+    done
+    printf '%s\n' "${@:2}" > "$out/boot.env"
     cp "$REPO_DIR/malum/altra-setup/polaris-boot.sh" "$out/"
     # A new file each time: macOS remembers the signature of the old one.
     # shellcheck disable=SC2029  # dir and boot expand locally on purpose.
-    tar c -C "$out" windfall-intel fw polaris-boot.sh -C "$REPO_DIR/build/polaris" WindfallMetal.bundle windfall-metal-test windfall-amdgpu | ssh "$mac" "set -e
+    tar c -C "$out" windfall-intel malum_gpud fw boot.env polaris-boot.sh -C "$REPO_DIR/build/polaris" WindfallMetal.bundle windfall-metal-test windfall-amdgpu | ssh "$mac" "set -e
       [ -f $boot ] && [ -f /Library/LaunchDaemons/local.malum-polaris.plist ] || { echo 'run astra-polaris install and boot first' >&2; exit 1; }
       rm -rf $dir.new && mkdir -p $dir.new && tar x -C $dir.new && chown -R 0:0 $dir.new && chmod -R go-w $dir.new
       if [ -f $dir/polaris-boot.before ]; then cp -p $dir/polaris-boot.before $dir.new/; else cp -p $boot $dir.new/polaris-boot.before; fi
@@ -51,7 +61,7 @@ case "${1:-}" in
     echo "removed"
     ;;
   *)
-    sed -n 3,13p "$0" >&2
+    sed -n 3,14p "$0" >&2
     exit 1
     ;;
 esac
