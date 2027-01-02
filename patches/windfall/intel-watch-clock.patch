@@ -1,0 +1,59 @@
+From a78281397725dfd909297ef1dfe1ef99e22b417b Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 2 Jan 2027 07:39:13 -0600
+Subject: [PATCH] Intel: slow jobs are looked for every 50 ms, and named when
+ the GuC stops them
+
+With a monitor on, 100 turns of the loop can take longer than the 640 ms
+that the GuC gives a job to give way.
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ intel/share.hpp          | 2 +-
+ intel/windfall_intel.cpp | 6 ++++--
+ 2 files changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/intel/share.hpp b/intel/share.hpp
+index 6d618a7d..81b74c21 100644
+--- a/intel/share.hpp
++++ b/intel/share.hpp
+@@ -30,7 +30,7 @@ public:
+     void open_contexts(uint32_t count, const wf_xe_facts &facts); // for programs that want a space of their own (WF_XE_CONTEXTS). Before handoff()
+     // While the kernel has the card, now and then: what the programs' job does that takes longer than `us`, once for each, else empty.
+     // Names the kernels in front of where the engine waits by address, as Metal's log does (WINDFALL_TRACE), and a hash of their code
+-    std::string watch(uint32_t us = 400000);
++    std::string watch(uint32_t us = 300000);
+     const Engine &engine() const { return queue_.engine(); }
+     static constexpr uint64_t kAddress = 1ull << 40;    // of VRAM's first byte
+     static constexpr uint64_t kClients = 128ull << 20;  // the programs' part of VRAM starts there, behind the GuC's
+diff --git a/intel/windfall_intel.cpp b/intel/windfall_intel.cpp
+index a608394d..caf99635 100644
+--- a/intel/windfall_intel.cpp
++++ b/intel/windfall_intel.cpp
+@@ -633,12 +633,13 @@ int serve(const char *path, bool monitors, const char *want) {
+         printf("macOS has the %s: %" PRIu64 " MiB of VRAM for programs, %u to %u MHz\n", name ? name : "card", h[7] >> 20, clocks.lowest, clocks.highest);
+         fflush(stdout);
+         const bool printClock = getenv("WINDFALL_CLOCK");
+-        uint64_t sum = 0;
++        uint64_t sum = 0, looked = 0;
+         uint32_t seen = 0, most = 0, least = ~0u;
+         try {
+             for (uint32_t i = 0; !interrupted; i++) {
+                 const bool shows = screens && screens->tick(), often = shows || printClock;
+-                if (!often || i % 100 == 0) {
++                if (bus.now_us() - looked >= 50000) { // by the clock, as ticks take longer with monitors. The GuC gives a job that doesn't give way 640 ms
++                    looked = bus.now_us();
+                     if (const std::string slow = shared.watch(); !slow.empty()) printf("%s\n", slow.c_str()), fflush(stdout);
+                     guc.listen(); // what the GuC reports, such as a page fault. The kernel only writes to it
+                 }
+@@ -653,6 +654,7 @@ int serve(const char *path, bool monitors, const char *want) {
+             if (screens) screens->end();
+         } catch (const Error &e) {
+             error = std::string(e.what()) + ". " + guc.describe(shared.engine());
++            if (const std::string job = shared.watch(0); !job.empty()) printf("%s\n", job.c_str()), fflush(stdout); // if it wasn't named yet
+         }
+         video.end();
+         bus.take_back();
+-- 
+2.47.3
+
