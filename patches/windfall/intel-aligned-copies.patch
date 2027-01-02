@@ -1,0 +1,100 @@
+From 1a068f320da33a05683f508a25ac5d972fcdc99c Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 2 Jan 2027 11:42:29 -0600
+Subject: [PATCH 3/3] Intel's renderer: only aligned accesses to the card's
+ memory
+
+macOS maps the card's memory so that an unaligned access faults, and vram_fixup.c then does it byte by byte.
+anv copies 60 bytes of push constants for each draw, and libc's memcpy ends that with an unaligned store: 69% of the
+driver's thread in WebGL's Aquarium with 5,000 fish. The program now has a memcpy of its own, and Mesa is compiled
+with -mstrict-align, so that the compiler doesn't join two 4-byte stores into an unaligned one.
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ radeonsi/build.sh            |  5 +++--
+ radeonsi/vram_fixup.c        | 35 +++++++++++++++++++++++++++++++++++
+ renderer/test/test_nvidia.sh |  2 +-
+ 3 files changed, 39 insertions(+), 3 deletions(-)
+
+diff --git a/radeonsi/build.sh b/radeonsi/build.sh
+index 409925c4..50fd98c7 100755
+--- a/radeonsi/build.sh
++++ b/radeonsi/build.sh
+@@ -375,7 +375,8 @@ printf 'Name: zlib\nDescription: the system zlib\nVersion: 1.2.12\nCflags:\nLibs
+ 
+ # Mesa's util headers (libsync.h) the way Linux builds find them through libdrm's include path
+ RUST=""
+-ARGS="${INTEL:+'-DWINDFALL_XE', }'-DHAVE_TSERVER', '-I$MESA/src/util', '-I$DRM', '-I$DRM/include/drm', '-I$DRM/amdgpu'"
++# -mstrict-align: two 4-byte stores that the compiler joins would be one unaligned access to the card's memory
++ARGS="${INTEL:+'-DWINDFALL_XE', '-mstrict-align', }'-DHAVE_TSERVER', '-I$MESA/src/util', '-I$DRM', '-I$DRM/include/drm', '-I$DRM/amdgpu'"
+ case "$mode" in
+ mac)
+     SDK="$(xcrun --sdk macosx --show-sdk-path)"
+@@ -519,7 +520,7 @@ if [ -n "$ZINK" ]; then # NVK reaches the kernel module itself (nvkmd_windfall.c
+     TBDS+=("-Wl,-undefined,dynamic_lookup")
+ fi
+ for f in "${CARD[@]}"; do
+-    "$CC" ${FLAGS[@]+"${FLAGS[@]}"} -DHAVE_TSERVER "${DEFS[@]}" "${INC[@]}" -O2 -g -std=gnu11 -Wall -Wno-unused-parameter \
++    "$CC" ${FLAGS[@]+"${FLAGS[@]}"} -DHAVE_TSERVER ${INTEL:+-DWINDFALL_COPY} "${DEFS[@]}" "${INC[@]}" -O2 -g -std=gnu11 -Wall -Wno-unused-parameter \
+         -c "$HERE/$f.c" -o "$ROOT/obj/$(basename "$f").o"
+ done
+ CARD=("${CARD[@]##*/}")
+diff --git a/radeonsi/vram_fixup.c b/radeonsi/vram_fixup.c
+index dc4ca166..c685c7fb 100644
+--- a/radeonsi/vram_fixup.c
++++ b/radeonsi/vram_fixup.c
+@@ -275,3 +275,38 @@ unsigned long vram_fixup_count(void)
+ {
+    return fixups;
+ }
++
++#ifdef WINDFALL_COPY
++#undef memcpy // a macro in macOS's headers
++/* memcpy for the whole program: libc's ends a copy with an unaligned store, which costs a signal in card memory, and
++ * anv copies 60 bytes of push constants for each draw. This one only makes aligned accesses there. */
++#define STEP(T) do { T v; __builtin_memcpy(&v, (const void *)s, sizeof(v)); *(volatile T *)d = v; \
++                     d += sizeof(v), s += sizeof(v), n -= sizeof(v); } while (0)
++__attribute__((visibility("default"))) void *memcpy(void *dst, const void *src, size_t n)
++{
++   void *(*const volatile move)(void *, const void *, size_t) = memmove; /* or the compiler may make it a memcpy again */
++   uintptr_t d = (uintptr_t)dst, s = (uintptr_t)src;
++   const bool to = in_vram(d, 1), from = in_vram(s, 1);
++   if (!to && !from)
++      return move(dst, src, n);
++   while (n) {
++      const uintptr_t a = (to ? d : 0) | (from ? s : 0);
++      if (!(a & 15) && n >= 64) { /* whole blocks: libc's accesses stay aligned */
++         const size_t whole = n & ~(size_t)15;
++         move((void *)d, (const void *)s, whole);
++         d += whole, s += whole, n -= whole;
++      } else if (!(a & 15) && n >= 16)
++         STEP(__uint128_t);
++      else if (!(a & 7) && n >= 8)
++         STEP(uint64_t);
++      else if (!(a & 3) && n >= 4)
++         STEP(uint32_t);
++      else if (!(a & 1) && n >= 2)
++         STEP(uint16_t);
++      else
++         STEP(uint8_t);
++   }
++   return dst;
++}
++#undef STEP
++#endif
+diff --git a/renderer/test/test_nvidia.sh b/renderer/test/test_nvidia.sh
+index 79057d8d..f5b123d6 100755
+--- a/renderer/test/test_nvidia.sh
++++ b/renderer/test/test_nvidia.sh
+@@ -83,7 +83,7 @@ anv) icd "${vulkan[1]}"; export RWA_ZINK="$node" ;;
+ intel)
+     icd "${vulkan[1]}"; export RWA_ZINK=any
+     "$CC" -shared -fPIC -O1 -g -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -D_GNU_SOURCE -DHAVE_PTHREAD -DHAVE_STRUCT_TIMESPEC \
+-        -DHAVE_ENDIAN_H -I"$wf/include" -Imesa/include -Imesa/src -Imesa-build/src -I/usr/include/libdrm "$here/intel_kernel.c" "$wf/radeonsi/xe_windfall_drm.c" \
++        -DHAVE_ENDIAN_H -DWINDFALL_COPY -I"$wf/include" -Imesa/include -Imesa/src -Imesa-build/src -I/usr/include/libdrm "$here/intel_kernel.c" "$wf/radeonsi/xe_windfall_drm.c" \
+         mesa-build/src/util/libmesa_util.a mesa-build/src/c11/impl/libmesa_util_c11.a -lz -lexpat -lm -lpthread -ldl -o intel_kernel.so
+     printf '#!/bin/sh\nLD_PRELOAD="%s" exec "%s" "$@"\n' "$work/intel_kernel.so" "$work/gpud" > gpud-windfall
+     chmod +x gpud-windfall; gpud=./gpud-windfall ;;
+-- 
+2.47.3
+

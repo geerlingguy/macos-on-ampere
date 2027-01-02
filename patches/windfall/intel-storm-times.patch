@@ -1,0 +1,32 @@
+From 4adf644a852577ae06434294d68f59c107cd68e9 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 2 Jan 2027 10:15:29 -0600
+Subject: [PATCH 2/3] Intel: the storm says how long a round takes
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ intel/shaders.cpp | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/intel/shaders.cpp b/intel/shaders.cpp
+index 14ba5798..9f9efc20 100644
+--- a/intel/shaders.cpp
++++ b/intel/shaders.cpp
+@@ -374,9 +374,12 @@ Storm::Storm(Guc &guc, const Details &details, const char *how) : guc_(guc), mov
+ 
+ std::string Storm::look() {
+     const auto time = [&](uint32_t i) { return uint64_t(guc_.word(memory_ + (60 << 10) + i * 8 + 4)) << 32 | guc_.word(memory_ + (60 << 10) + i * 8); };
+-    const uint64_t is = time(1), now = guc_.bus().now_us();
++    const uint64_t before = time(0);
++    uint64_t is = time(1);
++    for (int i = 0; i < 1000 && is <= before; i++) guc_.bus().delay_us(10), is = time(1); // the end of the round that is on
++    const uint64_t now = guc_.bus().now_us();
+     if (is != last_) {
+-        const uint64_t since = now - moved_, before = time(0);
++        const uint64_t since = now - moved_;
+         last_ = is, moved_ = now, rounds_++;
+         char t[120];
+         snprintf(t, sizeof t, "storm: goes on, seen %llu times, %llu us since the last look, a round of %.0f us", (unsigned long long)rounds_, (unsigned long long)since,
+-- 
+2.47.3
+
