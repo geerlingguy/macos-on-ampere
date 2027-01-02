@@ -1,0 +1,83 @@
+From 9b7e36b5366b166ffa10ae494681dc5e38549b0b Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 2 Jan 2027 08:43:20 -0600
+Subject: [PATCH] Intel: render contexts start with an empty drawing state
+
+Wa_14019789679: the card saves zeros instead of 3DSTATE commands into a context
+that never sets them, so the last context's drawing state stays. Metal's jobs
+only compute, on the engine that the desktop draws on. Suspected cause of the
+hang with Qwen's 35B beside a busy desktop. Not run on a card yet.
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ intel/work.cpp    | 15 +++++++++++++++
+ intel/xe2_sim.cpp |  6 ++++++
+ 2 files changed, 21 insertions(+)
+
+diff --git a/intel/work.cpp b/intel/work.cpp
+index 74f89eeb..439ce139 100644
+--- a/intel/work.cpp
++++ b/intel/work.cpp
+@@ -403,6 +403,20 @@ void Space::write(uint64_t address, uint64_t vram, uint64_t bytes, uint32_t cach
+ 
+ // ---- jobs ----
+ 
++// Wa_14019789679: the drawing state of a context that never sets it stays as the last context on the engine left it, and that can
++// hang it. So each starts with zeros: 3DSTATE commands by their sub-opcode, and how long they are (xe_hpg_svg_state in xe_lrc.c)
++std::vector<uint32_t> no_drawing() {
++    constexpr struct { uint8_t command, dwords; } kAll[] = {
++        {0x15, 11}, {0x19, 11}, {0x1a, 11}, {0x16, 11}, {0x09, 69}, {0x55, 5}, {0x4a, 2}, {0x56, 3}, {0x10, 9}, {0x26, 2}, {0x2b, 2}, {0x58, 3}, // constants, vertices, VS
++        {0x1e, 5}, {0x60, 8}, {0x61, 8}, {0x62, 8}, {0x63, 8}, {0x12, 4}, {0x6c, 6}, {0x81, 2}, {0x13, 4}, {0x0f, 2}, {0x21, 2}, {0x50, 5}, {0x6e, 4}, {0x52, 6}, {0x0d, 2}, // streams, raster
++        {0x1b, 9}, {0x27, 2}, {0x2c, 2}, {0x59, 3}, {0x7c, 3}, {0x7d, 7}, {0x7e, 10}, {0x80, 3}, {0x1c, 5}, {0x79, 2}, {0x1d, 11}, {0x28, 2}, {0x2d, 2}, {0x5a, 3}, // HS, task, DS
++        {0x11, 10}, {0x29, 2}, {0x2e, 2}, {0x5b, 3}, {0x77, 3}, {0x7b, 10}, {0x7f, 3}, {0x7a, 8}, {0x00, 4}}; // GS, mesh, DRAWING_RECTANGLE_FAST
++    std::vector<uint32_t> w;
++    for (const auto &c : kAll) w.push_back(3u << 29 | 3u << 27 | uint32_t(c.command) << 16 | (c.dwords - 2u)), w.resize(w.size() + c.dwords - 1);
++    if (w.size() & 1) w.push_back(0);
++    return w;
++}
++
+ Queue::Queue(Guc &guc, const Engine &engine, uint32_t id, const Space &space) : Queue(guc, engine, id, space, guc.take(kRing), guc.take(engine.pages * kPage)) {}
+ Queue::Queue(Guc &guc, const Engine &engine, uint32_t id, const Space &space, uint32_t ring, uint32_t context)
+     : guc_(guc), engine_(engine), id_(id), ring_(ring), context_(context) { // xe_lrc_init, register_exec_queue
+@@ -420,6 +434,7 @@ Queue::Queue(Guc &guc, const Engine &engine, uint32_t id, const Space &space, ui
+     // CS_CHICKEN1: another context waits for whole threadgroups. As it starts, threads stop halfway, which needs memory for what they
+     // hold that nobody sets up. Mesa does the same for its own (init_common_queue_state), and Metal's jobs have no such first commands
+     if (engine_.kind == kRender || engine_.kind == kCompute) set_registers({{engine_.base + 0x580, 6 << 16 | 2}});
++    if (engine_.kind == kRender) emit(no_drawing());
+     guc_.spaces[space.number()] = id_;
+ 
+     const uint32_t descriptor = (guc.ggtt() + context_) | 1 | 3 << 3 | 1 << 8; // LRC_VALID, LRC_LEGACY_64B_CONTEXT, LRC_PRIVILEGE: uses the space
+diff --git a/intel/xe2_sim.cpp b/intel/xe2_sim.cpp
+index 2635719f..025f13d5 100644
+--- a/intel/xe2_sim.cpp
++++ b/intel/xe2_sim.cpp
+@@ -343,6 +343,7 @@ struct WorkCard final : GucCard {
+     };
+     std::map<uint32_t, Context> contexts;
+     std::map<uint32_t, bool> wholeGroups; // contexts that let whole threadgroups end before another has the engine
++    std::map<uint32_t, bool> noDrawing; // contexts that have set a drawing state of their own
+     std::map<uint32_t, uint64_t> queue; // settings by key
+     bool open = false, render = false, ccs = false, controlled = false;
+     std::map<uint32_t, uint32_t> clocks; // settings by number
+@@ -602,6 +603,7 @@ struct WorkCard final : GucCard {
+                 const uint64_t low = next(), batch = uint64_t(next()) << 32 | low;
+                 check(flushed, "a job before the old addresses were dropped");
+                 check((c.kind != 0 && c.kind != 4) || wholeGroups.count(id), "threads can stop halfway for another context");
++                check(c.kind != 0 || noDrawing.count(id), "a context with the drawing state of the one before it");
+                 if (!commands(batch, c)) return send({0x6000, id});
+                 drained = true, jobs++;
+             } else if (w >> 23 == 0x22) { // MI_LOAD_REGISTER_IMM: a context's own settings
+@@ -617,6 +619,10 @@ struct WorkCard final : GucCard {
+                     check(c.kind == 0, "settings of a context that doesn't draw");
+                     check((at == 0x6208 || at == 0x83a8 || at == 0x6204 || at == 0x7300 || (!larger && (at == 0x5588 || at == 0x62a8 || at == 0x7010))) && v >> 16 == (v & 0xffff) && v, "a setting for drawing");
+                 }
++            } else if (w >> 24 == 0x78) { // 3DSTATE: all zeros
++                check(c.kind == 0, "drawing state on an engine that doesn't draw");
++                for (uint32_t i = 0; i < (w & 255) + 1; i++) check(!next(), "drawing state at a context's start");
++                if ((w >> 16 & 255) == 0x77) noDrawing[id] = true; // MESH_CONTROL
+             } else {
+                 check(false, "a command in the ring");
+             }
+-- 
+2.47.3
+
